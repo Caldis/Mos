@@ -149,7 +149,7 @@ export const ru: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "Стена",
+    title: "Гостевая книга",
     tagline: "оставь свои мысли",
     empty: "будь первым, кто оставит заметку",
     trayHint: "Перетащи стикер на стену",

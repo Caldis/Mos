@@ -147,7 +147,7 @@ export const en = {
   },
   wall: {
     back: "Mos",
-    title: "The Wall",
+    title: "Guestbook",
     tagline: "leave your thoughts",
     empty: "be the first to leave a note",
     trayHint: "Drag a sticky onto the wall",

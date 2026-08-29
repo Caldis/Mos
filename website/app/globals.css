@@ -521,3 +521,9 @@ body::before {
 [data-sidebar-panel] > a {
   border-radius: 9999px;
 }
+
+/* Tailwind v4 preflight 移除了按钮 pointer, 恢复 v3 行为 (全站按钮统一) */
+button:not(:disabled),
+[role="button"]:not(:disabled) {
+  cursor: pointer;
+}

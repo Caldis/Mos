@@ -149,7 +149,7 @@ export const el: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "Ο Τοίχος",
+    title: "Βιβλίο επισκεπτών",
     tagline: "άφησε τις σκέψεις σου",
     empty: "γίνε ο πρώτος που αφήνει σημείωμα",
     trayHint: "Σύρε ένα post-it στον τοίχο",

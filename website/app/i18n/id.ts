@@ -149,7 +149,7 @@ export const id: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "Dinding",
+    title: "Buku tamu",
     tagline: "tinggalkan pikiranmu",
     empty: "jadilah yang pertama meninggalkan catatan",
     trayHint: "Seret sticky ke dinding",

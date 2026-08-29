@@ -149,7 +149,7 @@ export const tr: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "Duvar",
+    title: "Ziyaretçi defteri",
     tagline: "düşünceni bırak",
     empty: "ilk notu bırakan sen ol",
     trayHint: "Bir yapışkanı duvara sürükle",

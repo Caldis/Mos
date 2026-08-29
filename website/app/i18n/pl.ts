@@ -149,7 +149,7 @@ export const pl: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "Ściana",
+    title: "Księga gości",
     tagline: "zostaw swoje myśli",
     empty: "bądź pierwszą osobą, która zostawi notatkę",
     trayHint: "Przeciągnij karteczkę na ścianę",

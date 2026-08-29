@@ -149,7 +149,7 @@ export const uk: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "Стіна",
+    title: "Гостьова книга",
     tagline: "залиш свої думки",
     empty: "будь першим, хто залишить нотатку",
     trayHint: "Перетягни стікер на стіну",
