@@ -51,7 +51,7 @@ function Toggle({ label, hint, on, onClick }: { label: string; hint: string; on:
         style={{ background: on ? "rgba(120,170,255,0.8)" : "rgba(255,255,255,0.14)" }}
       >
         <span
-          className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform"
+          className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform"
           style={{ transform: on ? "translateX(18px)" : "translateX(2px)" }}
         />
       </span>

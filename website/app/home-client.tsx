@@ -112,7 +112,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
     <div className="min-h-[100dvh] text-[color:var(--fg0)]">
       <a
         href="#content"
-        className="sr-only focus:not-sr-only focus:fixed focus:z-[100] focus:top-4 focus:left-4 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-black/70 focus:text-white focus:outline-none"
+        className="sr-only focus:not-sr-only focus:fixed focus:z-[100] focus:top-4 focus:left-4 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-black/70 focus:text-white focus:outline-hidden"
       >
         {t.a11y.skipToContent}
       </a>

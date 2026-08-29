@@ -1,6 +1,4 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
 :root {
   --bg0: #000000;
@@ -246,10 +244,6 @@ body::before {
       "Liberation Mono",
       "Courier New",
       monospace;
-  }
-
-  .text-balance {
-    text-wrap: balance;
   }
 
   .font-hand {

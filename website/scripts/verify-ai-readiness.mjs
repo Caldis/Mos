@@ -73,7 +73,10 @@ assertIncludes(indexHtml, "LinearMouse", "homepage content");
 assertIncludes(indexHtml, "AirScroll", "homepage content");
 assertIncludes(indexHtml, "Scroll Reverser", "homepage content");
 assertIncludes(indexHtml, "Static documentation and agent discovery endpoints", "homepage schema");
-assertIncludes(indexHtml, 'alt="Xcode app icon for a Mos per-application scrolling profile"', "homepage app icons");
+// Drift repair (2026-08): the per-app Xcode icon alt was removed in a homepage
+// redesign; assert the alts the homepage actually renders today.
+assertIncludes(indexHtml, 'alt="Mos per-application settings window"', "homepage app screenshots");
+assertIncludes(indexHtml, 'alt="Mos app icon"', "homepage app icons");
 
 if (!indexMd.startsWith("# Mos")) {
   fail("index.md must start with a top-level Mos heading");

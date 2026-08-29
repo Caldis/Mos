@@ -49,7 +49,7 @@ export function CurveDivider({ label }: { label?: string }) {
       </svg>
       {label ? (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
-          <span className="bg-black/40 px-3 font-mono text-[10px] uppercase tracking-[0.3em] text-white/40 backdrop-blur-sm">
+          <span className="bg-black/40 px-3 font-mono text-[10px] uppercase tracking-[0.3em] text-white/40 backdrop-blur-xs">
             {label}
           </span>
         </div>
