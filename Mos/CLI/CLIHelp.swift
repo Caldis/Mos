@@ -1,0 +1,268 @@
+//
+//  CLIHelp.swift
+//  Mos
+//  Help 渲染器: 命令语法为静态段, settings/exit-codes 段由 registry 与 CLIExitCode 生成.
+//  Help 是 CLI 功能的单一信源 (skill 只引用, 不复制).
+//  英文单语: agent-facing 界面, 不走 NSLocalizedString (见 LOCALIZATION.md 豁免记录).
+//  Created by Caldis on 2026/8/29.
+//  Copyright © 2026 Caldis. All rights reserved.
+//
+
+import Foundation
+
+extension CLIExitCode {
+    /// help 的 exit-codes 段由此生成 (与枚举同源, 不会漂移)
+    var summary: String {
+        switch self {
+        case .success: return "Success"
+        case .argumentError: return "Argument or validation error (nothing was applied)"
+        case .ipcFailed: return "IPC failed: Mos runs without a CLI port, or the request timed out"
+        case .notRunning: return "--live was given but Mos is not running"
+        case .operationFailed: return "Operation failed (unknown app path, import rejected, server-side rejection)"
+        case .writeFailed: return "Write failed (preferences/encode I/O)"
+        }
+    }
+    static let allCases: [CLIExitCode] = [.success, .argumentError, .ipcFailed, .notRunning, .operationFailed, .writeFailed]
+}
+
+enum CLIHelp {
+
+    /// 命令目录 (名称, 用法, 摘要) — 与 CLIMain.knownCommands 一一对应 (覆盖测试校验)
+    static let commandCatalog: [(name: String, usage: String, summary: String)] = [
+        ("help", "help [<command>|settings|exit-codes]", "Show help; 'help settings' lists every setting key"),
+        ("version", "version", "Show app version, build and CLI protocol version"),
+        ("status", "status", "Show mode (ipc/offline), app state, accessibility and config domain"),
+        ("get", "get [<key> ...]", "Read settings (all global settings when no key is given)"),
+        ("set", "set <key>=<value> ...", "Write settings; validates everything before applying anything"),
+        ("app", "app list|add|get|set|remove ...", "Manage per-application exception entries"),
+        ("config", "config export|import ...", "Export or import the full configuration as JSON"),
+        ("schema", "schema [--json]", "Machine-readable registry dump (keys, types, ranges, defaults)"),
+        ("skill", "skill install|print", "Install or print the companion agent skill"),
+    ]
+
+    /// 每个命令的详细帮助
+    static let commandDetails: [String: String] = [
+        "help": """
+        Usage: mos help [<command>|settings|exit-codes]
+
+        Without arguments, prints the command overview. 'mos help settings' lists
+        every addressable setting key with type, range, default and description.
+        'mos help exit-codes' explains the semantic exit codes.
+        """,
+        "version": """
+        Usage: mos version
+
+        Prints the Mos version, build number, and CLI protocol version.
+        """,
+        "status": """
+        Usage: mos [--json] status
+
+        Reports how the CLI would talk to Mos right now:
+          mode         ipc (app running, immediate effect) | offline (writes apply on
+                       next launch) | unreachable (app runs but has no CLI port)
+          appRunning   whether a Mos instance is running
+          accessibility  app's accessibility permission (ipc mode only, else null)
+          domain       preferences domain the CLI reads/writes
+          seeded       whether the domain holds a saved configuration
+        Always exits 0.
+        """,
+        "get": """
+        Usage: mos [--json] get [<key> ...]
+
+        Reads setting values. Without keys, prints all global settings.
+        With the app running, values come from the live instance over IPC;
+        otherwise they are read from the preferences domain on disk.
+        Run 'mos help settings' for the list of keys.
+        """,
+        "set": """
+        Usage: mos [--json] [--live] set <key>=<value> ...
+
+        Writes one or more settings. All assignments are validated first; if any
+        is invalid, nothing is applied (exit 1).
+
+        Values: true|false for booleans, decimal numbers, null to clear a nullable
+        key, and JSON (starting with { or [) for hotkeys and bindings, e.g.
+          mos set scroll.speed=3.2 scroll.smooth=true
+          mos set 'scroll.dash={"type":"keyboard","code":58}'
+          mos set scroll.toggle=null
+
+        With Mos running, changes go through the live instance and take effect
+        immediately (scroll parameters on the next scroll gesture). With Mos not
+        running, changes are written to the preferences domain and apply on next
+        launch. If Mos is running but has no CLI port (older version or busy),
+        writes are refused (exit 2) because the running app would overwrite them.
+        Use --live to require the running instance (exit 3 when not running).
+        """,
+        "app": """
+        Usage: mos [--json] app list
+               mos [--json] app add <path> [<key>=<value> ...]
+               mos [--json] app get <path> [<key> ...]
+               mos [--json] app set <path> <key>=<value> ...
+               mos [--json] app remove <path>
+
+        Manages per-application exception entries. <path> is the identity key and
+        should be the app bundle path (e.g. /Applications/Safari.app) or the
+        executable path; Mos matches a frontmost app by either.
+
+        'app add' upserts an entry (existing entry with the same path is updated).
+        Keys accepted by add/set: displayName, inherit, buttons.binding, and every
+        scroll.* key listed under 'mos help settings' (PER-APP section included).
+        Setting inherit=false makes the entry use its own scroll.* values.
+        'buttons.binding=null' restores inheriting the global button bindings.
+        """,
+        "config": """
+        Usage: mos [--json] config export [--file <path>]
+               mos [--json] config import [--file <path>] [--merge|--replace] [--lenient]
+
+        export writes the full configuration (settings and per-app entries) as a
+        versioned JSON document to stdout or --file.
+
+        import applies such a document from stdin or --file. The document is
+        strictly validated before anything is written; on validation failure
+        nothing is applied (exit 4).
+          --merge    (default) upsert present settings and per-app entries by path
+          --replace  replace all settings and the entire per-app list
+          --lenient  skip unknown keys with a warning instead of failing
+        Offline import on a fresh machine seeds defaults first, so a later first
+        app launch cannot overwrite the imported values.
+        """,
+        "schema": """
+        Usage: mos schema [--json]
+
+        Dumps the setting registry: key, type, scope, nullability, range, default
+        and description, plus the command catalog. With --json, output is a
+        machine-readable envelope for agents; without it, same content as
+        'mos help settings'.
+        """,
+        "skill": """
+        Usage: mos skill install|print
+
+        install writes the companion agent skill to ~/.claude/skills/mos-cli/
+        so AI agents can operate Mos through this CLI. print writes the skill
+        text to stdout. The skill only references 'mos --help' style discovery;
+        the CLI help remains the single source of truth.
+        """,
+    ]
+
+    // MARK: - 渲染
+
+    static func mainText() -> String {
+        var lines: [String] = []
+        lines.append("Usage: mos [--json] [--live] <command> [arguments]")
+        lines.append("")
+        lines.append("Mos command line interface: read and modify every interactive Mos setting,")
+        lines.append("including per-application exceptions, from scripts and AI agents.")
+        lines.append("")
+        lines.append("Commands:")
+        let width = commandCatalog.map { $0.usage.count }.max() ?? 0
+        for command in commandCatalog {
+            lines.append("  \(command.usage.padding(toLength: width + 2, withPad: " ", startingAt: 0))\(command.summary)")
+        }
+        lines.append("")
+        lines.append("Global flags:")
+        lines.append("  --json   Machine-readable output: single-line {\"ok\",\"error\",\"data\"} on stdout")
+        lines.append("  --live   Require the running Mos instance (exit 3 if not running)")
+        lines.append("")
+        lines.append("Run 'mos help <command>' for details, 'mos help settings' for every setting")
+        lines.append("key, 'mos help exit-codes' for exit codes, or 'mos schema --json' for a")
+        lines.append("machine-readable schema.")
+        return lines.joined(separator: "\n")
+    }
+
+    static func settingsText() -> String {
+        var lines: [String] = []
+        lines.append("Settings (get/set by key; generated from the registry):")
+        lines.append("")
+        let fresh = Options()
+        let global = CLIOptionRegistry.globalSettings
+        let keyWidth = (global.map { $0.keyPath.count } + CLIOptionRegistry.perAppOnlySettings.map { $0.keyPath.count + 10 }).max() ?? 0
+        lines.append("GLOBAL (mos get/set; scope 'both' also per-app via 'mos app set'):")
+        for setting in global {
+            lines.append(renderSetting(setting, keyWidth: keyWidth, fresh: fresh))
+        }
+        lines.append("")
+        lines.append("PER-APP ONLY (mos app set <path> <key>=<value>):")
+        for setting in CLIOptionRegistry.perAppOnlySettings {
+            lines.append(renderSetting(setting, keyWidth: keyWidth, fresh: fresh))
+        }
+        lines.append("")
+        lines.append("Hotkey JSON: {\"type\":\"keyboard\"|\"mouse\",\"code\":<uint16>}; null clears.")
+        lines.append("Bindings: JSON array of ButtonBinding objects; read one with 'mos get buttons.binding' as a template.")
+        return lines.joined(separator: "\n")
+    }
+
+    private static func renderSetting(_ setting: CLISetting, keyWidth: Int, fresh: Options) -> String {
+        var kind = setting.kind.rawValue
+        if setting.nullable { kind += "?" }
+        var columns = "  \(setting.keyPath.padding(toLength: keyWidth + 2, withPad: " ", startingAt: 0))"
+        columns += kind.padding(toLength: 10, withPad: " ", startingAt: 0)
+        let rangeText = setting.range.map { CLIOptionRegistry.rangeDescription($0) } ?? ""
+        columns += rangeText.padding(toLength: 10, withPad: " ", startingAt: 0)
+        let defaultText = "default \(renderValue(CLIOptionRegistry.defaultValue(for: setting, fresh: fresh)))"
+        columns += defaultText.padding(toLength: 18, withPad: " ", startingAt: 0)
+        columns += " \(setting.help)"
+        let scopeSuffix = setting.scope == .both ? "  [both]" : ""
+        return columns + scopeSuffix
+    }
+
+    static func exitCodesText() -> String {
+        var lines = ["Exit codes:"]
+        for code in CLIExitCode.allCases {
+            lines.append("  \(code.rawValue)  \(code.summary)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func text(forTopic topic: String?) -> String? {
+        guard let topic = topic, !topic.isEmpty else { return mainText() }
+        switch topic {
+        case "settings": return settingsText()
+        case "exit-codes": return exitCodesText()
+        default: return commandDetails[topic]
+        }
+    }
+
+    /// 人类可读的值渲染 (与 --json 的值形一致)
+    static func renderValue(_ value: Any) -> String {
+        switch value {
+        case is NSNull:
+            return "null"
+        case let number as NSNumber:
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { return number.boolValue ? "true" : "false" }
+            return CLIOptionRegistry.cleanNumber(number.doubleValue)
+        case let text as String:
+            return text
+        default:
+            guard JSONSerialization.isValidJSONObject(value),
+                  let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) else {
+                return String(describing: value)
+            }
+            return String(data: data, encoding: .utf8) ?? String(describing: value)
+        }
+    }
+}
+
+extension CLIOptionRegistry {
+    /// 默认值 (help/schema 展示; 全局条目机械取自 fresh 容器, per-app-only 条目按语义)
+    static func defaultValue(for setting: CLISetting, fresh: Options) -> Any {
+        guard let storage = setting.storage else {
+            switch setting.keyPath {
+            case "inherit": return true
+            default: return NSNull()
+            }
+        }
+        switch storage {
+        case let .loginItem(path):
+            return fresh[keyPath: path]
+        case let .bool(_, _, path):
+            return fresh[keyPath: path]
+        case let .double(_, _, path):
+            return fresh[keyPath: path]
+        case let .hotkey(_, _, path):
+            guard let hotkey = fresh[keyPath: path], let canonical = canonicalJSON(of: hotkey) else { return NSNull() }
+            return canonical
+        case .buttonBindings, .applications:
+            return [Any]()
+        }
+    }
+}

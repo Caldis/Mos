@@ -41,6 +41,18 @@ class PreferencesApplicationViewController: NSViewController {
         syncViewWithOptions()
         // 初始化按钮状态
         updateDelButtonState()
+        // 外部通道 (CLI) 修改设置后刷新面板与列表
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleExternalOptionsChange),
+            name: .mosOptionsChangedExternally, object: nil
+        )
+    }
+
+    @objc private func handleExternalOptionsChange() {
+        syncViewWithOptions()
+        tableView.reloadData()
+        toggleNoDataHint()
+        updateDelButtonState()
     }
     override func viewWillAppear() {
         // 检查表格数据

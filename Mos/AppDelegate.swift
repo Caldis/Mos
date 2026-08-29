@@ -41,7 +41,7 @@ enum AppRuntime {
     }
 }
 
-@main
+// 入口在 main.swift (先拦截 CLI 调用再进入 NSApplicationMain)
 class AppDelegate: NSObject, NSApplicationDelegate {
     // 防抖定时器: 显示器参数变化通知
     private var screenChangeTimer: Timer?
@@ -70,6 +70,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         // 读取用户设置
         Options.shared.readOptions()
+
+        // 注册常规设置副作用观察者, 并做首次对账 (readOptions 期间变更通知被抑制)
+        GeneralOptionsEffects.installOptionsObservers()
+        GeneralOptionsEffects.applyAll()
         
         // DEBUG: 直接弹出设置窗口
         #if DEBUG
@@ -123,6 +127,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // 运行后启动滚动处理
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         guard AppRuntime.shouldRunAppStartupSideEffects else { return }
+        // CLI 端口最早启动 (权限检查之前, onboarding 期间即可用)
+        CLIRemoteServer.shared.start()
         LogiCenter.shared.installBridge(LogiIntegrationBridge.shared)
         ShortcutExecutor.shared.scrollActionPort = ScrollCore.shared
         ShortcutExecutor.shared.modifierFlagsProvider = InputProcessor.shared
@@ -146,6 +152,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // 关闭前停止滚动处理
     func applicationWillTerminate(_ aNotification: Notification) {
         guard AppRuntime.shouldRunAppStartupSideEffects else { return }
+        CLIRemoteServer.shared.stop()
         LogiCenter.shared.stop()
         ScrollCore.shared.disable()
         ButtonCore.shared.disable()

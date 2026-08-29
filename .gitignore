@@ -35,3 +35,6 @@ build/*.zip
 pnpm-lock.yaml
 yarn.lock
 bun.lockb
+
+# LLVM coverage artifacts from running instrumented binaries
+*.profraw

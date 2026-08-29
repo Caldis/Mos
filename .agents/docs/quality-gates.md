@@ -38,6 +38,17 @@
 - 不重命名已被代码、持久化或 Interface Builder 使用的 key。
 - UI 改动检查长文本、Light/Dark Mode、Auto Layout 和 macOS 10.13 fallback。
 
+## CLI 同构
+
+Mos 的每个交互设置都必须可经内嵌 CLI（`mos get/set`、`mos app`）脚本化访问。机制与规则：
+
+- 单一信源链：`Mos/Options/OptionsSchema.swift`（存储绑定）→ `Mos/CLI/CLIOptionRegistry.swift`（CLI 元数据）→ help/schema 输出（生成式）。新增或修改交互设置时必须同步这条链。
+- 守门测试：`MosTests/CLIRegistryCoverageTests` 用 Mirror 对账容器 stored property 与 registry。漏加会红灯并给出修复指引；**不允许用空理由豁免绕过**（`coverageExemptions` 必须写明为什么该设置只应存在于 GUI）。
+- 每个新设置条目要在 `MosTests/CLIRegistryRoundTripTests` 补一条写读往返用例。
+- help 文案英文单语、纯字符串（不走 `NSLocalizedString`，见 `LOCALIZATION.md` 豁免记录）。
+- 配套 skill（`Mos/CLI/Skill/SKILL.md` canonical，`.agents/skills/mos-cli/` 为仓库副本，`.claude/skills` 是指向 `.agents/skills` 的 symlink）只引用 `mos --help`，不复制命令表或 key 清单；`MosTests/CLISkillConsistencyTests` 机械守卫这两条。
+- 修改 CLI 输出信封、退出码语义或 IPC 帧格式属于对外契约变更，必须同步 `CLIArgumentParsingTests`/`CLIIPCProtocolTests` 并在说明中标注。
+
 ## 发布
 
 准备发布、更新 appcast、生成或签名 release artifact、notarization 和 GitHub release draft 必须使用 `.agents/skills/release-preparation/SKILL.md`。每次 release 都必须让 `CURRENT_PROJECT_VERSION` 唯一递增。不要在没有用户确认的情况下发布 release 或推送发布分支；在计划或命令列表中也要把 push/publish 与可自动执行步骤分开。
