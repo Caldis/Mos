@@ -13,11 +13,11 @@ Export the current state first as a baseline for later comparison:
 mos --json get > mos-before.json
 ```
 
-Every `set` validates all assignments before applying any of them. An invalid value leaves the configuration untouched and ends the command with exit code 1.
+An invalid value leaves every setting unchanged and ends the command with exit code 1.
 
 ## Batch tuning
 
-Related changes belong in one invocation:
+One invocation accepts several settings at once:
 
 ```bash
 mos set scroll.speed=3 scroll.duration=3.5
@@ -44,7 +44,7 @@ mos app remove /Applications/Safari.app
 
 ## Clearing a hotkey
 
-Nullable keys accept `null`:
+Setting a hotkey to `null` clears it:
 
 ```bash
 mos set scroll.dash=null
@@ -64,10 +64,10 @@ Import it on the target machine:
 mos config import --file mos-config.json
 ```
 
-Offline import is first-launch-safe. On a fresh machine, the import seeds full defaults first and then writes the file contents; the app's first launch therefore reads the imported values. Two optional flags:
+Importing before the first launch is safe: the first launch reads the imported values directly. Two optional flags:
 
 - `--replace` performs an exact clone: settings outside the file fall back to defaults, and the file's per-app list replaces the existing one.
-- `--lenient` skips keys outside an older Mos version's registry with a warning; the import continues.
+- `--lenient` skips settings that older Mos versions lack, prints a warning, and continues the import.
 
 ## Requiring the live app
 
@@ -77,4 +77,4 @@ Some scripts require changes to reach the running instance immediately; `--live`
 mos --live set scroll.smooth=false
 ```
 
-Exit code 3 indicates the app is offline; start Mos and retry. `--live` blocks the fallback to the offline write path.
+Exit code 3 indicates the app is offline; start Mos and retry.

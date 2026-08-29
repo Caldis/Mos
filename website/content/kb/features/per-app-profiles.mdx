@@ -7,9 +7,8 @@ description: Independent scrolling behavior for individual applications, includi
 
 Preferences → Applications holds a list of applications with their own
 scrolling rules. Each entry either **inherits** the global settings or, with
-inherit turned off, carries a full private copy of the scrolling parameters —
-smooth, reverse, step, speed, duration, hotkeys. The private copy applies
-whenever that application is frontmost.
+inherit turned off, adjusts every scrolling setting independently for that
+application — smooth, reverse, step, speed, duration, hotkeys.
 
 Typical uses:
 
@@ -33,10 +32,9 @@ application bundle from Finder.
 
 ## Allowlist mode
 
-Default logic processes every application and treats the configured entries
-as exceptions. With the **allowlist** switch enabled, Mos processes only the
-listed applications, and scroll events from every other application pass
-through unchanged. Allowlist mode suits configurations where smoothing
+Mos applies to every application in the default mode; the configured entries
+act as exceptions. With the **allowlist** switch enabled, Mos applies to the
+listed applications only. Allowlist mode suits configurations where smoothing
 applies to a small set of programs.
 
 ## Button overrides

@@ -15,19 +15,19 @@ mos config export --file mos-config.json
 mos config import --file mos-config.json
 ```
 
-导入流程先完整校验文档, 校验通过后执行写入。Mos 处于关闭状态时同样支持
-导入, 设置在下次启动时生效。在全新机器上, 导入具备首启安全性: 流程先写入
-默认值再应用增量, 导入的配置在应用首次启动后保持原样。
+校验失败的文档保持现有设置原样, 导入以错误结束。Mos 处于关闭状态时同样
+支持导入, 设置在下次启动时生效。全新机器在首次启动前导入同样安全: 应用
+首次启动直接读取导入结果。
 
 `--replace` 执行完全克隆 (文档未列出的设置重置为默认值); `--lenient` 跳过
-旧版本 registry 之外的键。
+旧版本缺少的设置。
 
 完整的批量配置流程见 [CLI 工作流](/kb/zh/cli/workflows/)。
 
 ## 面向 AI agent
 
-Mos 附带一份配套 skill, 向 AI agent (例如 Claude) 传授安全的 CLI 工作流:
-先读后写、全量校验、写后验证:
+Mos 附带一份配套 skill, 为 AI agent (例如 Claude) 提供安全的 CLI 工作流
+规范: 先读后写、写后验证:
 
 ```bash
 mos skill install

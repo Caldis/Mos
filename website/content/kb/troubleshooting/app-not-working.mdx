@@ -3,11 +3,7 @@ title: Mos launches but does not work
 description: Repair the Accessibility authorization that appears granted yet stays inactive.
 ---
 
-After updating Mos, re-signing it, moving the app or upgrading macOS, the Mos entry may remain visible under Accessibility while the toggle stays inactive. The cause is a stale rule in the system's TCC database.
-
-<Callout title="TCC background">
-macOS tracks privacy permissions through the TCC framework and its database. Each record matches the app's bundle identifier, path, code signature and further attributes. A change in any of those attributes (a new build, a different location) breaks the match: the app remains in the list while the authorization stays inactive.
-</Callout>
+After updating Mos, moving the app or upgrading macOS, the Mos entry may remain visible under Accessibility while the toggle stays inactive. In this state the system holds a stale authorization record; a fresh authorization resolves the problem.
 
 ## Option 1: Re-authorize via System Settings
 

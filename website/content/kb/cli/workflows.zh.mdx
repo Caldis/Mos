@@ -13,11 +13,11 @@ description: 终端操作指南:参数调整、例外应用配置与新机器批
 mos --json get > mos-before.json
 ```
 
-每次 `set` 先校验全部赋值,再统一应用。存在非法值时,命令保持零写入,以退出码 1 结束。
+存在非法值时,全部设置保持原样,命令以退出码 1 结束。
 
 ## 批量调参
 
-相关修改合并到同一次调用:
+一条命令可同时修改多个设置:
 
 ```bash
 mos set scroll.speed=3 scroll.duration=3.5
@@ -44,7 +44,7 @@ mos app remove /Applications/Safari.app
 
 ## 清除热键
 
-可空的键接受 `null`:
+热键设为 `null` 即完成清除:
 
 ```bash
 mos set scroll.dash=null
@@ -64,10 +64,10 @@ mos config export --file mos-config.json
 mos config import --file mos-config.json
 ```
 
-离线导入具备首启安全性。在全新机器上,导入流程先写入全部默认值,再落盘配置文件内容;应用首次启动时读取的配置即导入结果。两个可选参数:
+首次启动前导入同样安全:应用首次启动直接读取导入结果。两个可选参数:
 
 - `--replace` 执行精确克隆:配置文件之外的设置回落默认值,例外应用列表整体替换。
-- `--lenient` 对超出旧版本 Mos 识别范围的键以警告方式跳过,导入流程继续执行。
+- `--lenient` 跳过旧版本 Mos 缺少的设置并输出警告,导入流程继续执行。
 
 ## 要求应用在线
 
@@ -77,4 +77,4 @@ mos config import --file mos-config.json
 mos --live set scroll.smooth=false
 ```
 
-退出码 3 表示 Mos 处于未运行状态,启动应用后重试即可。`--live` 阻止命令回退到离线写入路径。
+退出码 3 表示 Mos 处于未运行状态,启动应用后重试即可。

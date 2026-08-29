@@ -5,7 +5,7 @@ description: Answers to common questions about Mos.
 
 ## Multi-page jumps in page-scrolling applications
 
-Some applications scroll by whole pages or rows for readability (PDF readers, paged applications, zoom in Photoshop). Mos smooths scrolling by splitting one wheel event into a series of small interpolated events; such applications treat each interpolated event as a full page or row, so a single wheel tick produces a large jump.
+Some applications scroll by whole pages or rows (PDF readers, paged applications, zoom in Photoshop). With smoothing enabled, a single wheel tick occasionally produces a large jump in such applications.
 
 Two remedies exist: add the application to the exceptions list and disable smooth scrolling for it (paged applications rely on discrete scrolling by nature), or switch the application's own scroll mode from paged to normal where the application offers that option. Terminal command:
 
@@ -15,7 +15,7 @@ mos app add "/Applications/Some App.app" inherit=false scroll.smooth=false
 
 ## Trackpad passthrough
 
-Mos processes the mouse wheel only; trackpad scrolling and gestures pass through untouched. This behavior is deliberate: Mos distinguishes trackpad events from mouse events, so the scroll directions of the two devices stay independently configurable.
+Mos changes the mouse wheel only; trackpad scrolling and gestures keep the system's native behavior. The scroll directions of the two devices stay independently configurable.
 
 ## Supported mice
 
@@ -29,9 +29,9 @@ Any mouse with a scroll wheel works with Mos. Logitech devices additionally rece
 
 Steam games install under `~/Library/Application Support/Steam/steamapps/common/`; the entry in /Applications is a shortcut only. Add the real application from that path, or from a custom Steam library folder.
 
-## Configuration storage
+## Configuration backup and restore
 
-The configuration lives in macOS user defaults under `com.caldis.Mos`. The CLI exports and re-imports the full configuration:
+The CLI exports and re-imports the full configuration:
 
 ```bash
 mos config export --file mos-config.json

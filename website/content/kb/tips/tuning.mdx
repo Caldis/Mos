@@ -28,19 +28,17 @@ This profile suits precise positioning: spreadsheets, timelines, editors.
 
 ## Applications that scroll by page or row
 
-PDF readers, terminals, and some editors treat each wheel event as a whole
-page or row. Interpolated smoothing splits one physical tick into many small
-events, and these applications process the small events as many pages. The
-remedy: add the application to the
+PDF readers, terminals, and some editors scroll by whole pages or rows,
+and a single wheel tick occasionally jumps several pages there under
+smoothing. The remedy: add the application to the
 [exceptions list](/kb/en/features/per-app-profiles/) and disable smoothing
 for that entry.
 
 ## Expert parameter: the scroll dead zone
 
-Mos suppresses residual micro-scrolls below a threshold (the *dead zone*),
-and the threshold keeps animation settling clean. The parameter has no GUI
-control. When the settling phase of a scroll runs too long or ends too
-sharply, adjust the threshold from the terminal:
+Tiny residual scrolling after the wheel stops disappears with a higher
+scroll dead zone. The parameter has no GUI control; adjust it from the
+terminal:
 
 ```bash
 mos set scroll.deadZone=2

@@ -9,24 +9,20 @@ macOS 的 Gatekeeper 会审查每一个新下载的应用,并拦截它判定为�
 自 [4.0.0-beta-20251105](https://github.com/Caldis/Mos/releases/tag/4.0.0-beta-1105) 起,Mos 已完成签名与公证。较新的构建启动时已无恶意软件警告;以下步骤主要适用于更早的版本。
 </Callout>
 
-<Callout title="Gatekeeper 机制说明">
-Gatekeeper 随 2012 年发布的 OS X 10.8 引入。它划分应用来源为三类:Mac App Store、已识别开发者(付费的 Developer ID 计划)与「任何来源」。前两类之外的应用需要用户手动确认,类似 Windows 上的 SmartScreen。macOS 10.15 追加公证机制,并隐藏了「任何来源」选项。总结:付费证书体系之外分发的应用均属于「未验证来源」。
-</Callout>
-
 ## 场景一:「应用无法打开」
 
-应用包内的签名已吊销。使用 ad-hoc(无证书)签名在本地重签:
+这一提示出现在部分较早的 Mos 构建上。执行以下命令后重新启动 Mos:
 
 ```bash
 # 假设 Mos 位于 /Applications
 codesign --force --deep --sign - /Applications/Mos.app
 ```
 
-重签成功后,macOS 会进入下一个 Gatekeeper 提示。
+命令执行成功后,macOS 会进入下一个 Gatekeeper 提示。
 
 ## 场景二:「无法验证 App 是否包含恶意软件」
 
-Gatekeeper 为所有从网络下载的文件附加 `com.apple.quarantine` 属性。以下三种方法任选其一。
+这一警告出现在从网络下载的应用上。以下三种方法任选其一。
 
 ### 方法一:在系统设置中批准
 
@@ -39,7 +35,7 @@ Gatekeeper 为所有从网络下载的文件附加 `com.apple.quarantine` 属性
 xattr -dr com.apple.quarantine /Applications/Mos.app
 ```
 
-隔离属性移除后,Gatekeeper 按本地构建处理该应用。
+命令执行后重新启动 Mos。
 
 ### 方法三:降低 Gatekeeper 安全级别(尽量避免)
 
@@ -54,5 +50,3 @@ sudo spctl --master-disable
 ```bash
 sudo spctl --master-enable
 ```
-
-预编译二进制之外的替代方案是自行审计源码或[从源码编译 Mos](https://github.com/Caldis/Mos);项目欢迎代码贡献。

@@ -29,13 +29,13 @@ mos --json get
 
 ## 机器可读输出
 
-自动化场景加 `--json`。结果是 stdout 上的单行信封:
+自动化场景加 `--json`。结果以单行 JSON 输出到 stdout:
 
 ```json
 {"ok": true, "error": null, "data": { "...": "..." }}
 ```
 
-人类可读提示输出到 stderr;stdout 仅承载信封本身,适合直接进入管道处理。退出码采用语义化定义;运行 `mos help exit-codes` 查看权威对照表。
+人类可读提示输出到 stderr;stdout 仅承载这一行 JSON,适合直接进入管道处理。运行 `mos help exit-codes` 查看每个退出码的含义。
 
 ## 命令与设置键查询
 
@@ -48,7 +48,7 @@ mos help <command>    # 单个命令的详细说明
 mos schema --json     # 供脚本与 AI agent 使用的机器可读 schema
 ```
 
-知识库承担概念说明;已安装版本的准确接口以帮助输出为准。完整对照表见 [CLI 参考](/kb/zh/cli/reference/)。
+知识库承担概念说明;运行 `mos help settings` 可列出当前版本支持的设置。完整对照表见 [CLI 参考](/kb/zh/cli/reference/)。
 
 ## 面向 AI agent
 

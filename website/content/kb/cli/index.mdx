@@ -29,13 +29,13 @@ mos --json get
 
 ## Machine-readable output
 
-Add `--json` for automation. Results form a single-line envelope on stdout:
+Add `--json` for automation. Results arrive as a single JSON line on stdout:
 
 ```json
 {"ok": true, "error": null, "data": { "...": "..." }}
 ```
 
-Human-readable notes go to stderr; stdout carries only the envelope, ready for pipeline processing. Exit codes are semantic; `mos help exit-codes` prints the authoritative table.
+Human-readable notes go to stderr; stdout carries only the JSON line, ready for pipeline processing. `mos help exit-codes` explains every exit code.
 
 ## Command and key discovery
 
@@ -48,7 +48,7 @@ mos help <command>    # details for one command
 mos schema --json     # machine-readable schema for scripts and agents
 ```
 
-The Knowledge Base covers the concepts; the help output of the installed version is authoritative for its exact interface. A full table is available at [CLI reference](/kb/en/cli/reference/).
+The Knowledge Base covers the concepts; `mos help settings` lists the settings the installed version supports. A full table is available at [CLI reference](/kb/en/cli/reference/).
 
 ## For AI agents
 

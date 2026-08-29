@@ -16,23 +16,23 @@ mos config export --file mos-config.json
 mos config import --file mos-config.json
 ```
 
-The import flow validates the whole document first and performs the write
-after validation passes. Import also works while Mos is closed; settings
-apply on the next launch. On a brand-new machine the import is
-first-launch-safe: the flow seeds defaults first, so the imported values
-survive the application's first start.
+A document that fails validation leaves every existing setting in place,
+and the import ends with an error. Import also works while Mos is closed;
+settings apply on the next launch. Importing on a brand-new machine before
+the first launch is safe: the first start reads the imported values
+directly.
 
 The `--replace` flag performs an exact clone (settings absent from the
-document reset to defaults). The `--lenient` flag skips keys outside an
-older version's registry.
+document reset to defaults). The `--lenient` flag skips settings that older
+Mos versions lack.
 
 [CLI Workflows](/kb/en/cli/workflows/) contains the full provisioning
 walkthrough.
 
 ## For AI agents
 
-Mos ships a companion skill that teaches AI agents (such as Claude) a safe
-CLI workflow: read before write, full validation, verification after write:
+Mos ships a companion skill that supplies AI agents (such as Claude) with
+a safe CLI workflow: read before write, verification after write:
 
 ```bash
 mos skill install

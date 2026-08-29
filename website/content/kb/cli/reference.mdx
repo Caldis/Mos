@@ -1,16 +1,13 @@
 ---
 title: CLI Reference
-description: Every mos command and setting key, rendered from the CLI's own registry.
+description: Every mos command and setting key.
 ---
 
 import CLISchemaReference from "@/components/kb/CLISchemaReference";
 
-The Mos CLI's own setting registry generates this reference — the same single
-source of truth behind `mos --help` and `mos schema --json`. The reference
-stays aligned with the binary of the matching version; for the exact surface of
-the installed version, `mos help settings` remains authoritative.
+This page lists every command and setting key of the matching Mos version.
+`mos help settings` lists the settings the installed version supports.
 
-Setting descriptions stay English-only by design: the registry is the single
-English source that agents and scripts parse.
+Setting descriptions are currently available in English only.
 
 <CLISchemaReference locale="en" />

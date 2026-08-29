@@ -1,15 +1,13 @@
 ---
 title: Smooth Scrolling
-description: The interpolation behind smooth scrolling, and the meaning of each parameter.
+description: Smooth scrolling behavior and the meaning of each parameter.
 ---
 
-## How it works
+## Behavior
 
-A mouse wheel reports scrolling as coarse, discrete ticks. Mos intercepts
-these events and interpolates them into a series of small, dense scroll
-steps, and the page moves in continuous motion instead of jumps. Mos
-recognizes trackpad input and passes it through unchanged, so the trackpad
-retains the system's native behavior.
+A mouse wheel scrolls the page in coarse jumps. With Mos enabled, the page
+moves in continuous motion instead. Trackpad scrolling keeps the system's
+native behavior throughout.
 
 ## Parameters
 
@@ -31,15 +29,14 @@ horizontal scrolling behavior.
 
 ## Simulated trackpad
 
-The **simulate trackpad** option attaches trackpad-style phase information to
-the smoothed events. Some applications enable refined scrolling behaviors,
-such as elastic bounce, for trackpads only; with this option enabled, wheel
-scrolling triggers the same behaviors. The option defaults to off. A small
-number of applications interpret phase information differently, so enable the
-option per need.
+The **simulate trackpad** option lets wheel scrolling trigger trackpad-style
+effects, such as elastic bounce, in applications that reserve them for
+trackpads. The option defaults to off. Turn the option off again in
+applications that scroll abnormally with it enabled.
 
 <Callout>
   Scroll parameters are also readable and writable from the terminal; see
-  [CLI](/kb/en/cli/). One expert parameter, the scroll dead zone, is
-  available there exclusively.
+  [CLI](/kb/en/cli/). The scroll dead zone lives there exclusively: raise it
+  with `mos set scroll.deadZone=2` to suppress tiny residual scrolling after
+  the wheel stops.
 </Callout>

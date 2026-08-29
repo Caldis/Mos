@@ -9,24 +9,20 @@ macOS Gatekeeper reviews every newly downloaded app and blocks anything it class
 Starting from [4.0.0-beta-20251105](https://github.com/Caldis/Mos/releases/tag/4.0.0-beta-1105), Mos is signed and notarized. Newer builds launch free of malware warnings; the steps below apply mainly to older builds.
 </Callout>
 
-<Callout title="Gatekeeper background">
-Gatekeeper arrived with OS X 10.8 in 2012. It divides app sources into three classes: the Mac App Store, identified developers (the paid Developer ID program), and "Anywhere". Apps outside the first two classes require manual confirmation, similar to SmartScreen on Windows. macOS 10.15 added notarization on top and hid the "Anywhere" toggle. In summary, an app shipped outside the paid certificate program counts as an "unverified source".
-</Callout>
-
 ## Scenario 1: "The application can't be opened"
 
-The bundle carries a revoked signature. Re-sign it locally with an ad-hoc (certificate-free) signature:
+This prompt appears with some older Mos builds. Run the following command, then launch Mos again:
 
 ```bash
 # Assuming Mos lives in /Applications
 codesign --force --deep --sign - /Applications/Mos.app
 ```
 
-After a successful re-sign, macOS proceeds to the next Gatekeeper prompt.
+After the command succeeds, macOS proceeds to the next Gatekeeper prompt.
 
 ## Scenario 2: "Unable to verify the app for malicious software"
 
-Gatekeeper attaches a `com.apple.quarantine` attribute to every file downloaded from the internet. Three options exist:
+This warning appears with apps downloaded from the internet. Three options exist:
 
 ### Option 1: Approve the app in System Settings
 
@@ -39,7 +35,7 @@ Follow Apple's official guide: [Open a Mac app from an unidentified developer](h
 xattr -dr com.apple.quarantine /Applications/Mos.app
 ```
 
-After removal of the quarantine attribute, Gatekeeper treats the app as a local build.
+Launch Mos again after running the command.
 
 ### Option 3: Lower Gatekeeper's security level (avoid where possible)
 
@@ -54,5 +50,3 @@ Re-enable Gatekeeper afterwards:
 ```bash
 sudo spctl --master-enable
 ```
-
-Auditing the source code and [compiling Mos from source](https://github.com/Caldis/Mos) are available alternatives to the prebuilt binary; the project welcomes contributions.
