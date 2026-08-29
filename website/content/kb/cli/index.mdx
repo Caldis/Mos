@@ -1,9 +1,7 @@
 ---
 title: Mos CLI
-description: Control every Mos setting from the terminal. The app binary itself serves as the command line interface.
+description: Control every Mos setting from the terminal.
 ---
-
-Mos ships with a built-in command line interface. The app binary itself **is** the CLI: zero extra installation, zero third-party dependencies. Invoking the binary with a subcommand runs the CLI logic and exits; the app itself stays closed.
 
 ## Setup
 
@@ -22,15 +20,12 @@ mos --json get
 
 `mos status` reports the current operating mode; `mos get` prints every global setting.
 
-## Hybrid mode
+## When changes take effect
 
-The CLI selects its write path based on the app state:
-
-- **Mos is running.** The CLI sends changes to the running instance over IPC; they take effect immediately (scroll parameters apply on the next scroll gesture).
-- **Mos is closed.** The CLI writes changes to the preferences store; they apply on the next launch. The CLI prints `applied on next launch` on stderr.
-- **Mos is running yet unreachable** (an older Mos, or a busy instance). The running app would overwrite offline writes on its next save, so the CLI refuses the write and exits with code 2. Reads remain available and carry a staleness warning.
-
-`--live` requires the running instance: with the app running, the change applies over IPC immediately; with the app closed, the command ends with exit code 3.
+- Mos is running: changes take effect immediately (scroll parameters apply on the next scroll gesture).
+- Mos is closed: changes apply on the next launch; the CLI prints `applied on next launch` on stderr.
+- The command ends with exit code 2: restart Mos, then retry.
+- Append `--live` to require immediate effect; with Mos closed the command then ends with exit code 3 — launch the app and retry.
 
 ## Machine-readable output
 
@@ -44,7 +39,7 @@ Human-readable notes go to stderr; stdout carries only the envelope, ready for p
 
 ## Command and key discovery
 
-The CLI help is the single source of truth. The help text and the app share one setting registry:
+The help text ships with the app and always matches its behavior:
 
 ```bash
 mos --help            # command overview
@@ -53,7 +48,7 @@ mos help <command>    # details for one command
 mos schema --json     # machine-readable schema for scripts and agents
 ```
 
-The Knowledge Base covers the concepts; the installed binary documents its own exact surface. A rendered snapshot of the schema is available at [CLI reference](/kb/en/cli/reference/).
+The Knowledge Base covers the concepts; the help output of the installed version is authoritative for its exact interface. A full table is available at [CLI reference](/kb/en/cli/reference/).
 
 ## For AI agents
 

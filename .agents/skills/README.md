@@ -41,7 +41,7 @@
 
 - 用户可见的行为变更、新增功能、默认值调整或废弃。
 - OptionsSchema / CLIOptionRegistry 变更（需刷新 CLI schema 快照）。
-- 发版（确认 release-notes 文件、回查相关 KB 页面）。
+- 发版（回查相关 KB 页面）。
 
 约束：
 

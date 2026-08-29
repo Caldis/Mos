@@ -1,1 +1,7 @@
-{ "title": "常见问题", "pages": ["index"] }
+{
+  "title": "常见问题",
+  "pages": [
+    "index",
+    "compatibility"
+  ]
+}

@@ -21,8 +21,7 @@ description: Mos 知识库 (mos.caldis.me/kb) 的同步维护回路。凡是用�
    (`MosTests/CLIKnowledgeSyncTests` 红灯即表示缺少这一步)。
    CLI reference 页面读取快照渲染, 手工修改属于多余动作。
 3. **发版**
-   → 确认 `release/release-notes/{version}.{en,zh}.html` 存在
-   (KB 版本记录页自动列出); 功能性版本回到条件 1 检查相关页面。
+   → 功能性版本回到条件 1 检查相关 KB 页面。
 
 ## 文件地图
 
@@ -32,7 +31,6 @@ description: Mos 知识库 (mos.caldis.me/kb) 的同步维护回路。凡是用�
 | 章节顺序与标题 | 各目录 `meta.json` + `meta.zh.json` |
 | CLI schema 快照 | `website/lib/kb/cli-schema.json`(生成产物, 禁止手改) |
 | CLI reference 渲染器 | `website/components/kb/CLISchemaReference.tsx` |
-| 版本记录列表 | `website/components/kb/ReleaseNotesList.tsx`(读 `release/release-notes/`) |
 | 结构守门 | `website/scripts/verify-kb.mjs`(`npm run check:kb`, 亦为 build 前置) |
 | 快照守门 | `MosTests/CLIKnowledgeSyncTests.swift` |
 

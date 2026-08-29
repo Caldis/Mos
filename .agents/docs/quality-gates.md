@@ -56,7 +56,6 @@ Mos 的每个交互设置都必须可经内嵌 CLI（`mos get/set`、`mos app`�
 - 判定与文件地图见 `.agents/skills/knowledge-sync/SKILL.md`；用户可见行为变更必须同步对应 KB 页面（en 与 zh 同改）。
 - CLI reference 由提交的 `website/lib/kb/cli-schema.json` 快照渲染；registry 变更后运行 `scripts/kb/sync-cli-schema.sh` 刷新。`MosTests/CLIKnowledgeSyncTests` 守门快照新鲜度（生成器与守门共用 `CLIOptionRegistry.schemaPayload()`，零漂移）。
 - `website/scripts/verify-kb.mjs`（`npm run check:kb`，build 前置 → Pages 部署门）强制 en/zh 平价、meta 完整性与快照可解析。
-- 版本记录页自动列出 `release/release-notes/{version}.{en,zh}.html`；发版时确认文件存在即可。
 
 ## 发布
 

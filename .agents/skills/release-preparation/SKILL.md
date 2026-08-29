@@ -38,7 +38,6 @@ When this skill is not active, high-risk release confirmations are not part of t
 
 ## Knowledge Base Sync (per release)
 
-- Confirm `release/release-notes/{version}.en.html` and `{version}.zh.html` exist — the website KB release-notes page lists them automatically.
 - For feature-bearing releases, run the `knowledge-sync` skill checklist (`.agents/skills/knowledge-sync/SKILL.md`): user-visible changes need matching KB page updates (en+zh), and CLI registry changes need `scripts/kb/sync-cli-schema.sh`.
 - Verify with `cd website && npm run check:kb` before the release commit.
 

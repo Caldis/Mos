@@ -1,3 +1,11 @@
 {
-  "pages": ["index", "getting-started", "features", "tips", "cli", "compatibility", "faq", "troubleshooting", "release-notes"]
+  "pages": [
+    "index",
+    "getting-started",
+    "features",
+    "tips",
+    "cli",
+    "faq",
+    "troubleshooting"
+  ]
 }

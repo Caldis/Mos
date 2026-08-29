@@ -1,1 +1,7 @@
-{ "title": "FAQ", "pages": ["index"] }
+{
+  "title": "FAQ",
+  "pages": [
+    "index",
+    "compatibility"
+  ]
+}
