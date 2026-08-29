@@ -5,7 +5,7 @@
   "scripts": {
     "preinstall": "node scripts/only-npm.mjs",
     "postinstall": "fumadocs-mdx",
-    "dev": "next dev --turbopack",
+    "dev": "node scripts/dev-with-kb-editor.mjs",
     "build": "node scripts/verify-kb.mjs && next build && node scripts/prepare-pages-artifact.mjs",
     "start": "next start",
     "lint": "eslint .",

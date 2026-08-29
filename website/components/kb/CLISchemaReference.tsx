@@ -63,7 +63,8 @@ function renderValue(value: unknown): string {
 export default function CLISchemaReference({ locale }: { locale: "en" | "zh" }) {
   const t = LABELS[locale];
   return (
-    <div className="space-y-8">
+    // data-kb-static: 生成内容, 开发期编辑器整树跳过
+    <div className="space-y-8" data-kb-static="">
       <p className="text-sm text-white/52">
         {t.protocol}: {String(schema.protocolVersion)}
       </p>

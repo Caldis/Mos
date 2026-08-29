@@ -5,6 +5,7 @@ import { source } from "@/lib/kb/source";
 import { i18n, i18nUI } from "@/lib/kb/i18n";
 import { baseOptions } from "@/lib/kb/layout.shared";
 import KBSidebarFooter from "@/components/kb/KBSidebarFooter";
+import { loadDevEditKit } from "@/components/kb/devedit/load";
 
 // 静态导出: 仅 en/zh 两棵路由树, 无 middleware (locale 由显式 URL 段承载)
 export function generateStaticParams() {
@@ -20,7 +21,8 @@ export default async function KBLayout({
   children: ReactNode;
 }) {
   const { lang } = await params;
-  return (
+  const kit = await loadDevEditKit();
+  const layout = (
     <RootProvider
       i18n={i18nUI.provider(lang)}
       theme={{ enabled: false }}
@@ -33,6 +35,7 @@ export default async function KBLayout({
           {...baseOptions(lang)}
           sidebar={{
             defaultOpenLevel: 1,
+            banner: kit ? <kit.DevEditSaveBar /> : undefined,
             footer: <KBSidebarFooter lang={lang} />,
           }}
           slots={{ languageSelect: false }}
@@ -42,4 +45,6 @@ export default async function KBLayout({
       </div>
     </RootProvider>
   );
+  // 开发期 WYSIWYG 编辑 (生产构建 loadDevEditKit 分支被死代码消除)
+  return kit ? <kit.DevEditProvider>{layout}</kit.DevEditProvider> : layout;
 }

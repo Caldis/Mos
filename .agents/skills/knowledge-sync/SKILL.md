@@ -32,7 +32,51 @@ description: Mos 知识库 (mos.caldis.me/kb) 的同步维护回路。凡是用�
 | CLI schema 快照 | `website/lib/kb/cli-schema.json`(生成产物, 禁止手改) |
 | CLI reference 渲染器 | `website/components/kb/CLISchemaReference.tsx` |
 | 结构守门 | `website/scripts/verify-kb.mjs`(`npm run check:kb`, 亦为 build 前置) |
+| 所见即所得草稿 | `website/.kb-drafts/pending.json`(dev 编辑器保存产物, gitignore) |
+| 草稿 sidecar | `website/scripts/kb-dev-sidecar.mjs`(`npm run dev` 自动拉起) |
 | 快照守门 | `MosTests/CLIKnowledgeSyncTests.swift` |
+
+## 所见即所得草稿应用
+
+开发期编辑器 (`npm run dev` 下的 KB 页面) 记录用户的编辑/删除/插入意图,
+保存产物为 `website/.kb-drafts/pending.json`。触发条件: 用户要求应用草稿,
+或该文件存在且含 changes。
+
+记录结构: `{ kind: edit|delete|insert|frontmatter, file(content/kb 相对路径),
+lang, siblingFile, line, endLine, blockType, before(渲染后纯文本),
+after(Markdown 风味目标文本), context: {prevText, nextText}, afterLine, seq, field }`。
+文件已按「文件分组、组内行号降序」预排序。
+
+应用步骤:
+
+1. 读取 pending.json, 按预排序顺序逐文件、组内自底向上处理
+   (行号降序保证前面的修改保持后面记录的行号有效)。
+2. 逐条定位: 打开 `website/content/kb/<file>` 的第 `line` 行
+   (edit/delete 为块起始行; insert 在 `afterLine` 之后插入, `afterLine: 0`
+   表示 frontmatter 之后的正文起点)。用 `before`(剥除 Markdown 记号后比对)
+   校验命中; 失配时用 `context.prevText/nextText` 在 ±10 行内二次定位;
+   仍失配则标记为冲突并跳过。
+3. 应用:
+   - edit: 以 `after` 重写该块, 保留原行中 `after` 未触及的内联语义
+     (链接目标、代码记号); `after` 是 Markdown 风味文本, 多数可直接落盘。
+   - delete: 删除 `line`..`endLine` 整块并清理多余空行; 删除标题时检查
+     其小节是否孤立, 在报告中提示。
+   - insert: 在锚点后插入 `after`(前后各留一个空行; blockType 为 li 时
+     并入所在列表且缩进对齐); 同锚多条按 `seq` 保序。
+   - frontmatter: 重写 frontmatter 中 `field` 键的值。
+4. 双语同步: 按 `lang`/`siblingFile` 把每条变更的**语义**翻译镜像到姊妹
+   文件 (非复制); 姊妹文件对应段落按内容匹配定位。
+5. 标题类变更 (blockType h1-h6 或 frontmatter title) 应用后, 全库 grep
+   旧标题的自动锚点引用并修正。
+6. 验证: `cd website && npm run check:kb && npm run build`。
+7. 归档: pending.json 改名为 `applied-<时间戳>.json`(目录内保留最近
+   10 份), 另写一个空的 pending 结构或直接删除原文件。
+8. 报告: 已应用条数、冲突清单 (含原因)、孤立小节提示。
+
+UI 归零机制: agent 应用后源文件变化, 用户刷新页面时编辑器按 `before`
+失配自动清理对应记录; 被跳过的冲突记录因 `before` 仍匹配而继续显示,
+语义自洽。热重载期间的进行中草稿属于尽力保留, 丢失时进入编辑器的
+「游离草稿」列表。
 
 ## 写作规则
 
