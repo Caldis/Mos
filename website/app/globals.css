@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* Knowledge Base (fumadocs) — 样式必须在任何规则之前 import */
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
 
 :root {
   --bg0: #000000;
@@ -465,4 +468,28 @@ body::before {
   .wall-stars-in {
     animation: none;
   }
+}
+
+/* ============================================================= */
+/* Knowledge Base (/kb) 主题: 站点永久深色单色, 直接把 fumadocs 令牌 */
+/* 钉在站点设计令牌上 (无 .dark 切换, 主题开关已在 RootProvider 禁用) */
+/* ============================================================= */
+:root {
+  --color-fd-background: var(--bg0);
+  --color-fd-foreground: var(--fg0);
+  --color-fd-muted: rgba(255, 255, 255, 0.06);
+  --color-fd-muted-foreground: var(--fg2);
+  --color-fd-popover: #0b0b0c;
+  --color-fd-popover-foreground: var(--fg0);
+  --color-fd-card: var(--bg1);
+  --color-fd-card-foreground: var(--fg0);
+  --color-fd-border: var(--border);
+  --color-fd-primary: #ffffff;
+  --color-fd-primary-foreground: #000000;
+  --color-fd-secondary: rgba(255, 255, 255, 0.08);
+  --color-fd-secondary-foreground: var(--fg0);
+  --color-fd-accent: rgba(255, 255, 255, 0.1);
+  --color-fd-accent-foreground: #ffffff;
+  --color-fd-ring: rgba(255, 255, 255, 0.28);
+  --color-fd-overlay: rgba(0, 0, 0, 0.6);
 }

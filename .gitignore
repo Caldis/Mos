@@ -38,3 +38,4 @@ bun.lockb
 
 # LLVM coverage artifacts from running instrumented binaries
 *.profraw
+website/.source

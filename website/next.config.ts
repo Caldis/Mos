@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { createMDX } from "fumadocs-mdx/next";
 
 const nextConfig: NextConfig = {
   output: 'export',
@@ -14,4 +15,7 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Knowledge Base MDX pipeline (content/kb via source.config.ts)
+const withMDX = createMDX();
+
+export default withMDX(nextConfig);
