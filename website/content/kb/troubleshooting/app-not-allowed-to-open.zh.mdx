@@ -1,32 +1,32 @@
 ---
-title: 应用无法打开
-description: 处理下载的 Mos 构建在启动时遇到的 Gatekeeper 拦截。
+title: Gatekeeper 拦截应用启动
+description: 处理下载的 Mos 构建在启动阶段遇到的 Gatekeeper 拦截。
 ---
 
-macOS 的 Gatekeeper 会审查每一个新下载的应用,并拦截它认为"身份不明"的软件。这是正常的安全机制,不必惊慌。按下面的步骤即可让 Mos 运行(需要用到终端)。
+macOS 的 Gatekeeper 会审查每一个新下载的应用,并拦截它判定为「身份不明」的软件。Gatekeeper 属于 macOS 的正常安全机制。以下步骤可让 Mos 进入可运行状态,操作需要使用终端。
 
 <Callout>
-自 [4.0.0-beta-20251105](https://github.com/Caldis/Mos/releases/tag/4.0.0-beta-1105) 起,Mos 已完成签名与公证 —— 较新的构建不会再弹恶意软件警告。以下步骤主要适用于更早的版本。
+自 [4.0.0-beta-20251105](https://github.com/Caldis/Mos/releases/tag/4.0.0-beta-1105) 起,Mos 已完成签名与公证。较新的构建启动时已无恶意软件警告;以下步骤主要适用于更早的版本。
 </Callout>
 
-<Callout title="什么是 Gatekeeper?">
-Gatekeeper 随 2012 年的 OS X 10.8 登场。Apple 把应用来源分为 Mac App Store、已识别开发者(付费的 Developer ID 计划)和"任何来源"—— 前两者之外的应用都需要用户手动确认,类似 Windows 上的 SmartScreen。macOS 10.15 又叠加了公证机制,并隐藏了"任何来源"选项。简而言之:没有付费证书的应用都会被视为"未验证来源"。
+<Callout title="Gatekeeper 机制说明">
+Gatekeeper 随 2012 年发布的 OS X 10.8 引入。它划分应用来源为三类:Mac App Store、已识别开发者(付费的 Developer ID 计划)与「任何来源」。前两类之外的应用需要用户手动确认,类似 Windows 上的 SmartScreen。macOS 10.15 追加公证机制,并隐藏了「任何来源」选项。总结:付费证书体系之外分发的应用均属于「未验证来源」。
 </Callout>
 
-## 场景一:"应用无法打开"
+## 场景一:「应用无法打开」
 
-应用包还携带着已被吊销的签名。用本地 ad-hoc(无证书)签名重签即可:
+应用包内的签名已吊销。使用 ad-hoc(无证书)签名在本地重签:
 
 ```bash
 # 假设 Mos 位于 /Applications
 codesign --force --deep --sign - /Applications/Mos.app
 ```
 
-成功后,macOS 通常会进入下一个 Gatekeeper 提示。
+重签成功后,macOS 会进入下一个 Gatekeeper 提示。
 
-## 场景二:"无法验证 App 是否包含恶意软件"
+## 场景二:「无法验证 App 是否包含恶意软件」
 
-Gatekeeper 会给所有从网络下载的文件打上 `com.apple.quarantine` 标记。任选其一处理:
+Gatekeeper 为所有从网络下载的文件附加 `com.apple.quarantine` 属性。以下三种方法任选其一。
 
 ### 方法一:在系统设置中批准
 
@@ -39,20 +39,20 @@ Gatekeeper 会给所有从网络下载的文件打上 `com.apple.quarantine` 标
 xattr -dr com.apple.quarantine /Applications/Mos.app
 ```
 
-隔离属性移除后,Gatekeeper 会把应用当作本地构建对待。
+隔离属性移除后,Gatekeeper 按本地构建处理该应用。
 
-### 方法三:降低 Gatekeeper 安全级别(不推荐)
+### 方法三:降低 Gatekeeper 安全级别(尽量避免)
 
-macOS 10.15 起"任何来源"选项被隐藏,可以临时禁用 Gatekeeper:
+macOS 10.15 起「任何来源」选项处于隐藏状态。以下命令可临时停用 Gatekeeper:
 
 ```bash
 sudo spctl --master-disable
 ```
 
-用完后记得重新启用:
+操作完成后重新启用:
 
 ```bash
 sudo spctl --master-enable
 ```
 
-如果你对预编译的二进制不放心,欢迎自行审计或[从源码编译 Mos](https://github.com/Caldis/Mos) —— 也欢迎贡献代码。
+预编译二进制之外的替代方案是自行审计源码或[从源码编译 Mos](https://github.com/Caldis/Mos);项目欢迎代码贡献。

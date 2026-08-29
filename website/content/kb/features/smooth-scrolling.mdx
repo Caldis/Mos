@@ -1,42 +1,45 @@
 ---
 title: Smooth Scrolling
-description: How Mos turns coarse wheel ticks into fluid motion, and what each parameter does.
+description: The interpolation behind smooth scrolling, and the meaning of each parameter.
 ---
 
 ## How it works
 
 A mouse wheel reports scrolling as coarse, discrete ticks. Mos intercepts
-these events and interpolates them into a series of small, dense scroll steps,
-so the page glides instead of jumping. Trackpad input is recognized and passed
-through untouched — your trackpad keeps its native feel.
+these events and interpolates them into a series of small, dense scroll
+steps, and the page moves in continuous motion instead of jumps. Mos
+recognizes trackpad input and passes it through unchanged, so the trackpad
+retains the system's native behavior.
 
 ## Parameters
 
-All three live in Preferences → Scrolling and apply on the next scroll
-gesture:
+All three parameters are located in Preferences → Scrolling and apply on the
+next scroll gesture:
 
-| Parameter | What it does |
+| Parameter | Effect |
 | --- | --- |
-| **Step** | Base distance a single wheel tick travels. |
-| **Speed** | Multiplier applied on top of the step distance. |
-| **Duration** | Length of the glide animation. Higher = smoother and more trailing; lower = snappier. |
+| **Step** | The base distance a single wheel tick travels. |
+| **Speed** | A multiplier applied on top of the step distance. |
+| **Duration** | The length of the scroll animation. Higher values produce longer, smoother motion; lower values produce faster settling. |
 
-## Axis toggles
+## Axis switches
 
-Smoothing can be limited to one axis: **vertical** and **horizontal**
-smoothing each have their own switch (in the smooth toggle's detail popover),
-useful when a horizontal-scrolling app misbehaves.
+Smoothing supports single-axis operation: **vertical** and **horizontal**
+smoothing each have an independent switch, located in the smooth option's
+detail popover. Single-axis smoothing suits applications with abnormal
+horizontal scrolling behavior.
 
 ## Simulated trackpad
 
-The **simulate trackpad** option makes Mos emit trackpad-like phase
-information along with the smoothed events. Some apps only enable their
-polished scrolling behaviors (like elastic bounce) for trackpads; this option
-lets wheel scrolling qualify. Leave it off unless you want that behavior —
-a few apps interpret the phases differently.
+The **simulate trackpad** option attaches trackpad-style phase information to
+the smoothed events. Some applications enable refined scrolling behaviors,
+such as elastic bounce, for trackpads only; with this option enabled, wheel
+scrolling triggers the same behaviors. The option defaults to off. A small
+number of applications interpret phase information differently, so enable the
+option per need.
 
 <Callout>
-  Scroll parameters can also be read and written from the terminal — see
-  [CLI](/kb/en/cli/). One expert parameter, the scroll dead zone, is only
-  available there.
+  Scroll parameters are also readable and writable from the terminal; see
+  [CLI](/kb/en/cli/). One expert parameter, the scroll dead zone, is
+  available there exclusively.
 </Callout>

@@ -1,46 +1,49 @@
 ---
 title: Tuning Recipes
-description: Starting points for dialing in the scroll feel you want.
+description: Starting-point parameter sets for adjusting the scroll feel.
 ---
 
-There is no single "right" feel — but these recipes are good starting points.
-Adjust in Preferences → Scrolling and test as you go; changes apply on the
-next scroll gesture.
+Scroll feel is a personal preference; the parameter sets below serve as
+starting points. Adjustment happens in Preferences → Scrolling, and scrolling
+during adjustment verifies the effect. Changes apply on the next scroll
+gesture.
 
-## Buttery smooth
+## Long, smooth motion
 
-Long, gliding scrolls that trail off gently:
+Extended scroll animations with gradual settling:
 
 - **Duration** toward the high end
 - **Step** and **Speed** near defaults
 
-Best for reading long pages and code review.
+This profile suits long-form reading and code review.
 
-## Snappy
+## Fast response
 
-Fast response, minimal trailing:
+Quick settling with minimal trailing motion:
 
 - **Duration** toward the low end
-- **Speed** slightly up if the result feels too slow
+- A slight **Speed** increase compensates for the shorter perceived travel
 
-Best for precise positioning — spreadsheets, timelines, editors.
+This profile suits precise positioning: spreadsheets, timelines, editors.
 
-## Apps that scroll by page or row
+## Applications that scroll by page or row
 
-PDF readers, terminals, and some editors convert each wheel event into a whole
-page or row. Interpolated smoothing turns one physical tick into many small
-events, which those apps read as many pages. Add the app to the
-[exceptions list](/kb/en/features/per-app-profiles/) and disable smoothing for
-it — it doesn't need smoothing anyway.
+PDF readers, terminals, and some editors treat each wheel event as a whole
+page or row. Interpolated smoothing splits one physical tick into many small
+events, and these applications process the small events as many pages. The
+remedy: add the application to the
+[exceptions list](/kb/en/features/per-app-profiles/) and disable smoothing
+for that entry.
 
-## Expert: the scroll dead zone
+## Expert parameter: the scroll dead zone
 
-Mos suppresses residual micro-scrolls below a threshold (the *dead zone*) so
-animations settle cleanly. It has no GUI control; if the tail of a scroll
-feels too long or too abrupt, adjust it from the terminal:
+Mos suppresses residual micro-scrolls below a threshold (the *dead zone*),
+and the threshold keeps animation settling clean. The parameter has no GUI
+control. When the settling phase of a scroll runs too long or ends too
+sharply, adjust the threshold from the terminal:
 
 ```bash
 mos set scroll.deadZone=2
 ```
 
-See [CLI](/kb/en/cli/) for everything the command line can do.
+The [CLI](/kb/en/cli/) section describes the full command-line surface.

@@ -493,3 +493,25 @@ body::before {
   --color-fd-ring: rgba(255, 255, 255, 0.28);
   --color-fd-overlay: rgba(0, 0, 0, 0.6);
 }
+
+/* KB Callout: 去左侧竖线, 与大圆角统一为 hairline 边框 + 类型色微底 */
+[style*="--callout-color"] {
+  padding-inline-start: 0.875rem;
+  box-shadow: none;
+  border-color: color-mix(in srgb, var(--callout-color) 24%, var(--border));
+  background: color-mix(in srgb, var(--callout-color) 5%, var(--bg1));
+}
+[style*="--callout-color"] > .w-0\.5 {
+  display: none;
+}
+
+/* KB 引用块: 与 Callout 同语言 (hairline 圆角容器, 无左竖线) */
+.prose blockquote {
+  border-inline-start: none;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 0.625rem 1rem;
+  font-style: normal;
+  color: var(--fg1);
+}

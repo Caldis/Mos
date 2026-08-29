@@ -1,49 +1,50 @@
 ---
 title: Per-app Profiles
-description: Give individual applications their own scrolling behavior, or exclude them entirely.
+description: Independent scrolling behavior for individual applications, including full exclusion.
 ---
 
 ## The exceptions list
 
-Preferences → Applications holds a list of apps with their own scrolling
-rules. Each entry either **inherits** the global settings or, with inherit
-turned off, carries a full private copy of the scrolling parameters — smooth,
-reverse, step, speed, duration, hotkeys — that applies whenever that app is
-frontmost.
+Preferences → Applications holds a list of applications with their own
+scrolling rules. Each entry either **inherits** the global settings or, with
+inherit turned off, carries a full private copy of the scrolling parameters —
+smooth, reverse, step, speed, duration, hotkeys. The private copy applies
+whenever that application is frontmost.
 
 Typical uses:
 
-- Disable smoothing in apps that scroll by page or row (PDF readers,
-  terminals, spreadsheet apps) — see
-  [Compatibility](/kb/en/compatibility/) for why.
-- Give a game or design tool its own scroll speed.
-- Flip direction for one stubborn app only.
+- Disabled smoothing for applications that scroll by page or row (PDF
+  readers, terminals, spreadsheet applications); the background is described
+  in [Compatibility](/kb/en/compatibility/).
+- An independent scroll speed for a game or design tool.
+- Direction reversal for a single application.
 
-## Adding apps
+## Adding applications
 
 Click the add button and pick from **running applications**, or choose the
-app bundle from Finder.
+application bundle from Finder.
 
 <Callout>
-  Steam games are not really installed in `/Applications` — that entry is only
-  a shortcut. Add the actual app from
-  `~/Library/Application Support/Steam/steamapps/common/` (or your custom
-  Steam library folder) instead.
+  Steam places only a shortcut in `/Applications`; the actual game bundle is
+  located under `~/Library/Application Support/Steam/steamapps/common/` (or
+  the configured Steam library folder). Add the application from the bundle
+  path.
 </Callout>
 
 ## Allowlist mode
 
-The **allowlist** switch inverts the logic: instead of "process everything
-except configured apps", Mos processes **only** the apps in the list and
-leaves every other app's scrolling untouched. Useful when you want smoothing
-in just a couple of programs.
+Default logic processes every application and treats the configured entries
+as exceptions. With the **allowlist** switch enabled, Mos processes only the
+listed applications, and scroll events from every other application pass
+through unchanged. Allowlist mode suits configurations where smoothing
+applies to a small set of programs.
 
 ## Button overrides
 
-An entry can also override the mouse-button bindings for that app — see
+An entry also supports application-specific mouse-button bindings; see
 [Buttons & Bindings](/kb/en/features/buttons-and-bindings/).
 
 ## Scripting
 
-The whole list is scriptable: `mos app add/list/set/remove` — see
+The whole list is scriptable: `mos app add/list/set/remove`; see
 [CLI](/kb/en/cli/).

@@ -55,7 +55,7 @@ scripts/qa/lint-logi-boundary.sh
 - Swift 逻辑改动至少跑相关 `MosTests`。
 - Xcode 工程、target membership 或跨模块改动跑 Debug build。
 - Logi/HID 改动跑相关单测，并在涉及边界时跑 `scripts/qa/lint-logi-boundary.sh`。
-- 新增或修改交互设置时，必须同步 `OptionsSchema`/`CLIOptionRegistry`（help/schema 由 registry 生成），并跑 `MosTests/CLIRegistryCoverageTests` 守门测试；细则见 `.agents/docs/quality-gates.md` 的「CLI 同构」。
+- 新增或修改交互设置时，必须同步 `OptionsSchema`/`CLIOptionRegistry`（registry 生成 help/schema），并跑 `MosTests/CLIRegistryCoverageTests` 守门测试；细则见 `.agents/docs/quality-gates.md` 的「CLI 同构」。
 - 用户可见的行为变更、CLI registry 变更与发版，必须按 `knowledge-sync` skill（`.agents/skills/knowledge-sync/SKILL.md`）同步官网知识库（en+zh）；`MosTests/CLIKnowledgeSyncTests` 与 `website` 的 `npm run check:kb` 是守门。
 - 准备发布、更新 appcast、签名/notarization 或创建 GitHub release draft 时，必须使用 `release-preparation` skill，不要自行拼接发布流程。
 - 处理社区 PR（评估/审查/合并/关闭/批量扫描）与发版后回访 issue 时，必须使用 `community-pr-loop` skill（`.agents/skills/community-pr-loop/SKILL.md`），不要自行拼接处理流程。

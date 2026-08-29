@@ -1,31 +1,31 @@
 ---
 title: Permissions
-description: Why Mos needs the Accessibility permission and how to grant it.
+description: The purpose of the Accessibility permission and the steps to grant it.
 ---
 
-## Why Accessibility?
+## Purpose of the Accessibility permission
 
-To smooth your scrolling, Mos has to observe and re-post scroll events
-system-wide. macOS only allows that through an *event tap*, and event taps
-require the **Accessibility** permission. Mos reads nothing else — no
-keystrokes logging, no network accounts; the permission is used solely to
-process scroll-wheel and mouse-button events.
+Mos observes and re-posts scroll events system-wide to produce smooth
+scrolling. macOS exposes this capability through an *event tap*, and event
+taps require the **Accessibility** permission. Mos limits its use of the
+permission to scroll-wheel and mouse-button event processing.
 
 ## Granting the permission
 
-1. Launch Mos. It will prompt you to open the permission settings.
+1. Launch Mos. The app opens a prompt that leads to the permission settings.
 2. Go to **System Settings → Privacy & Security → Accessibility**.
-3. Unlock with your password if needed, then enable the switch next to **Mos**.
+3. Unlock the panel, then enable the switch next to **Mos**.
 
-Mos detects the grant automatically and starts processing scrolling right
-away — no relaunch needed.
+Mos detects the grant automatically and starts processing scrolling
+immediately; the app keeps running throughout.
 
-## If the permission stops working
+## Permission record failure
 
-macOS occasionally "loses" a grant after the app is updated, re-signed, moved,
-or after a macOS upgrade: Mos still appears in the list, but the toggle has no
-effect. Mos detects this at runtime, stops processing, and guides you to
-re-authorize.
+After an app update, a re-signing, a move to another folder, or a macOS
+upgrade, the recorded grant occasionally becomes invalid: Mos still appears
+in the permission list, but the switch has lost its effect. Mos detects this
+state at runtime, stops processing, and guides the re-authorization.
 
-See [Mos launches but doesn't work](/kb/en/troubleshooting/app-not-working/)
-for the full recovery steps, including resetting the stale permission record.
+[Mos launches but stays inactive](/kb/en/troubleshooting/app-not-working/)
+documents the full recovery steps, including the reset of the stale
+permission record.

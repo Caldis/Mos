@@ -1,6 +1,6 @@
 ---
 title: Compatibility
-description: Known conflicts, supported systems, and environment caveats.
+description: Known conflicts, supported systems and environment caveats.
 ---
 
 ## System requirements
@@ -9,24 +9,24 @@ Mos supports **macOS 10.13 High Sierra and later**, on any mouse with a scroll w
 
 ## Known conflicts
 
-Other software that also intercepts or re-processes mouse wheel events will fight with Mos. Symptoms range from doubled smoothing to jumpy or laggy scrolling.
+Software that also intercepts or re-processes mouse wheel events interferes with Mos. Symptoms include doubled smoothing, jumpy scrolling and laggy scrolling.
 
 <Callout type="warn">Run only one wheel-smoothing tool at a time.</Callout>
 
-- **SmoothScroll and similar apps** — do not run them alongside Mos.
-- **Logitech Options / Options+** — if you use a Logitech mouse, disable the mouse's own smooth-scrolling feature in Logitech's software and let Mos handle it.
-- **Browser smooth-scrolling extensions** — they conflict with Mos; disable the extension.
-- **Web pages with embedded smooth-scroll scripts** — some sites ship their own scroll animation. This can clash with Mos and, in bad cases, cause delayed response or stuttering on that page.
-- **SteerMouse** — older versions could trigger unexpected zooming in Microsoft Office apps while Mos is active. Updating SteerMouse resolves it (reported in [#37](https://github.com/Caldis/Mos/issues/37), thanks @YaoZhongtian).
+- **SmoothScroll and similar apps** — avoid running them alongside Mos.
+- **Logitech Options / Options+** — Logitech mice ship their own smooth-scrolling feature. Disable that feature in Logitech's software; Mos then performs all smoothing.
+- **Browser smooth-scrolling extensions** — these extensions conflict with Mos. Disabling the extension removes the conflict.
+- **Web pages with embedded smooth-scroll scripts** — some sites ship their own scroll animation, in conflict with Mos. Severe cases show delayed response or stuttering on the affected page.
+- **SteerMouse** — older versions could trigger unexpected zooming in Microsoft Office apps while Mos is active. Updating SteerMouse resolves the problem (reported in [#37](https://github.com/Caldis/Mos/issues/37) by @YaoZhongtian).
 
-## Per-page / per-row applications
+## Per-page and per-row applications
 
-Apps that scroll by whole pages or rows (PDF readers, some editors) can jump several pages per wheel tick under smoothing, because Mos splits one scroll event into many small interpolated ones. Add such apps to the exceptions list and disable smoothing for them — see the [FAQ](/kb/en/faq/) for details.
+Applications that scroll by whole pages or rows (PDF readers, some editors) can jump several pages per wheel tick under smoothing. The cause is interpolation: Mos splits one scroll event into many small events. The remedy is an exceptions-list entry with smoothing disabled for the application; details and the terminal command are in the [FAQ](/kb/en/faq/).
 
 ## Hackintosh (OSx86)
 
-On Hackintosh systems the trackpad driver usually emulates an ordinary mouse, so Mos cannot tell trackpad and mouse events apart — everything gets smoothed, and per-device separation (including separate direction reversal) is not possible there.
+On Hackintosh systems the trackpad driver reports events as an ordinary mouse. Mos therefore receives identical event streams from trackpad and mouse: smoothing applies to both devices, and trackpad and mouse share one set of direction settings in this environment.
 
 ## Remote desktops
 
-Mos recognizes scroll events coming from common remote-control software (macOS Screen Sharing, Apple Remote Desktop, TeamViewer, AnyDesk, Parsec, RustDesk, Microsoft Remote Desktop, VNC viewers, and others) and handles them appropriately.
+Mos recognizes scroll events from common remote-control software (macOS Screen Sharing, Apple Remote Desktop, TeamViewer, AnyDesk, Parsec, RustDesk, Microsoft Remote Desktop, VNC viewers, and others) and applies dedicated handling to them.

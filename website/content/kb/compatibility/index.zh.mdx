@@ -5,28 +5,28 @@ description: 已知冲突、支持的系统与环境注意事项。
 
 ## 系统要求
 
-Mos 支持 **macOS 10.13 High Sierra 及以上**,适用于任何带滚轮的鼠标。触控板事件按设计原样直通,不受影响。
+Mos 支持 **macOS 10.13 High Sierra 及以上**,适用于任何带滚轮的鼠标。触控板事件按设计原样直通。
 
 ## 已知冲突
 
-其他同样拦截或二次处理滚轮事件的软件会与 Mos 相互干扰,症状从"双重平滑"到滚动跳动、卡顿不等。
+同样拦截或二次处理滚轮事件的软件会与 Mos 相互干扰,症状包括双重平滑、滚动跳动与卡顿。
 
 <Callout type="warn">同一时间只运行一个滚轮平滑工具。</Callout>
 
-- **SmoothScroll 等同类应用** —— 不要与 Mos 同时运行。
-- **Logitech Options / Options+** —— 如果你用罗技鼠标,请在罗技软件中关闭鼠标自带的平滑滚动,交给 Mos 处理。
-- **浏览器平滑滚动插件** —— 与 Mos 冲突,禁用相应插件即可。
-- **内嵌平滑滚动脚本的网页** —— 有些网站自带滚动动画,会与 Mos 冲突,严重时该页面会出现响应迟滞或滚动卡顿。
-- **SteerMouse** —— 旧版本可能在 Mos 运行时于 Microsoft Office 系列应用中触发不可预期的缩放,升级 SteerMouse 即可解决(见 [#37](https://github.com/Caldis/Mos/issues/37),感谢 @YaoZhongtian)。
+- **SmoothScroll 等同类应用** —— 避免与 Mos 同时运行。
+- **Logitech Options / Options+** —— 罗技鼠标自带平滑滚动功能。在罗技软件中关闭该功能后,Mos 负责全部平滑处理。
+- **浏览器平滑滚动插件** —— 此类插件与 Mos 冲突,禁用相应插件即可消除。
+- **内嵌平滑滚动脚本的网页** —— 部分网站自带滚动动画,与 Mos 冲突;严重情况下页面出现响应迟滞或滚动卡顿。
+- **SteerMouse** —— 旧版本可能在 Mos 运行时于 Microsoft Office 系列应用中触发意外缩放,升级 SteerMouse 即可解决(问题记录见 [#37](https://github.com/Caldis/Mos/issues/37),报告者 @YaoZhongtian)。
 
 ## 按页/按行滚动的应用
 
-以整页或整行为单位滚动的应用(PDF 阅读器、部分编辑器)在平滑处理下可能一次滚动跳过多页 —— 因为 Mos 会把一次滚动拆分为多次小的插值滚动。把这类应用加入例外列表并禁用其平滑滚动即可,详见[常见问题](/kb/zh/faq/)。
+以整页或整行为单位滚动的应用(PDF 阅读器、部分编辑器)在平滑处理下可能一次跳过多页。成因是插值处理:Mos 拆分一次滚动事件为多次小的滚动事件。处理方式是在例外列表中为该应用禁用平滑滚动;具体步骤与终端命令见[常见问题](/kb/zh/faq/)。
 
 ## 黑苹果(OSx86)
 
-黑苹果的触控板驱动通常是在模拟普通鼠标,Mos 无法区分触控板和鼠标事件 —— 所有滚动都会被平滑处理,也无法按设备分开设置(包括单独翻转方向)。
+黑苹果的触控板驱动通常以普通鼠标的形式上报事件。Mos 收到的触控板与鼠标事件因此完全同质:平滑处理作用于两类设备,触控板与鼠标在此环境下共用同一套方向设置。
 
 ## 远程桌面
 
-Mos 能识别来自常见远程控制软件(macOS 屏幕共享、Apple Remote Desktop、TeamViewer、AnyDesk、Parsec、RustDesk、Microsoft Remote Desktop、各类 VNC 等)的滚动事件并做相应处理。
+Mos 识别来自常见远程控制软件(macOS 屏幕共享、Apple Remote Desktop、TeamViewer、AnyDesk、Parsec、RustDesk、Microsoft Remote Desktop、各类 VNC 等)的滚动事件,并对其采用专门的处理逻辑。

@@ -6,11 +6,12 @@ description: Install Mos from GitHub Releases or Homebrew.
 ## Requirements
 
 - macOS 10.13 (High Sierra) or later
-- A mouse with a scroll wheel (Mos leaves trackpads untouched)
+- A mouse with a scroll wheel; Mos processes mouse-wheel events only, and
+  trackpad behavior stays native
 
 ## Download
 
-Grab the latest build from
+Download the latest build from
 [GitHub Releases](https://github.com/Caldis/Mos/releases), open the archive,
 and drag **Mos.app** into `/Applications`.
 
@@ -22,11 +23,11 @@ brew install --cask mos
 
 ## First launch
 
-Recent releases are signed and notarized, so macOS should open Mos without
-complaint. If Gatekeeper still warns you — typically on older builds or
-re-downloaded archives — see
-[If the app isn't allowed to open](/kb/en/troubleshooting/app-not-allowed-to-open/).
+Recent releases are signed and notarized, and macOS opens them directly.
+Gatekeeper warnings appear mainly on older builds or re-downloaded archives;
+the recovery steps are documented in
+[If the app is blocked from opening](/kb/en/troubleshooting/app-not-allowed-to-open/).
 
-After Mos launches, it lives in the menu bar and will ask for the
-Accessibility permission — that part is covered next in
-[Permissions](/kb/en/getting-started/permissions/).
+After launch, Mos runs in the menu bar and requests the Accessibility
+permission. The next page,
+[Permissions](/kb/en/getting-started/permissions/), describes that step.

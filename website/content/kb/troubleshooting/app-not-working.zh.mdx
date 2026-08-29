@@ -1,28 +1,28 @@
 ---
 title: Mos 已启动但不工作
-description: 修复"辅助功能显示已授权,实际却没有生效"的问题。
+description: 修复辅助功能授权显示正常、实际处于失效状态的问题。
 ---
 
-在更新、重签名、移动 Mos 或升级 macOS 之后,你可能会看到 Mos 出现在辅助功能列表里,但开关形同虚设。这是系统 TCC 数据库中的规则失配导致的。
+在更新、重签名、移动 Mos 或升级 macOS 之后,辅助功能列表中的 Mos 条目可能保持显示,开关状态却处于失效状态。成因是系统 TCC 数据库中的规则失配。
 
-<Callout title="什么是 TCC?">
-macOS 通过 TCC 框架及其数据库管理隐私权限。每条记录会匹配应用的 bundle 标识、路径、代码签名等属性。其中任何一项变化 —— 新构建、位置变动 —— 记录就不再匹配:应用仍显示在列表里,但授权实际上已失效。
+<Callout title="TCC 机制说明">
+macOS 通过 TCC 框架及其数据库管理隐私权限。每条记录匹配应用的 bundle 标识、路径、代码签名等属性。任一属性变化(新构建、位置变动)即造成记录失配:应用保持显示,授权同时失效。
 </Callout>
 
 ## 方法一:在系统设置中重新授权
 
 1. 退出 Mos。
 2. 打开 **系统设置 → 隐私与安全性 → 辅助功能**。
-3. 解锁后选中 Mos,点击减号(−)将其移除。
+3. 解锁后选中 Mos,点击减号(−)移除该条目。
 4. 重新添加 `/Applications/Mos.app` 并打开开关。
 
 ## 方法二:用终端重置
 
 ```bash
-# 将 Mos 从辅助功能授权列表中清除
+# 从辅助功能授权列表中清除 Mos
 tccutil reset Accessibility com.caldis.Mos
 ```
 
 重置后重新启动 Mos,按提示完成授权。
 
-仍未解决?请检查[兼容性](/kb/zh/compatibility/)中的冲突软件,或[提交 issue](https://github.com/Caldis/Mos/issues)。
+后续排查入口:[兼容性](/kb/zh/compatibility/)列出的冲突软件,以及 [issue 反馈](https://github.com/Caldis/Mos/issues)。

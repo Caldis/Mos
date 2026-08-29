@@ -1,36 +1,36 @@
 ---
 title: Mos CLI
-description: 在终端里控制 Mos 的每一项设置 —— 应用二进制本身就是命令行接口。
+description: 在终端里控制 Mos 的每一项设置。应用二进制本身即是命令行接口。
 ---
 
-Mos 内置了命令行接口。应用二进制本身**就是** CLI —— 无需额外安装任何东西,也没有第三方依赖:带子命令调用二进制时只运行 CLI 并退出,不会启动或干扰应用本体。
+Mos 内置命令行接口。应用二进制本身**就是** CLI:零额外安装、零第三方依赖。带子命令调用二进制时,进程仅执行 CLI 逻辑并退出,应用本体保持关闭。
 
 ## 安装
 
-先创建一个方便的 `mos` 别名(只需一次):
+创建 `mos` 符号链接(一次性操作):
 
 ```bash
 ln -s "/Applications/Mos.app/Contents/MacOS/Mos" /usr/local/bin/mos
 ```
 
-然后确认链路正常:
+验证安装:
 
 ```bash
 mos status
 mos --json get
 ```
 
-`mos status` 会告诉你 CLI 当前处于哪种工作模式,`mos get` 会列出全部全局设置。
+`mos status` 输出当前工作模式;`mos get` 列出全部全局设置。
 
-## 修改如何生效
+## 混合模式
 
-CLI 会根据 Mos 是否在运行自动选择路径:
+CLI 按应用运行状态选择写入路径:
 
-- **Mos 正在运行** —— 修改经 IPC 发给运行中的实例,立即生效(滚动参数在下一次滚动时生效)。
-- **Mos 未运行** —— 修改写入偏好存储,下次启动时生效。CLI 会在 stderr 提示:`applied on next launch`。
-- **Mos 在运行但不可达**(旧版本没有 CLI 端口,或实例正忙)—— 写入会被拒绝并返回退出码 2,因为运行中的应用会悄悄覆盖这些修改。读取仍然可用,但会提示数据可能过期。
+- **Mos 正在运行。** CLI 经 IPC 发送修改到运行中的实例,立即生效(滚动参数在下一次滚动时生效)。
+- **Mos 未运行。** CLI 写入偏好存储,下次启动时生效,并在 stderr 输出 `applied on next launch`。
+- **Mos 在运行但不可达**(旧版本或实例正忙)。运行中的应用在下一次落盘时会覆盖离线写入,因此 CLI 拒绝写入并返回退出码 2。读取保持可用,并附带数据过期提示。
 
-当修改必须立即在运行实例中生效时,加 `--live` —— 应用未运行时它会直接以退出码 3 失败,而不是退回离线路径。
+`--live` 要求运行实例参与:应用在运行时修改经 IPC 立即生效;应用未运行时命令以退出码 3 结束。
 
 ## 机器可读输出
 
@@ -40,11 +40,11 @@ CLI 会根据 Mos 是否在运行自动选择路径:
 {"ok": true, "error": null, "data": { "...": "..." }}
 ```
 
-人类可读的提示走 stderr,因此管道处理 stdout 始终干净。退出码是语义化的(0 成功、1 校验错误,等等)—— 权威对照表请运行 `mos help exit-codes`。
+人类可读提示输出到 stderr;stdout 仅承载信封本身,适合直接进入管道处理。退出码采用语义化定义;运行 `mos help exit-codes` 查看权威对照表。
 
-## 完整命令与设置键去哪里查
+## 命令与设置键查询
 
-CLI 的帮助就是单一信源,它与应用共用同一份设置注册表生成:
+CLI 帮助是单一信源。帮助文本与应用共用同一份设置注册表:
 
 ```bash
 mos --help            # 命令总览
@@ -53,15 +53,15 @@ mos help <command>    # 单个命令的详细说明
 mos schema --json     # 供脚本与 AI agent 使用的机器可读 schema
 ```
 
-知识库负责讲清概念;已安装的二进制永远精确描述它自己的接口。schema 的渲染快照见 [CLI 参考](/kb/zh/cli/reference/)。
+知识库承担概念说明;已安装的二进制精确描述自身接口。schema 的渲染快照见 [CLI 参考](/kb/zh/cli/reference/)。
 
 ## 面向 AI agent
 
-Mos 可以安装一份 agent skill,教会 AI 助手(如 Claude)安全地操作 CLI:
+Mos 提供一份 agent skill,为 AI 助手(例如 Claude)提供 CLI 操作规范:
 
 ```bash
 mos skill install     # 写入 ~/.claude/skills/mos-cli/SKILL.md
-mos skill print       # 或直接打印 skill 文本
+mos skill print       # 打印 skill 文本
 ```
 
-skill 覆盖了发现机制、先读后写的习惯与写后校验 —— 细节永远以 `mos --help` 为准。
+skill 覆盖发现机制、先读后写流程与写后校验;命令细节以 `mos --help` 为准。

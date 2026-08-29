@@ -1,29 +1,29 @@
 ---
 title: Scroll Hotkeys
-description: Hold a key to accelerate, toggle, or bypass smooth scrolling on the fly.
+description: Hold-down keys that accelerate, toggle, or bypass smooth scrolling temporarily.
 ---
 
-Three hold-down hotkeys change scrolling behavior momentarily, without opening
-Preferences. They are configured in Preferences → Scrolling.
+Three hold-down hotkeys change scrolling behavior for the duration of the
+press. Configuration lives in Preferences → Scrolling.
 
 | Hotkey | Default | While held |
 | --- | --- | --- |
-| **Dash** | Option | Scrolling accelerates — great for long documents. |
-| **Toggle** | Shift | Inverts the smoothing state: smooth becomes direct, direct becomes smooth. |
-| **Block** | Command | Mos steps aside entirely; events pass through untouched. |
+| **Dash** | Option | Scrolling accelerates. This speeds up navigation in long documents. |
+| **Toggle** | Shift | The smoothing state inverts: smooth becomes direct, direct becomes smooth. |
+| **Block** | Command | Mos stops processing scroll events; the system receives the original events. |
 
 ## Customizing
 
-Each hotkey can be re-recorded to a different key — or even a mouse button —
-and can also be cleared entirely if it conflicts with an app shortcut you use.
+Each hotkey supports re-recording to another key or a mouse button, and
+supports clearing. Clearing resolves conflicts with application shortcuts.
 
 <Callout>
-  Block is handy to keep on Command: many apps use Command+scroll for zooming,
-  and blocking Mos during the gesture keeps zoom behavior exactly as the app
-  intended.
+  Keeping Block on Command preserves zoom gestures: many applications map
+  Command+scroll to zooming, and blocking Mos during the gesture delivers the
+  original events to the application.
 </Callout>
 
 ## Per-app hotkeys
 
-Apps in the [exceptions list](/kb/en/features/per-app-profiles/) with
-inheritance disabled carry their own hotkey set.
+Applications in the [exceptions list](/kb/en/features/per-app-profiles/) with
+inheritance disabled use their own hotkey configuration.

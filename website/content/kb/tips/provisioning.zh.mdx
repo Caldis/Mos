@@ -1,37 +1,37 @@
 ---
 title: 同步与批量配置
-description: 把你的 Mos 配置带到每一台机器, 也可以交给 AI agent 管理。
+description: 多台机器间的配置同步, 以及经 AI agent 的配置管理。
 ---
 
 ## 导出与导入
 
-你的全部配置 —— 全局设置与应用例外列表 —— 都装在一份 JSON 文档里:
+全部配置 (全局设置与应用例外列表) 导出为一份 JSON 文档:
 
 ```bash
-# 在手感调好的那台机器上
+# 在源机器上
 mos config export --file mos-config.json
 
 # 在每台目标机器上
 mos config import --file mos-config.json
 ```
 
-导入前会先完整校验文档, 全部合法才写入; 即使 Mos 没有运行也可以导入 ——
-设置将在下次启动时生效。在全新机器上导入是"首启安全"的: 会先播种默认值,
-应用的首次启动不会覆盖你导入的配置。
+导入流程先完整校验文档, 校验通过后执行写入。Mos 处于关闭状态时同样支持
+导入, 设置在下次启动时生效。在全新机器上, 导入具备首启安全性: 流程先写入
+默认值再应用增量, 导入的配置在应用首次启动后保持原样。
 
-追加 `--replace` 可以做完全克隆 (未列出的设置重置为默认); `--lenient`
-可以跳过旧版本 Mos 不认识的键。
+`--replace` 执行完全克隆 (文档未列出的设置重置为默认值); `--lenient` 跳过
+旧版本 registry 之外的键。
 
 完整的批量配置流程见 [CLI 工作流](/kb/zh/cli/workflows/)。
 
 ## 面向 AI agent
 
-Mos 附带一份配套 skill, 教 AI agent (例如 Claude) 安全地操作 CLI ——
+Mos 附带一份配套 skill, 向 AI agent (例如 Claude) 传授安全的 CLI 工作流:
 先读后写、全量校验、写后验证:
 
 ```bash
 mos skill install
 ```
 
-skill 会安装到 `~/.claude/skills/mos-cli/`。agent 通过 `mos --help` 与
-`mos schema --json` 发现全部命令和设置, 因此它的知识永远与安装的版本一致。
+该命令安装 skill 至 `~/.claude/skills/mos-cli/`。agent 通过 `mos --help`
+与 `mos schema --json` 发现全部命令和设置, 其知识与安装版本保持一致。

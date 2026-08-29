@@ -6,23 +6,23 @@ description: Mos 知识库 (mos.caldis.me/kb) 的同步维护回路。凡是用�
 # Knowledge Sync
 
 官网知识库 (`/kb`) 是 Mos 面向用户与 AI agent 的文档单一入口。本 skill 保证
-代码变更与 KB 内容不脱节。
+代码变更与 KB 内容保持同步。
 
-## 触发判定
+## 触发条件
 
-对每个改动问三个问题, 任一为"是"则本次交付必须包含 KB 同步:
+以下任一条件成立时, 本次交付必须包含 KB 同步:
 
-1. **用户可见行为是否变化?**(新功能、交互变更、默认值调整、废弃)
-   → 更新 `website/content/kb/` 对应页面, **en 与 zh 必须同步改**
-   (`X.mdx` + `X.zh.mdx`, 硬平价由 `npm run check:kb` 强制)。
-2. **交互设置 (OptionsSchema/CLIOptionRegistry) 是否变化?**
+1. **用户可见行为发生变化**(新功能、交互变更、默认值调整、废弃)
+   → 更新 `website/content/kb/` 对应页面, **en 与 zh 同步修改**
+   (`X.mdx` + `X.zh.mdx`; `npm run check:kb` 强制双语硬平价)。
+2. **交互设置 (OptionsSchema/CLIOptionRegistry) 发生变化**
    → 运行 `scripts/kb/sync-cli-schema.sh` 刷新
    `website/lib/kb/cli-schema.json` 并提交
-   (`MosTests/CLIKnowledgeSyncTests` 红灯 = 忘了这步)。
-   CLI reference 页面由快照渲染, 无需手改。
-3. **是否发版?**
+   (`MosTests/CLIKnowledgeSyncTests` 红灯即表示缺少这一步)。
+   CLI reference 页面读取快照渲染, 手工修改属于多余动作。
+3. **发版**
    → 确认 `release/release-notes/{version}.{en,zh}.html` 存在
-   (KB 版本记录页自动列出); 功能性版本回到问题 1 检查相关页面。
+   (KB 版本记录页自动列出); 功能性版本回到条件 1 检查相关页面。
 
 ## 文件地图
 
@@ -30,7 +30,7 @@ description: Mos 知识库 (mos.caldis.me/kb) 的同步维护回路。凡是用�
 |---|---|
 | KB 页面 (MDX, en+zh) | `website/content/kb/<section>/` |
 | 章节顺序与标题 | 各目录 `meta.json` + `meta.zh.json` |
-| CLI schema 快照 | `website/lib/kb/cli-schema.json`(生成, 勿手改) |
+| CLI schema 快照 | `website/lib/kb/cli-schema.json`(生成产物, 禁止手改) |
 | CLI reference 渲染器 | `website/components/kb/CLISchemaReference.tsx` |
 | 版本记录列表 | `website/components/kb/ReleaseNotesList.tsx`(读 `release/release-notes/`) |
 | 结构守门 | `website/scripts/verify-kb.mjs`(`npm run check:kb`, 亦为 build 前置) |
@@ -43,7 +43,7 @@ description: Mos 知识库 (mos.caldis.me/kb) 的同步维护回路。凡是用�
 - frontmatter 必须有 `title` + `description`。
 - CLI 命令与 key 以 `mos --help` / `mos schema --json` 为单一信源;
   概念解释写在 KB, 逐键清单只存在于生成的 reference 页。
-- 不虚构未验证的功能行为。
+- 只记述已验证的功能行为。
 
 ## 验证
 

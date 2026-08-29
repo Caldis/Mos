@@ -145,6 +145,15 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
           <div className="flex items-center gap-2 sm:gap-3">
             <Magnetic strength={14}>
               <Link
+                href={language.startsWith("zh") ? "/kb/zh/" : "/kb/en/"}
+                title={t.footer.kb}
+                className="inline-flex h-10 items-center gap-1.5 rounded-2xl border border-white/5 bg-white/4 px-3.5 font-mono text-xs text-white/75 transition-colors hover:border-white/9 hover:bg-white/7 hover:text-white"
+              >
+                <span aria-hidden>✦</span> {t.footer.kb}
+              </Link>
+            </Magnetic>
+            <Magnetic strength={14}>
+              <Link
                 href="/wall/"
                 title={t.wall.title}
                 className="inline-flex h-10 items-center gap-1.5 rounded-2xl border border-white/5 bg-white/4 px-3.5 font-mono text-xs text-white/75 transition-colors hover:border-white/9 hover:bg-white/7 hover:text-white"

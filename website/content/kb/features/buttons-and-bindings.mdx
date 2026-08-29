@@ -1,36 +1,39 @@
 ---
 title: Buttons & Bindings
-description: Map mouse buttons to system actions, custom shortcuts, or app launches.
+description: Mouse-button mappings for system actions, custom shortcuts, and app launches.
 ---
 
-## What you can bind
+## Binding types
 
-Preferences → Buttons lets you record a mouse button (with optional modifier
-keys) and attach an action to it:
+Preferences → Buttons records a mouse button (with optional modifier keys)
+and attaches an action to it:
 
-- **System actions** — a catalog of built-in macOS actions such as Mission
-  Control, App Exposé, media keys, and many more.
-- **Custom shortcuts** — replay any key combination of your choice.
-- **Open a target** — launch an application, run a script, or open a file.
+- **System actions** — a catalog of built-in macOS actions, including
+  Mission Control, App Exposé, and the media keys.
+- **Custom shortcuts** — replay of a specified key combination.
+- **Open a target** — an application launch, a script run, or a file open.
 
-Each binding can be enabled or disabled individually, so you can keep
-alternative setups around without deleting them.
+Each binding supports individual enabling and disabling. Disabled bindings
+remain stored, which preserves alternative configurations.
 
 ## Recording
 
-Click the record button, then press the mouse button (plus any modifiers) you
-want to bind. Bindings can be restricted to a specific device, which helps
-when two mice report the same button code.
+Click the record button, then press the mouse button (plus optional
+modifiers) intended for the binding. A binding also supports restriction to
+a specific device; device restriction distinguishes two mice that report the
+same button code.
 
 ## Per-app overrides
 
-An app in the [exceptions list](/kb/en/features/per-app-profiles/) can carry
-its own binding list that replaces the global one while that app is frontmost.
-Remove the override to fall back to the global bindings.
+An application in the [exceptions list](/kb/en/features/per-app-profiles/)
+supports its own binding list, which replaces the global list while that
+application is frontmost. Removal of the override restores the global
+bindings.
 
 ## Logitech devices
 
-For supported Logitech mice, Mos integrates with the device directly so extra
-buttons can be captured reliably even when they don't emit standard button
-events. If you use Logitech's own software, disable its smooth-scrolling
+For supported Logitech mice, Mos integrates with the device directly. Some
+extra buttons report through the vendor protocol instead of standard button
+events; the direct integration captures these buttons reliably. Logitech's
+own software carries a smooth-scrolling feature of its own; disable that
 feature to avoid conflicts — see [Compatibility](/kb/en/compatibility/).

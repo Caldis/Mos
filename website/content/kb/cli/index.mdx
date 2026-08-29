@@ -1,50 +1,50 @@
 ---
 title: Mos CLI
-description: Control every Mos setting from the terminal — the app binary doubles as a command line interface.
+description: Control every Mos setting from the terminal. The app binary itself serves as the command line interface.
 ---
 
-Mos ships with a built-in command line interface. The app binary itself **is** the CLI — there is nothing extra to install and no third-party dependency: invoking the binary with a subcommand runs the CLI and exits, without launching or disturbing the app.
+Mos ships with a built-in command line interface. The app binary itself **is** the CLI: zero extra installation, zero third-party dependencies. Invoking the binary with a subcommand runs the CLI logic and exits; the app itself stays closed.
 
 ## Setup
 
-Create a convenient `mos` alias once:
+Create a `mos` symlink (a one-time operation):
 
 ```bash
 ln -s "/Applications/Mos.app/Contents/MacOS/Mos" /usr/local/bin/mos
 ```
 
-Then check that everything is wired up:
+Verify the installation:
 
 ```bash
 mos status
 mos --json get
 ```
 
-`mos status` tells you which mode the CLI is operating in, and `mos get` prints every global setting.
+`mos status` reports the current operating mode; `mos get` prints every global setting.
 
-## How changes are applied
+## Hybrid mode
 
-The CLI adapts to whether Mos is running:
+The CLI selects its write path based on the app state:
 
-- **Mos is running** — changes go to the live instance over IPC and take effect immediately (scroll parameters apply on the next scroll gesture).
-- **Mos is not running** — changes are written to the preferences store and apply on the next launch. The CLI says so on stderr: `applied on next launch`.
-- **Mos is running but unreachable** (an older Mos without the CLI port, or a busy instance) — writes are refused with exit code 2, because the running app would silently overwrite them. Reads still work, with a staleness warning.
+- **Mos is running.** The CLI sends changes to the running instance over IPC; they take effect immediately (scroll parameters apply on the next scroll gesture).
+- **Mos is closed.** The CLI writes changes to the preferences store; they apply on the next launch. The CLI prints `applied on next launch` on stderr.
+- **Mos is running yet unreachable** (an older Mos, or a busy instance). The running app would overwrite offline writes on its next save, so the CLI refuses the write and exits with code 2. Reads remain available and carry a staleness warning.
 
-Pass `--live` when a change must take effect in the running app right now — it fails with exit code 3 instead of falling back to the offline path.
+`--live` requires the running instance: with the app running, the change applies over IPC immediately; with the app closed, the command ends with exit code 3.
 
 ## Machine-readable output
 
-Add `--json` for automation. Results are a single-line envelope on stdout:
+Add `--json` for automation. Results form a single-line envelope on stdout:
 
 ```json
 {"ok": true, "error": null, "data": { "...": "..." }}
 ```
 
-Human-facing notes go to stderr, so piping stdout stays clean. Exit codes are semantic (0 success, 1 validation error, and so on) — run `mos help exit-codes` for the authoritative table.
+Human-readable notes go to stderr; stdout carries only the envelope, ready for pipeline processing. Exit codes are semantic; `mos help exit-codes` prints the authoritative table.
 
-## Where to find every command and key
+## Command and key discovery
 
-The CLI help is the single source of truth, generated from the same registry that drives the app:
+The CLI help is the single source of truth. The help text and the app share one setting registry:
 
 ```bash
 mos --help            # command overview
@@ -53,15 +53,15 @@ mos help <command>    # details for one command
 mos schema --json     # machine-readable schema for scripts and agents
 ```
 
-This Knowledge Base explains the concepts; the installed binary always documents its own exact surface. A rendered snapshot of the schema is available at [CLI reference](/kb/en/cli/reference/).
+The Knowledge Base covers the concepts; the installed binary documents its own exact surface. A rendered snapshot of the schema is available at [CLI reference](/kb/en/cli/reference/).
 
 ## For AI agents
 
-Mos can install an agent skill that teaches AI assistants (such as Claude) how to operate the CLI safely:
+Mos provides an agent skill that supplies AI assistants (for example Claude) with operating rules for the CLI:
 
 ```bash
 mos skill install     # writes ~/.claude/skills/mos-cli/SKILL.md
-mos skill print       # prints the skill text instead
+mos skill print       # prints the skill text
 ```
 
-The skill covers discovery, read-before-write habits, and verification — and always defers to `mos --help` for the details.
+The skill covers discovery, the read-before-write workflow and post-write verification, and defers to `mos --help` for command details.

@@ -1,19 +1,19 @@
 ---
-title: Mos launches but doesn't work
-description: Fix Accessibility permission that shows as granted but has no effect.
+title: Mos launches but does not work
+description: Repair the Accessibility authorization that appears granted yet stays inactive.
 ---
 
-After updating Mos, re-signing it, moving the app, or upgrading macOS, you might see Mos listed under Accessibility while the toggle has no effect. This is caused by a stale rule in the system's TCC database.
+After updating Mos, re-signing it, moving the app or upgrading macOS, the Mos entry may remain visible under Accessibility while the toggle stays inactive. The cause is a stale rule in the system's TCC database.
 
-<Callout title="What is TCC?">
-macOS tracks privacy permissions through the TCC framework and its database. Each record matches the app's bundle identifier, path, code signature and more. When any of those attributes changes — a new build, a different location — the record no longer matches: the app still appears in the list, but the authorization isn't actually active.
+<Callout title="TCC background">
+macOS tracks privacy permissions through the TCC framework and its database. Each record matches the app's bundle identifier, path, code signature and further attributes. A change in any of those attributes (a new build, a different location) breaks the match: the app remains in the list while the authorization stays inactive.
 </Callout>
 
 ## Option 1: Re-authorize via System Settings
 
 1. Quit Mos.
 2. Open **System Settings → Privacy & Security → Accessibility**.
-3. Unlock, select Mos, and click the minus (−) button to remove it.
+3. Unlock, select Mos, and click the minus (−) button to remove the entry.
 4. Add `/Applications/Mos.app` again and enable the switch.
 
 ## Option 2: Reset via Terminal
@@ -25,4 +25,4 @@ tccutil reset Accessibility com.caldis.Mos
 
 After the reset, relaunch Mos and follow the authorization prompts.
 
-Still stuck? Check [Compatibility](/kb/en/compatibility/) for conflicting software, or [open an issue](https://github.com/Caldis/Mos/issues).
+Further leads: conflicting software in [Compatibility](/kb/en/compatibility/), and the [issue tracker](https://github.com/Caldis/Mos/issues).

@@ -1,19 +1,19 @@
 ---
 title: CLI Workflows
-description: Practical recipes — tuning, per-app profiles, and provisioning machines from the terminal.
+description: Terminal procedures for tuning, per-app profiles and machine provisioning.
 ---
 
-Recipes for common tasks. All commands below work with the `mos` alias described in [Mos CLI](/kb/en/cli/index/).
+This page collects terminal procedures for common tasks. All commands below use the `mos` symlink created in [Mos CLI](/kb/en/cli/index/).
 
-## Read before you write
+## Read before write
 
-Capture the current state first, so you always know what you changed:
+Export the current state first as a baseline for later comparison:
 
 ```bash
 mos --json get > mos-before.json
 ```
 
-Every `set` also validates all assignments before applying anything — if one value is invalid, nothing changes and the CLI exits with code 1.
+Every `set` validates all assignments before applying any of them. An invalid value leaves the configuration untouched and ends the command with exit code 1.
 
 ## Batch tuning
 
@@ -23,11 +23,11 @@ Related changes belong in one invocation:
 mos set scroll.speed=3 scroll.duration=3.5
 ```
 
-The reply echoes the effective values, so a mismatch is immediately visible. With Mos running, feel the result on your next scroll.
+The reply echoes the effective values; a mismatch is immediately visible. With Mos running, the parameters take effect on the next scroll.
 
 ## Per-app profiles from the terminal
 
-Give an app its own scrolling behavior without opening Preferences:
+The terminal configures per-app scrolling behavior directly:
 
 ```bash
 # Safari keeps native scrolling
@@ -40,7 +40,7 @@ mos app set /Applications/Safari.app scroll.speed=2
 mos app remove /Applications/Safari.app
 ```
 
-`inherit=false` makes the entry use its own `scroll.*` values instead of the global ones.
+`inherit=false` switches the entry to its own `scroll.*` values in place of the global settings.
 
 ## Clearing a hotkey
 
@@ -52,7 +52,7 @@ mos set scroll.dash=null
 
 ## Provisioning a new machine
 
-Export the full configuration (settings and per-app entries) on your reference machine:
+Export the full configuration (settings and per-app entries) on the reference machine:
 
 ```bash
 mos config export --file mos-config.json
@@ -64,17 +64,17 @@ Import it on the target machine:
 mos config import --file mos-config.json
 ```
 
-Offline import is first-launch-safe: on a machine where Mos has never run, defaults are seeded first so the app's first launch cannot overwrite the imported values. Two useful flags:
+Offline import is first-launch-safe. On a fresh machine, the import seeds full defaults first and then writes the file contents; the app's first launch therefore reads the imported values. Two optional flags:
 
-- `--replace` — exact clone: settings not present in the file are reset to defaults, and the per-app list is replaced wholesale.
-- `--lenient` — skip keys unknown to older Mos versions with a warning instead of failing.
+- `--replace` performs an exact clone: settings outside the file fall back to defaults, and the file's per-app list replaces the existing one.
+- `--lenient` skips keys outside an older Mos version's registry with a warning; the import continues.
 
 ## Requiring the live app
 
-For scripts that must apply changes to the running instance right now:
+Some scripts require changes to reach the running instance immediately; `--live` enforces that:
 
 ```bash
 mos --live set scroll.smooth=false
 ```
 
-Exit code 3 means Mos is not running — start it and retry, instead of silently writing a config that only applies later.
+Exit code 3 indicates the app is offline; start Mos and retry. `--live` blocks the fallback to the offline write path.

@@ -1,42 +1,42 @@
 ---
 title: FAQ
-description: Frequently asked questions about Mos.
+description: Answers to common questions about Mos.
 ---
 
-## Why does one scroll jump many pages or rows in some apps?
+## Multi-page jumps in page-scrolling applications
 
-Some apps scroll by whole pages or rows for readability (PDF readers, paged apps, zoom in Photoshop). Mos smooths scrolling by splitting one wheel event into a series of small interpolated events — such apps treat each of them as a full page/row, so a single tick jumps far.
+Some applications scroll by whole pages or rows for readability (PDF readers, paged applications, zoom in Photoshop). Mos smooths scrolling by splitting one wheel event into a series of small interpolated events; such applications treat each interpolated event as a full page or row, so a single wheel tick produces a large jump.
 
-Add the app to the exceptions list and disable smooth scrolling for it (it doesn't need smoothing anyway), or switch the app's own scroll mode from paged to normal scrolling if it has one. From the terminal:
+Two remedies exist: add the application to the exceptions list and disable smooth scrolling for it (paged applications rely on discrete scrolling by nature), or switch the application's own scroll mode from paged to normal where the application offers that option. Terminal command:
 
 ```bash
 mos app add "/Applications/Some App.app" inherit=false scroll.smooth=false
 ```
 
-## Why doesn't Mos affect my trackpad?
+## Trackpad passthrough
 
-By design. Mos distinguishes trackpad and mouse events and only processes the mouse wheel — trackpad scrolling and gestures pass through untouched, so you can set directions for both independently.
+Mos processes the mouse wheel only; trackpad scrolling and gestures pass through untouched. This behavior is deliberate: Mos distinguishes trackpad events from mouse events, so the scroll directions of the two devices stay independently configurable.
 
-## Does Mos work with any mouse?
+## Supported mice
 
-Any mouse with a scroll wheel works. Logitech devices additionally get deeper button integration in the Buttons preferences.
+Any mouse with a scroll wheel works with Mos. Logitech devices additionally receive deeper button integration in the Buttons preferences.
 
-## Mos stopped working in one app — what should I check?
+## Scrolling failure in a single application
 
-1. Is **allowlist mode** on while the app is (or isn't) in the list? In allowlist mode, only listed apps are processed.
-2. Is the app in the **exceptions list** with scrolling disabled?
-3. If neither explains it, please [open an issue](https://github.com/Caldis/Mos/issues).
+1. Check the **allowlist mode** state and the application's list membership. In allowlist mode, Mos processes listed applications only.
+2. Check the **exceptions list** entry for the application and its scrolling switch.
+3. With both checks clear, [open an issue](https://github.com/Caldis/Mos/issues).
 
-If a Steam game won't add to the list: Steam apps actually live under `~/Library/Application Support/Steam/steamapps/common/` — the entry in /Applications is only a shortcut. Add the real app from that path (or from your custom Steam library folder).
+Steam games install under `~/Library/Application Support/Steam/steamapps/common/`; the entry in /Applications is a shortcut only. Add the real application from that path, or from a custom Steam library folder.
 
-## Where is my configuration stored?
+## Configuration storage
 
-In macOS user defaults under `com.caldis.Mos`. You can export and re-import everything with the CLI:
+The configuration lives in macOS user defaults under `com.caldis.Mos`. The CLI exports and re-imports the full configuration:
 
 ```bash
 mos config export --file mos-config.json
 ```
 
-## Is Mos free?
+## License and cost
 
-Yes — Mos is free and open source. Source code, releases and issues live on [GitHub](https://github.com/Caldis/Mos).
+Mos is free and open-source software. Source code, releases and the issue tracker live on [GitHub](https://github.com/Caldis/Mos).

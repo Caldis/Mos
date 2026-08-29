@@ -31,7 +31,7 @@
 约束：
 
 - canonical 文件是 `Mos/CLI/Skill/SKILL.md`（随 app 资源打包），本目录持有唯一仓库副本（`.claude/skills`、`.codex/skills` 是指向 `.agents/skills` 的 symlink）；修改后用 `cp Mos/CLI/Skill/SKILL.md .agents/skills/mos-cli/SKILL.md` 同步，`MosTests/CLISkillConsistencyTests` 守卫一致性。
-- skill 只引用 `mos --help` / `mos schema --json` 作为发现机制，不复制命令表或 setting key 清单（同测试守卫）。
+- skill 只引用 `mos --help` / `mos schema --json` 作为发现机制；禁止复制命令表或 setting key 清单（测试守卫同步强制）。
 
 ## knowledge-sync
 
@@ -46,7 +46,7 @@
 约束：
 
 - KB 内容 en/zh 硬平价（`npm run check:kb` 强制）。
-- CLI schema 快照只经 `scripts/kb/sync-cli-schema.sh` 生成，勿手改。
+- CLI schema 快照只经 `scripts/kb/sync-cli-schema.sh` 生成；禁止手改。
 - 对外部署（push master）必须用户确认。
 
 ## community-pr-loop
