@@ -515,3 +515,9 @@ body::before {
   font-style: normal;
   color: var(--fg1);
 }
+
+/* KB 侧栏收起态浮动面板: 外圆角 12px − 内边距 2px = 内层 10px, 等距缩放 */
+[data-sidebar-panel] > button,
+[data-sidebar-panel] > a {
+  border-radius: 10px;
+}

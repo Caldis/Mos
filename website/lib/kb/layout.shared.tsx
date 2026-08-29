@@ -16,11 +16,12 @@ export function baseOptions(lang: string): BaseLayoutProps {
             height={26}
             className="rounded-[8px] object-contain"
           />
-          <span className="site-brand-title text-lg font-normal leading-none tracking-[-0.02em] text-white">
-            Mos
-          </span>
-          <span className="ml-1.5 text-sm font-normal leading-none text-white/46">
-            {lang === "zh" ? "知识库" : "Knowledge Base"}
+          {/* site-brand-title 作用于父级: 两段文本共用同一字体; items-baseline 对齐基线 */}
+          <span className="site-brand-title flex items-baseline gap-1.5 font-normal tracking-[-0.02em]">
+            <span className="text-lg leading-none text-white">Mos</span>
+            <span className="text-sm leading-none text-white/46">
+              {lang === "zh" ? "知识库" : "Knowledge Base"}
+            </span>
           </span>
         </span>
       ),

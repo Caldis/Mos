@@ -49,7 +49,7 @@ export default function KBSidebarFooter({ lang }: { lang: string }) {
         <div
           role="listbox"
           aria-label={lang === "zh" ? "选择语言" : "Select language"}
-          className="absolute bottom-full left-0 mb-2 w-[calc(100%-2.75rem)] rounded-[10px] border border-white/12 bg-[#0b0b0c] p-1 shadow-elevated"
+          className="absolute bottom-full left-0 mb-2 w-[calc(100%-2.75rem)] space-y-1 rounded-[10px] border border-white/12 bg-[#0b0b0c] p-1 shadow-elevated"
         >
           {LOCALES.map((item) => (
             <button
