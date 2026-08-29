@@ -1,0 +1,46 @@
+---
+title: Tuning Recipes
+description: Starting points for dialing in the scroll feel you want.
+---
+
+There is no single "right" feel — but these recipes are good starting points.
+Adjust in Preferences → Scrolling and test as you go; changes apply on the
+next scroll gesture.
+
+## Buttery smooth
+
+Long, gliding scrolls that trail off gently:
+
+- **Duration** toward the high end
+- **Step** and **Speed** near defaults
+
+Best for reading long pages and code review.
+
+## Snappy
+
+Fast response, minimal trailing:
+
+- **Duration** toward the low end
+- **Speed** slightly up if the result feels too slow
+
+Best for precise positioning — spreadsheets, timelines, editors.
+
+## Apps that scroll by page or row
+
+PDF readers, terminals, and some editors convert each wheel event into a whole
+page or row. Interpolated smoothing turns one physical tick into many small
+events, which those apps read as many pages. Add the app to the
+[exceptions list](/kb/en/features/per-app-profiles/) and disable smoothing for
+it — it doesn't need smoothing anyway.
+
+## Expert: the scroll dead zone
+
+Mos suppresses residual micro-scrolls below a threshold (the *dead zone*) so
+animations settle cleanly. It has no GUI control; if the tail of a scroll
+feels too long or too abrupt, adjust it from the terminal:
+
+```bash
+mos set scroll.deadZone=2
+```
+
+See [CLI](/kb/en/cli/) for everything the command line can do.

@@ -27,6 +27,7 @@ brew install --cask mos
 - Compare Mos: https://mos.caldis.me/compare/
 - Agent instructions: https://mos.caldis.me/agent-instructions/
 - GitHub: https://github.com/Caldis/Mos
+- Knowledge base: https://mos.caldis.me/kb/en/ (中文: https://mos.caldis.me/kb/zh/)
 - Wiki: https://github.com/Caldis/Mos/wiki
 - Releases: https://github.com/Caldis/Mos/releases
 - Discussions: https://github.com/Caldis/Mos/discussions

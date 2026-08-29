@@ -107,7 +107,7 @@ export const de: Translations = {
     latestVersion: "Neueste {version}",
     requiresMacos: "Unterstützt macOS 10.13 oder neuer",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Doku",
     language: "Sprache",
     releases: "Releases",
     about: "Über Mos",

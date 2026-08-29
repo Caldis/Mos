@@ -36,6 +36,12 @@ When this skill is not active, high-risk release confirmations are not part of t
 - Choose the build from the release date (`YYYYMMDD.1` by default); if another release/build already uses that value, increment `.N`.
 - After editing, verify both `CURRENT_PROJECT_VERSION` occurrences in `Mos.xcodeproj/project.pbxproj` match. Do not phrase this step to the user as optional.
 
+## Knowledge Base Sync (per release)
+
+- Confirm `release/release-notes/{version}.en.html` and `{version}.zh.html` exist — the website KB release-notes page lists them automatically.
+- For feature-bearing releases, run the `knowledge-sync` skill checklist (`.agents/skills/knowledge-sync/SKILL.md`): user-visible changes need matching KB page updates (en+zh), and CLI registry changes need `scripts/kb/sync-cli-schema.sh`.
+- Verify with `cd website && npm run check:kb` before the release commit.
+
 ## Absolute Stop: Draft Only
 
 - Agents may create or update a GitHub **draft** release only. Never publish a formal release, undraft a release, or run any command that makes the release public.

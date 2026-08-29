@@ -107,7 +107,7 @@ export const ja: Translations = {
     latestVersion: "最新 {version}",
     requiresMacos: "macOS 10.13 以降に対応",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "ドキュメント",
     language: "言語",
     releases: "リリース",
     about: "Mos について",

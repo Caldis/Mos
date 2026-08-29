@@ -107,7 +107,7 @@ export const pl: Translations = {
     latestVersion: "Najnowsza {version}",
     requiresMacos: "Obsługuje macOS 10.13 lub nowszy",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Dokumentacja",
     language: "Język",
     releases: "Wydania",
     about: "O Mos",

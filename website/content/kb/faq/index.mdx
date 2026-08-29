@@ -1,0 +1,42 @@
+---
+title: FAQ
+description: Frequently asked questions about Mos.
+---
+
+## Why does one scroll jump many pages or rows in some apps?
+
+Some apps scroll by whole pages or rows for readability (PDF readers, paged apps, zoom in Photoshop). Mos smooths scrolling by splitting one wheel event into a series of small interpolated events — such apps treat each of them as a full page/row, so a single tick jumps far.
+
+Add the app to the exceptions list and disable smooth scrolling for it (it doesn't need smoothing anyway), or switch the app's own scroll mode from paged to normal scrolling if it has one. From the terminal:
+
+```bash
+mos app add "/Applications/Some App.app" inherit=false scroll.smooth=false
+```
+
+## Why doesn't Mos affect my trackpad?
+
+By design. Mos distinguishes trackpad and mouse events and only processes the mouse wheel — trackpad scrolling and gestures pass through untouched, so you can set directions for both independently.
+
+## Does Mos work with any mouse?
+
+Any mouse with a scroll wheel works. Logitech devices additionally get deeper button integration in the Buttons preferences.
+
+## Mos stopped working in one app — what should I check?
+
+1. Is **allowlist mode** on while the app is (or isn't) in the list? In allowlist mode, only listed apps are processed.
+2. Is the app in the **exceptions list** with scrolling disabled?
+3. If neither explains it, please [open an issue](https://github.com/Caldis/Mos/issues).
+
+If a Steam game won't add to the list: Steam apps actually live under `~/Library/Application Support/Steam/steamapps/common/` — the entry in /Applications is only a shortcut. Add the real app from that path (or from your custom Steam library folder).
+
+## Where is my configuration stored?
+
+In macOS user defaults under `com.caldis.Mos`. You can export and re-import everything with the CLI:
+
+```bash
+mos config export --file mos-config.json
+```
+
+## Is Mos free?
+
+Yes — Mos is free and open source. Source code, releases and issues live on [GitHub](https://github.com/Caldis/Mos).

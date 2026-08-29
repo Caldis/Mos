@@ -107,7 +107,7 @@ export const id: Translations = {
     latestVersion: "Terbaru {version}",
     requiresMacos: "Mendukung macOS 10.13 atau lebih baru",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Dokumentasi",
     language: "Bahasa",
     releases: "Rilis",
     about: "Tentang",

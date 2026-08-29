@@ -107,7 +107,7 @@ export const ko: Translations = {
     latestVersion: "최신 {version}",
     requiresMacos: "macOS 10.13 이상 지원",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "문서",
     language: "언어",
     releases: "릴리스",
     about: "Mos 소개",

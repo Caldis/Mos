@@ -1,0 +1,32 @@
+---
+title: Compatibility
+description: Known conflicts, supported systems, and environment caveats.
+---
+
+## System requirements
+
+Mos supports **macOS 10.13 High Sierra and later**, on any mouse with a scroll wheel. Trackpad events pass through untouched by design.
+
+## Known conflicts
+
+Other software that also intercepts or re-processes mouse wheel events will fight with Mos. Symptoms range from doubled smoothing to jumpy or laggy scrolling.
+
+<Callout type="warn">Run only one wheel-smoothing tool at a time.</Callout>
+
+- **SmoothScroll and similar apps** — do not run them alongside Mos.
+- **Logitech Options / Options+** — if you use a Logitech mouse, disable the mouse's own smooth-scrolling feature in Logitech's software and let Mos handle it.
+- **Browser smooth-scrolling extensions** — they conflict with Mos; disable the extension.
+- **Web pages with embedded smooth-scroll scripts** — some sites ship their own scroll animation. This can clash with Mos and, in bad cases, cause delayed response or stuttering on that page.
+- **SteerMouse** — older versions could trigger unexpected zooming in Microsoft Office apps while Mos is active. Updating SteerMouse resolves it (reported in [#37](https://github.com/Caldis/Mos/issues/37), thanks @YaoZhongtian).
+
+## Per-page / per-row applications
+
+Apps that scroll by whole pages or rows (PDF readers, some editors) can jump several pages per wheel tick under smoothing, because Mos splits one scroll event into many small interpolated ones. Add such apps to the exceptions list and disable smoothing for them — see the [FAQ](/kb/en/faq/) for details.
+
+## Hackintosh (OSx86)
+
+On Hackintosh systems the trackpad driver usually emulates an ordinary mouse, so Mos cannot tell trackpad and mouse events apart — everything gets smoothed, and per-device separation (including separate direction reversal) is not possible there.
+
+## Remote desktops
+
+Mos recognizes scroll events coming from common remote-control software (macOS Screen Sharing, Apple Remote Desktop, TeamViewer, AnyDesk, Parsec, RustDesk, Microsoft Remote Desktop, VNC viewers, and others) and handles them appropriately.

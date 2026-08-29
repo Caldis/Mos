@@ -105,7 +105,7 @@ export const en = {
     latestVersion: "Latest {version}",
     requiresMacos: "Supports macOS 10.13 or later",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Docs",
     releases: "Releases",
     language: "Language",
     about: "About Mos",

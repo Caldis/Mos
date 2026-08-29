@@ -107,7 +107,7 @@ export const tr: Translations = {
     latestVersion: "En son {version}",
     requiresMacos: "macOS 10.13 ve üzerini destekler",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Belgeler",
     language: "Dil",
     releases: "Sürümler",
     about: "Hakkında",

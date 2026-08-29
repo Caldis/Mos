@@ -1,0 +1,58 @@
+---
+title: The app isn't allowed to open
+description: Get past Gatekeeper prompts when launching a downloaded Mos build.
+---
+
+macOS Gatekeeper reviews every newly downloaded app and blocks anything it considers "unidentified". It's a normal security layer — don't panic. The steps below get Mos running (you'll need the Terminal).
+
+<Callout>
+Starting from [4.0.0-beta-20251105](https://github.com/Caldis/Mos/releases/tag/4.0.0-beta-1105), Mos is signed and notarized — newer builds launch without any malware warning. The steps below mainly apply to older builds.
+</Callout>
+
+<Callout title="What is Gatekeeper?">
+Gatekeeper debuted with OS X 10.8 in 2012. Apple splits app sources into the Mac App Store, identified developers (the paid Developer ID program), and "Anywhere" — anything outside the first two must be confirmed manually, much like SmartScreen on Windows. macOS 10.15 added notarization on top and hid the "Anywhere" toggle. In short: without a paid certificate, an app counts as an "unverified source".
+</Callout>
+
+## Scenario 1: "The application can't be opened"
+
+The bundle still carries a revoked signature. Re-sign it locally with an ad-hoc (certificate-free) signature:
+
+```bash
+# Assuming Mos lives in /Applications
+codesign --force --deep --sign - /Applications/Mos.app
+```
+
+If that succeeds, macOS usually moves on to the next Gatekeeper prompt.
+
+## Scenario 2: "Unable to verify the app for malicious software"
+
+Gatekeeper flags anything downloaded from the internet with a `com.apple.quarantine` attribute. Use one of the following:
+
+### Option 1: Approve it in System Settings
+
+Follow Apple's official guide: [Open a Mac app from an unidentified developer](https://support.apple.com/guide/mac-help/mh40616/mac).
+
+### Option 2: Remove the quarantine flag via Terminal
+
+```bash
+# Assuming Mos lives in /Applications
+xattr -dr com.apple.quarantine /Applications/Mos.app
+```
+
+Once the quarantine attribute is gone, Gatekeeper treats the app as a local build.
+
+### Option 3: Lower Gatekeeper's security level (not recommended)
+
+Since macOS 10.15 the "Anywhere" option is hidden. You can temporarily disable Gatekeeper:
+
+```bash
+sudo spctl --master-disable
+```
+
+When you're done, re-enable it:
+
+```bash
+sudo spctl --master-enable
+```
+
+If you're unsure about a prebuilt binary, you're always welcome to audit or [compile Mos from source](https://github.com/Caldis/Mos) yourself — contributions are appreciated.

@@ -1,0 +1,31 @@
+---
+title: Permissions
+description: Why Mos needs the Accessibility permission and how to grant it.
+---
+
+## Why Accessibility?
+
+To smooth your scrolling, Mos has to observe and re-post scroll events
+system-wide. macOS only allows that through an *event tap*, and event taps
+require the **Accessibility** permission. Mos reads nothing else — no
+keystrokes logging, no network accounts; the permission is used solely to
+process scroll-wheel and mouse-button events.
+
+## Granting the permission
+
+1. Launch Mos. It will prompt you to open the permission settings.
+2. Go to **System Settings → Privacy & Security → Accessibility**.
+3. Unlock with your password if needed, then enable the switch next to **Mos**.
+
+Mos detects the grant automatically and starts processing scrolling right
+away — no relaunch needed.
+
+## If the permission stops working
+
+macOS occasionally "loses" a grant after the app is updated, re-signed, moved,
+or after a macOS upgrade: Mos still appears in the list, but the toggle has no
+effect. Mos detects this at runtime, stops processing, and guides you to
+re-authorize.
+
+See [Mos launches but doesn't work](/kb/en/troubleshooting/app-not-working/)
+for the full recovery steps, including resetting the stale permission record.

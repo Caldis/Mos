@@ -1,0 +1,67 @@
+---
+title: Mos CLI
+description: Control every Mos setting from the terminal — the app binary doubles as a command line interface.
+---
+
+Mos ships with a built-in command line interface. The app binary itself **is** the CLI — there is nothing extra to install and no third-party dependency: invoking the binary with a subcommand runs the CLI and exits, without launching or disturbing the app.
+
+## Setup
+
+Create a convenient `mos` alias once:
+
+```bash
+ln -s "/Applications/Mos.app/Contents/MacOS/Mos" /usr/local/bin/mos
+```
+
+Then check that everything is wired up:
+
+```bash
+mos status
+mos --json get
+```
+
+`mos status` tells you which mode the CLI is operating in, and `mos get` prints every global setting.
+
+## How changes are applied
+
+The CLI adapts to whether Mos is running:
+
+- **Mos is running** — changes go to the live instance over IPC and take effect immediately (scroll parameters apply on the next scroll gesture).
+- **Mos is not running** — changes are written to the preferences store and apply on the next launch. The CLI says so on stderr: `applied on next launch`.
+- **Mos is running but unreachable** (an older Mos without the CLI port, or a busy instance) — writes are refused with exit code 2, because the running app would silently overwrite them. Reads still work, with a staleness warning.
+
+Pass `--live` when a change must take effect in the running app right now — it fails with exit code 3 instead of falling back to the offline path.
+
+## Machine-readable output
+
+Add `--json` for automation. Results are a single-line envelope on stdout:
+
+```json
+{"ok": true, "error": null, "data": { "...": "..." }}
+```
+
+Human-facing notes go to stderr, so piping stdout stays clean. Exit codes are semantic (0 success, 1 validation error, and so on) — run `mos help exit-codes` for the authoritative table.
+
+## Where to find every command and key
+
+The CLI help is the single source of truth, generated from the same registry that drives the app:
+
+```bash
+mos --help            # command overview
+mos help settings     # every setting key, type, range, default
+mos help <command>    # details for one command
+mos schema --json     # machine-readable schema for scripts and agents
+```
+
+This Knowledge Base explains the concepts; the installed binary always documents its own exact surface. A rendered snapshot of the schema is available at [CLI reference](/kb/en/cli/reference/).
+
+## For AI agents
+
+Mos can install an agent skill that teaches AI assistants (such as Claude) how to operate the CLI safely:
+
+```bash
+mos skill install     # writes ~/.claude/skills/mos-cli/SKILL.md
+mos skill print       # prints the skill text instead
+```
+
+The skill covers discovery, read-before-write habits, and verification — and always defers to `mos --help` for the details.

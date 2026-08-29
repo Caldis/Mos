@@ -88,29 +88,7 @@ enum CLICommands {
             print(CLIHelp.settingsText())
             return CLIExitCode.success.rawValue
         }
-        let fresh = Options()
-        func describe(_ setting: CLISetting, appOnly: Bool) -> [String: Any] {
-            var item: [String: Any] = [
-                "keyPath": setting.keyPath,
-                "kind": setting.kind.rawValue,
-                "scope": appOnly ? "perApp" : (setting.scope == .both ? "both" : "global"),
-                "nullable": setting.nullable,
-                "default": CLIOptionRegistry.defaultValue(for: setting, fresh: fresh),
-                "help": setting.help,
-            ]
-            if let range = setting.range {
-                item["range"] = ["min": range.lowerBound, "max": range.upperBound]
-            }
-            return item
-        }
-        let settings = CLIOptionRegistry.globalSettings.map { describe($0, appOnly: false) }
-            + CLIOptionRegistry.perAppOnlySettings.map { describe($0, appOnly: true) }
-        let commands = CLIHelp.commandCatalog.map { ["name": $0.name, "usage": $0.usage, "summary": $0.summary] }
-        return env.output.succeed(data: [
-            "protocolVersion": CLIRemoteServer.protocolVersion,
-            "settings": settings,
-            "commands": commands,
-        ])
+        return env.output.succeed(data: CLIOptionRegistry.schemaPayload())
     }
 
     static func status(env: CLIEnvironment) -> Int32 {

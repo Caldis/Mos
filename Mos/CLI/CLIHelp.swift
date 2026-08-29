@@ -243,6 +243,35 @@ enum CLIHelp {
 }
 
 extension CLIOptionRegistry {
+
+    /// schema payload: CLI `schema --json` 与 KB 快照守门 (CLIKnowledgeSyncTests)
+    /// 共用同一组装路径, 保证生成器与守门零漂移
+    static func schemaPayload() -> [String: Any] {
+        let fresh = Options()
+        func describe(_ setting: CLISetting, appOnly: Bool) -> [String: Any] {
+            var item: [String: Any] = [
+                "keyPath": setting.keyPath,
+                "kind": setting.kind.rawValue,
+                "scope": appOnly ? "perApp" : (setting.scope == .both ? "both" : "global"),
+                "nullable": setting.nullable,
+                "default": defaultValue(for: setting, fresh: fresh),
+                "help": setting.help,
+            ]
+            if let range = setting.range {
+                item["range"] = ["min": range.lowerBound, "max": range.upperBound]
+            }
+            return item
+        }
+        let settings = globalSettings.map { describe($0, appOnly: false) }
+            + perAppOnlySettings.map { describe($0, appOnly: true) }
+        let commands = CLIHelp.commandCatalog.map { ["name": $0.name, "usage": $0.usage, "summary": $0.summary] }
+        return [
+            "protocolVersion": CLIRemoteServer.protocolVersion,
+            "settings": settings,
+            "commands": commands,
+        ]
+    }
+
     /// 默认值 (help/schema 展示; 全局条目机械取自 fresh 容器, per-app-only 条目按语义)
     static func defaultValue(for setting: CLISetting, fresh: Options) -> Any {
         guard let storage = setting.storage else {

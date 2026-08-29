@@ -107,7 +107,7 @@ export const el: Translations = {
     latestVersion: "Τελευταίο {version}",
     requiresMacos: "Υποστηρίζει macOS 10.13 ή νεότερη",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Τεκμηρίωση",
     language: "Γλώσσα",
     releases: "Εκδόσεις",
     about: "Σχετικά",

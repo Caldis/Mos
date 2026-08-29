@@ -13,6 +13,7 @@
 | 准备发布 / 更新 appcast / notarization | `.agents/skills/release-preparation/SKILL.md` | `release/appcast.xml`, `CHANGELOG.md`, `Mos.xcodeproj/project.pbxproj` |
 | 处理社区 PR / 发版后回访 issue | `.agents/skills/community-pr-loop/SKILL.md` | 相关 PR diff、`docs/plans/2026-05-03-logi-ble-hidpp-divert-postmortem.md` |
 | CLI / 设置自动化 (mos 命令、新设置同构) | `.agents/docs/quality-gates.md`（CLI 同构）, `Mos/CLI/*`, `Mos/Options/OptionsSchema.swift` | `.agents/skills/mos-cli/SKILL.md`, `MosTests/CLIRegistry*Tests.swift` |
+| 知识库内容 / 文档同步 (官网 /kb) | `.agents/skills/knowledge-sync/SKILL.md` | `website/content/kb/*`, `website/scripts/verify-kb.mjs`, `MosTests/CLIKnowledgeSyncTests.swift` |
 | agent 配置 / skill 调整 | `AGENTS.md`, `.agents/INDEX.md`, `.agents/skills/README.md` | `.claude/skills`, `.codex/skills` 兼容入口 |
 
 ## 当前事实来源

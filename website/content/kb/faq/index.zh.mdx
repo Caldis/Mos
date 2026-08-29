@@ -1,0 +1,42 @@
+---
+title: 常见问题
+description: 关于 Mos 的常见问题解答。
+---
+
+## 为什么在某些应用里滚一下会跳很多页/行?
+
+有些应用为了可读性按整页或整行滚动(PDF 阅读器、翻页式应用、Photoshop 的缩放)。Mos 的平滑原理是把一次滚轮事件拆分成一系列小的插值滚动 —— 这类应用会把每个小事件都当成一整页/行,于是滚一下就跳很远。
+
+把该应用加入例外列表并禁用平滑滚动即可(它们本来也不需要平滑);如果应用自身支持,也可以把它的滚动方式从按页改为普通滚动。用终端操作:
+
+```bash
+mos app add "/Applications/Some App.app" inherit=false scroll.smooth=false
+```
+
+## 为什么 Mos 不影响我的触控板?
+
+这是设计使然。Mos 能区分触控板和鼠标事件,只处理鼠标滚轮 —— 触控板的滚动和手势原样直通,因此两者的方向可以分开设置。
+
+## 任何鼠标都能用 Mos 吗?
+
+任何带滚轮的鼠标都可以。罗技设备还能在"按键"偏好中获得更深入的按键集成。
+
+## Mos 在某个应用里失效了,该查什么?
+
+1. 是否开着**白名单模式**,而该应用在/不在列表里?白名单模式下只处理列表内的应用。
+2. 该应用是否在**例外列表**中且被禁用了滚动处理?
+3. 如果都不是,请[提交 issue](https://github.com/Caldis/Mos/issues) 反馈。
+
+如果 Steam 游戏无法加入列表:Steam 应用实际安装在 `~/Library/Application Support/Steam/steamapps/common/` 下,/Applications 里的只是快捷方式。请从真实路径(或你自定义的 Steam 库目录)添加。
+
+## 我的配置存在哪里?
+
+存在 macOS 用户偏好的 `com.caldis.Mos` 域中。可以用 CLI 一键导出、导入全部配置:
+
+```bash
+mos config export --file mos-config.json
+```
+
+## Mos 收费吗?
+
+不收费 —— Mos 是自由开源软件。源码、发布版本与问题反馈都在 [GitHub](https://github.com/Caldis/Mos)。

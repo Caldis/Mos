@@ -348,7 +348,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
               <Link href="/about/" className="transition-colors hover:text-white/85">{t.footer.about}</Link>
               <Link href="/compare/" className="transition-colors hover:text-white/85">{t.footer.compare}</Link>
               <Link href="/privacy/" className="transition-colors hover:text-white/85">{t.footer.privacy}</Link>
-              <a href="https://github.com/Caldis/Mos/wiki" target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-white/85">{t.footer.wiki}</a>
+              <Link href={language.startsWith("zh") ? "/kb/zh/" : "/kb/en/"} className="transition-colors hover:text-white/85">{t.footer.kb}</Link>
               <a href="https://github.com/Caldis/Mos/releases" target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-white/85">{t.footer.releases}</a>
               <span aria-hidden="true" className="h-3 w-px shrink-0 bg-white/15" />
               <Link href="/wall/" className="transition-colors hover:text-white/85">{t.wall.title}</Link>

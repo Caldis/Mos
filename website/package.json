@@ -6,12 +6,13 @@
     "preinstall": "node scripts/only-npm.mjs",
     "postinstall": "fumadocs-mdx",
     "dev": "next dev --turbopack",
-    "build": "next build && node scripts/prepare-pages-artifact.mjs",
+    "build": "node scripts/verify-kb.mjs && next build && node scripts/prepare-pages-artifact.mjs",
     "start": "next start",
     "lint": "eslint .",
     "check:ai": "node scripts/verify-ai-readiness.mjs",
     "check:motion": "node scripts/verify-motion-hydration.mjs",
-    "check:wheel": "node scripts/verify-wheel-gesture.mjs"
+    "check:wheel": "node scripts/verify-wheel-gesture.mjs",
+    "check:kb": "node scripts/verify-kb.mjs"
   },
   "dependencies": {
     "framer-motion": "^11.18.2",

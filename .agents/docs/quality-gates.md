@@ -49,6 +49,15 @@ Mos 的每个交互设置都必须可经内嵌 CLI（`mos get/set`、`mos app`�
 - 配套 skill（`Mos/CLI/Skill/SKILL.md` canonical，`.agents/skills/mos-cli/` 为仓库副本，`.claude/skills` 是指向 `.agents/skills` 的 symlink）只引用 `mos --help`，不复制命令表或 key 清单；`MosTests/CLISkillConsistencyTests` 机械守卫这两条。
 - 修改 CLI 输出信封、退出码语义或 IPC 帧格式属于对外契约变更，必须同步 `CLIArgumentParsingTests`/`CLIIPCProtocolTests` 并在说明中标注。
 
+## 知识库同步
+
+官网 `/kb`（website/content/kb, Fumadocs, en+zh 硬平价）是面向用户与 agent 的文档单一入口。机制与规则：
+
+- 判定与文件地图见 `.agents/skills/knowledge-sync/SKILL.md`；用户可见行为变更必须同步对应 KB 页面（en 与 zh 同改）。
+- CLI reference 由提交的 `website/lib/kb/cli-schema.json` 快照渲染；registry 变更后运行 `scripts/kb/sync-cli-schema.sh` 刷新。`MosTests/CLIKnowledgeSyncTests` 守门快照新鲜度（生成器与守门共用 `CLIOptionRegistry.schemaPayload()`，零漂移）。
+- `website/scripts/verify-kb.mjs`（`npm run check:kb`，build 前置 → Pages 部署门）强制 en/zh 平价、meta 完整性与快照可解析。
+- 版本记录页自动列出 `release/release-notes/{version}.{en,zh}.html`；发版时确认文件存在即可。
+
 ## 发布
 
 准备发布、更新 appcast、生成或签名 release artifact、notarization 和 GitHub release draft 必须使用 `.agents/skills/release-preparation/SKILL.md`。每次 release 都必须让 `CURRENT_PROJECT_VERSION` 唯一递增。不要在没有用户确认的情况下发布 release 或推送发布分支；在计划或命令列表中也要把 push/publish 与可自动执行步骤分开。
