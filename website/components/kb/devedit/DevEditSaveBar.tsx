@@ -19,6 +19,7 @@ export default function DevEditSaveBar() {
   const [savedCount, setSavedCount] = useState(0);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [showOrphans, setShowOrphans] = useState(false);
+  const [showList, setShowList] = useState(false);
 
   const changes = devEditStore.all();
   const orphans = devEditStore.orphanList();
@@ -83,9 +84,14 @@ export default function DevEditSaveBar() {
   return (
     <div className="mb-2 rounded-lg border border-amber-400/30 bg-amber-400/5 p-2.5 text-[12px]">
       <div className="mb-1.5 flex items-center justify-between text-amber-200/90">
-        <span>
-          未保存变更 {changes.length} 处 · {fileCount} 个文件
-        </span>
+        <button
+          type="button"
+          onClick={() => setShowList((value) => !value)}
+          className="text-left hover:text-amber-100"
+          title="展开变更清单"
+        >
+          未保存变更 {changes.length} 处 · {fileCount} 个文件 {showList ? "▾" : "▸"}
+        </button>
         {orphans.length > 0 && (
           <button
             type="button"
@@ -96,6 +102,36 @@ export default function DevEditSaveBar() {
           </button>
         )}
       </div>
+
+      {showList && changes.length > 0 && (
+        <div className="mb-2 max-h-48 space-y-1 overflow-y-auto rounded-md border border-white/10 bg-black/40 p-1.5">
+          {[...changes]
+            .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)
+            .map((change) => (
+              <div key={change.id} className="flex items-start gap-1.5">
+                <span className="shrink-0 rounded bg-white/8 px-1 font-mono text-[9px] uppercase leading-4 text-white/50">
+                  {change.kind === "edit" ? "改" : change.kind === "delete" ? "删" : change.kind === "insert" ? "增" : "题"}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-mono text-[10px] text-white/35">
+                    {change.file}:{change.kind === "insert" ? `+${change.afterLine}` : change.line}
+                  </span>
+                  <span className="line-clamp-2 text-white/65">
+                    {change.kind === "delete" ? change.before : change.after}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => devEditStore.remove(change.id)}
+                  title="移除此变更"
+                  className="shrink-0 rounded px-1 text-white/40 hover:text-white"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+        </div>
+      )}
 
       {showOrphans && orphans.length > 0 && (
         <div className="mb-2 space-y-1.5 rounded-md border border-white/10 bg-black/40 p-2">
@@ -146,8 +182,21 @@ export default function DevEditSaveBar() {
       </div>
 
       {timeLabel && (
-        <div className="mt-1.5 font-mono text-[10px] text-white/40">
-          已保存 {timeLabel} · {savedCount} 条待 agent 应用
+        <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[10px] text-white/40">
+          <span>已保存 {timeLabel} · {savedCount} 条待 agent 应用</span>
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard
+                ?.writeText(
+                  "请按 knowledge-sync skill 的「所见即所得草稿应用」流程, 应用 website/.kb-drafts/pending.json 中的知识库草稿;应用后必须完成 en/zh 姊妹文件的语义同步。",
+                )
+                .then(() => toast("已复制,可直接发给 AI agent"));
+            }}
+            className="shrink-0 rounded border border-white/10 px-1.5 py-0.5 text-white/50 hover:text-white"
+          >
+            复制 agent 指令
+          </button>
         </div>
       )}
     </div>

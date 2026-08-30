@@ -92,6 +92,20 @@ export default function DevFrontmatterField({
       }
     >
       {pending && !isEditing ? pending.after : children}
+      {pending && !isEditing && (
+        <button
+          type="button"
+          contentEditable={false}
+          onClick={(event) => {
+            event.stopPropagation();
+            devEditStore.remove(pending.id);
+          }}
+          title="回退到未编辑状态"
+          className="ml-2 inline-grid h-5 w-5 place-items-center rounded border border-white/10 bg-black/70 align-middle text-[11px] font-normal leading-none text-white/50 hover:text-white"
+        >
+          ↩
+        </button>
+      )}
     </span>
   );
 }

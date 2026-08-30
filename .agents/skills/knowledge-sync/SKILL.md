@@ -64,8 +64,11 @@ after(Markdown 风味目标文本), context: {prevText, nextText}, afterLine, se
    - insert: 在锚点后插入 `after`(前后各留一个空行; blockType 为 li 时
      并入所在列表且缩进对齐); 同锚多条按 `seq` 保序。
    - frontmatter: 重写 frontmatter 中 `field` 键的值。
-4. 双语同步: 按 `lang`/`siblingFile` 把每条变更的**语义**翻译镜像到姊妹
-   文件 (非复制); 姊妹文件对应段落按内容匹配定位。
+4. 双语同步 (**不可跳过的强制步骤**): 按 `lang`/`siblingFile` 把每条
+   变更的**语义**翻译镜像到姊妹文件 (非复制); 姊妹文件对应段落按内容
+   匹配定位。姊妹文件缺少对应段落时必须在报告中单列, 禁止静默跳过;
+   删除类变更在姊妹文件同步删除对应段落。应用报告必须包含
+   「姊妹文件已同步 N 条」的明细。
 5. 标题类变更 (blockType h1-h6 或 frontmatter title) 应用后, 全库 grep
    旧标题的自动锚点引用并修正。
 6. 验证: `cd website && npm run check:kb && npm run build`。
