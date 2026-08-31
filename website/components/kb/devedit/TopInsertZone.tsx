@@ -6,7 +6,8 @@ import InsertEditor, { PendingInserts } from "./InsertEditor";
 import { useDevEdit } from "./DevEditProvider";
 import { useDevEditPage } from "./DevEditPage";
 
-// 文首插入区: afterLine = 0, 以正文首块文本为 next 锚
+// 文首插入区: afterLine = 0, 以正文首块文本为 next 锚.
+// 热区挂在零高度定位壳上, 覆盖首块上缘间距, 不占文档流.
 export default function TopInsertZone() {
   const { editing } = useDevEdit();
   const page = useDevEditPage();
@@ -25,7 +26,9 @@ export default function TopInsertZone() {
           onClose={() => setOpen(false)}
         />
       ) : (
-        <InsertStrip as="p" onOpen={() => setOpen(true)} />
+        <div className="relative h-0">
+          <InsertStrip offsetClass="top-0" onOpen={() => setOpen(true)} />
+        </div>
       )}
     </>
   );

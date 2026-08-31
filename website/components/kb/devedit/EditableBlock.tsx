@@ -13,15 +13,18 @@ import { plainText, serializeMarkdown } from "@/lib/kb/devedit/serialize";
 import { useDevEdit } from "./DevEditProvider";
 import { useDevEditPage } from "./DevEditPage";
 import InsertEditor, { PendingInserts } from "./InsertEditor";
+import FormatToolbar, { blockTypeBadge, blockTypePreviewClass } from "./FormatToolbar";
 
 // 可编辑块: 编辑 (点击 contentEditable) / 删除 (行尾 ×) / 回退 (undo) /
-// 插入 (块下缘分隔线). 三种 pending 态统一琥珀色系.
+// 插入 (块下缘悬停热区) / 行内格式与块类型 (编辑态工具栏).
 //
 // 架构要点:
-// - 文本层 span (data-kb-text) 与 chrome (按钮容器) 彻底隔离:
-//   快照/序列化/无变更判定只作用于文本层, chrome 不再污染 dirty 检查.
-// - 无变更判定用「序列化 vs 序列化」同基准比较 (含内联标记的块不再假 dirty).
-// - chrome 容器从块右缘 left-full 起、以 padding 吞掉间隙: hover 零死区.
+// - 文本层 span (data-kb-text) 与 chrome (按钮/工具栏) 彻底隔离:
+//   快照/序列化/无变更判定只作用于文本层, chrome 不污染 dirty 检查.
+// - 无变更判定用「序列化 vs 序列化」同基准比较 (含内联标记的块不假 dirty).
+// - 所有编辑期附属 UI (chrome / 插入热区 / 工具栏) 一律绝对定位:
+//   进出编辑模式不改变文档流, 页面布局零位移.
+// - blur 提交带 relatedTarget 守卫: 焦点移入本块内 (工具栏) 不算离开.
 // - li 必须是 ul/ol 直接子元素: 块元素自身承载定位上下文, 无包装 div.
 
 interface EditableBlockProps {
@@ -44,11 +47,15 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
   const page = useDevEditPage();
   const line = Number(rest["data-mdx-line"] ?? 0);
   const endLine = Number(rest["data-mdx-endline"] ?? line);
+  const blockRef = useRef<HTMLElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
   const snapshotHtmlRef = useRef<string | null>(null);
   const snapshotSerializedRef = useRef<string>("");
   const [isEditing, setIsEditing] = useState(false);
   const [showInsert, setShowInsert] = useState(false);
+  // 块类型草稿 (编辑会话内): 与天然类型一致 = 不变更
+  const [sizeDraft, setSizeDraft] = useState<string>(Tag);
+  const [inCallout, setInCallout] = useState(false);
   useStoreVersion();
 
   const editKey = page ? `edit:${page.file}:${line}` : "";
@@ -93,10 +100,17 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
       }
       snapshotHtmlRef.current = span.innerHTML;
       snapshotSerializedRef.current = serializeMarkdown(span);
+      setSizeDraft(pendingEdit?.afterBlockType ?? Tag);
+      setInCallout(Boolean(span.closest("[data-kb-callout]")));
       setIsEditing(true);
+      try {
+        document.execCommand("styleWithCSS", false, "false");
+      } catch {
+        // 环境不支持时依赖浏览器默认 (b/i/u 标签形态)
+      }
       requestAnimationFrame(() => span.focus());
     },
-    [active, isEditing, pendingDelete],
+    [active, isEditing, pendingDelete, pendingEdit, Tag],
   );
 
   const cancelEdit = useCallback(() => {
@@ -109,20 +123,23 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
     const span = textRef.current;
     if (!span || !page) return;
     const after = serializeMarkdown(span);
+    const afterBlockType = sizeDraft !== Tag ? sizeDraft : undefined;
     setIsEditing(false);
     if (after.length === 0) {
       cancelEdit();
       toast("内容为空已还原;删除请用行尾 ×");
       return;
     }
-    // 无变更判定: 与编辑起点的同基准序列化比较
-    if (after === snapshotSerializedRef.current) {
+    const textUnchanged = after === snapshotSerializedRef.current;
+    const typeUnchanged = (pendingEdit?.afterBlockType ?? undefined) === afterBlockType;
+    // 无变更判定: 与编辑起点的同基准序列化比较 + 块类型草稿比较
+    if (textUnchanged && typeUnchanged) {
       if (snapshotHtmlRef.current !== null) span.innerHTML = snapshotHtmlRef.current;
       return;
     }
     const before = pendingEdit?.before ?? plainTextOfHtml(snapshotHtmlRef.current ?? "");
-    if (pendingEdit && after === serializeOfPlain(pendingEdit.before)) {
-      // 改回了原文: 移除记录, 恢复原始 children 渲染
+    if (pendingEdit && after === serializeOfPlain(pendingEdit.before) && !afterBlockType) {
+      // 文本改回原文且块类型还原: 移除记录, 恢复原始 children 渲染
       devEditStore.remove(pendingEdit.id);
       return;
     }
@@ -137,11 +154,11 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
       blockType: Tag,
       before,
       after,
+      afterBlockType,
       context: contextTexts(),
       url: page.url,
-      ts: Date.now(),
     });
-  }, [page, pendingEdit, editKey, line, endLine, Tag, contextTexts, cancelEdit, toast]);
+  }, [page, pendingEdit, editKey, line, endLine, Tag, sizeDraft, contextTexts, cancelEdit, toast]);
 
   const undoEdit = useCallback(() => {
     if (pendingEdit) devEditStore.remove(pendingEdit.id);
@@ -167,7 +184,6 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
       after: "",
       context: contextTexts(),
       url: page.url,
-      ts: Date.now(),
     });
   }, [page, line, endLine, Tag, pendingDelete, pendingEdit, deleteKey, contextTexts]);
 
@@ -192,6 +208,20 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
     document.execCommand("insertText", false, text);
   }, []);
 
+  // 块级 blur 守卫: 焦点移入块内 (工具栏输入框等) 不算离开
+  const onBlockBlur = useCallback(
+    (event: React.FocusEvent) => {
+      if (!isEditing) return;
+      const next = event.relatedTarget as Node | null;
+      if (next && blockRef.current?.contains(next)) return;
+      commitEdit();
+    },
+    [isEditing, commitEdit],
+  );
+
+  const previewType = isEditing
+    ? (sizeDraft !== Tag ? sizeDraft : undefined)
+    : pendingEdit?.afterBlockType;
   const stateClass = pendingDelete
     ? "opacity-40 line-through decoration-white/30"
     : pendingEdit
@@ -204,12 +234,15 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
     active && !isEditing && !pendingDelete ? "cursor-text hover:bg-white/[0.03]" : "";
 
   const BlockTag = Tag as "p";
+  const typeBadge = !isEditing ? blockTypeBadge(pendingEdit?.afterBlockType) : null;
 
   return (
     <>
       <BlockTag
         {...(rest as Record<string, unknown>)}
-        className={`${className ?? ""} ${active ? "group/kbe relative" : ""} ${stateClass} ${editingClass} ${affordanceClass}`}
+        ref={blockRef as React.RefObject<HTMLParagraphElement>}
+        onBlur={onBlockBlur}
+        className={`${className ?? ""} ${active ? "group/kbe relative" : ""} ${stateClass} ${editingClass} ${affordanceClass} ${blockTypePreviewClass(previewType)}`}
       >
         {/* 文本层: 快照/序列化/编辑只作用于此, chrome 隔离在外 */}
         <span
@@ -219,21 +252,28 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
           contentEditable={isEditing}
           suppressContentEditableWarning
           onClick={active && !isEditing ? startEdit : undefined}
-          onBlur={isEditing ? commitEdit : undefined}
           onKeyDown={onKeyDown}
           onPaste={isEditing ? onPaste : undefined}
         >
           {pendingEdit && !isEditing ? pendingEdit.after : children}
         </span>
 
-        {/* 编辑中提示 */}
+        {/* 编辑态工具栏 (含提交/取消提示) */}
         {isEditing && (
-          <span
-            contentEditable={false}
-            className="absolute -top-5 right-0 rounded border border-amber-400/30 bg-[#141210] px-1.5 font-mono text-[10px] leading-4 text-amber-300/80"
-          >
-            Enter 提交 · Esc 取消
-          </span>
+          <FormatToolbar
+            host={() => textRef.current}
+            sizes={Tag === "p" ? ["p", "h1", "h2", "h3"] : undefined}
+            size={Tag === "p" ? (["callout", "uncallout"].includes(sizeDraft) ? "p" : sizeDraft) : undefined}
+            onSize={Tag === "p" ? setSizeDraft : undefined}
+            card={
+              Tag === "p"
+                ? inCallout
+                  ? { active: sizeDraft !== "uncallout", onToggle: () => setSizeDraft(sizeDraft === "uncallout" ? "p" : "uncallout") }
+                  : { active: sizeDraft === "callout", onToggle: () => setSizeDraft(sizeDraft === "callout" ? "p" : "callout") }
+                : undefined
+            }
+            hint="Enter 提交 · Esc 取消"
+          />
         )}
 
         {/* chrome 容器: 从块右缘 left-full 起, padding 吞掉间隙 → hover 零死区 */}
@@ -243,6 +283,11 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
             contentEditable={false}
             className="absolute left-full top-0 flex h-full items-start gap-1 pl-1.5 opacity-0 transition-opacity duration-200 group-hover/kbe:opacity-100 hover:opacity-100 max-lg:left-auto max-lg:right-0 max-lg:pl-0"
           >
+            {typeBadge && (
+              <span className="mt-1 whitespace-nowrap rounded border border-amber-400/30 bg-amber-400/10 px-1 font-mono text-[10px] leading-4 text-amber-300/90">
+                {typeBadge}
+              </span>
+            )}
             {pendingEdit && !pendingDelete && (
               <button
                 type="button"
@@ -273,6 +318,11 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
             </button>
           </span>
         )}
+
+        {/* 块下缘插入热区: 绝对定位覆盖在块间自然间距上, 不占文档流 */}
+        {active && !isEditing && !showInsert && (
+          <InsertStrip onOpen={() => setShowInsert(true)} />
+        )}
       </BlockTag>
 
       {/* 已提交待应用的插入 (常显幽灵块) */}
@@ -280,10 +330,7 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
         <PendingInserts as={Tag} file={page.file} afterLine={endLine || line} />
       )}
 
-      {/* 块下缘插入 affordance (li 的幽灵块同为 li, 保持 HTML 合法) */}
-      {active && !isEditing && !showInsert && (
-        <InsertStrip as={Tag} onOpen={() => setShowInsert(true)} />
-      )}
+      {/* 展开中的插入编辑器 (主动输入时才占位) */}
       {active && showInsert && page && (
         <InsertEditor
           as={Tag}
@@ -310,19 +357,31 @@ function serializeOfPlain(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-/** 块间细分隔线 + 居中「+」(hover 100ms 延迟出现) */
-export function InsertStrip({ as, onOpen }: { as: "p" | "li" | "blockquote"; onOpen: () => void }) {
-  const StripTag = (as === "li" ? "li" : "div") as "div";
+/**
+ * 块间插入热区: 绝对定位覆盖在块下缘的自然间距上 (零占位).
+ * hover 短延迟浮现细线与「+」; offsetClass 允许文首热区改挂上缘.
+ */
+export function InsertStrip({
+  onOpen,
+  offsetClass = "top-full",
+}: {
+  onOpen: () => void;
+  offsetClass?: string;
+}) {
   return (
-    <StripTag
+    <span
       aria-hidden
-      className="group/kbi relative -my-2 flex h-4 list-none cursor-pointer items-center"
-      onClick={onOpen}
+      contentEditable={false}
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpen();
+      }}
+      className={`group/kbi absolute inset-x-0 z-10 flex h-5 cursor-pointer items-center ${offsetClass}`}
     >
-      <span className="h-px w-full bg-amber-400/0 transition-colors delay-100 group-hover/kbi:bg-amber-400/40" />
-      <span className="absolute left-1/2 -translate-x-1/2 rounded-full border border-amber-400/40 bg-[#141210] px-2 text-[11px] leading-4 text-amber-300 opacity-0 transition-opacity delay-100 group-hover/kbi:opacity-100">
+      <span className="h-px w-full bg-amber-400/0 transition-colors delay-75 group-hover/kbi:bg-amber-400/40" />
+      <span className="absolute left-1/2 -translate-x-1/2 rounded-full border border-amber-400/40 bg-[#141210] px-2 text-[11px] leading-4 text-amber-300 opacity-0 transition-opacity delay-75 group-hover/kbi:opacity-100">
         +
       </span>
-    </StripTag>
+    </span>
   );
 }

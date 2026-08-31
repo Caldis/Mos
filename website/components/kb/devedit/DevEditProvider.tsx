@@ -34,12 +34,17 @@ export default function DevEditProvider({ children }: { children: ReactNode }) {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // 挂载后恢复保存的编辑模式 (帧回调内落地, 避免 effect 体内同步 setState 的级联渲染)
   useEffect(() => {
+    let saved = false;
     try {
-      setEditing(window.localStorage.getItem(MODE_KEY) === "1");
+      saved = window.localStorage.getItem(MODE_KEY) === "1";
     } catch {
       // 保持默认关闭
     }
+    if (!saved) return;
+    const frame = requestAnimationFrame(() => setEditing(true));
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   const toggle = useCallback(() => {

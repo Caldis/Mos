@@ -44,8 +44,12 @@ description: Mos 知识库 (mos.caldis.me/kb) 的同步维护回路。凡是用�
 
 记录结构: `{ kind: edit|delete|insert|frontmatter, file(content/kb 相对路径),
 lang, siblingFile, line, endLine, blockType, before(渲染后纯文本),
-after(Markdown 风味目标文本), context: {prevText, nextText}, afterLine, seq, field }`。
+after(Markdown 风味目标文本), afterBlockType(可选, 块类型变更目标),
+context: {prevText, nextText}, afterLine, seq, field }`。
 文件已按「文件分组、组内行号降序」预排序。
+
+`after` 中的内联记号: `**加粗**`、`*斜体*`、`` `代码` ``、`[文本](链接)`、
+`~~删除线~~`、`<u>下划线</u>`(MDX 内联 JSX, 原样落盘)。
 
 应用步骤:
 
@@ -59,8 +63,17 @@ after(Markdown 风味目标文本), context: {prevText, nextText}, afterLine, se
 3. 应用:
    - edit: 以 `after` 重写该块, 保留原行中 `after` 未触及的内联语义
      (链接目标、代码记号); `after` 是 Markdown 风味文本, 多数可直接落盘。
+   - edit 带 `afterBlockType` 时同时改写块类型:
+     * `h1`/`h2`/`h3`: 该行改写为对应级别标题 (`#`/`##`/`###` 前缀);
+       原块是标题则替换前缀, 原块是段落则加前缀。
+     * `p`: 移除标题前缀, 降为正文段落。
+     * `callout`: 该块包裹进 `<Callout>` 与 `</Callout>` 两行之间,
+       内容缩进两格。
+     * `uncallout`: 该块移出所在 `<Callout>` 包裹; 若包裹内再无其他内容,
+       连带删除包裹标签行; 若还有其他内容, 只把该块移到包裹之后。
    - delete: 删除 `line`..`endLine` 整块并清理多余空行; 删除标题时检查
-     其小节是否孤立, 在报告中提示。
+     其小节是否孤立, 在报告中提示; 删除 `<Callout>` 内最后一个子块时
+     连带删除空的包裹标签行。
    - insert: 在锚点后插入 `after`(前后各留一个空行; blockType 为 li 时
      并入所在列表且缩进对齐); 同锚多条按 `seq` 保序。
    - frontmatter: 重写 frontmatter 中 `field` 键的值。
@@ -89,6 +102,8 @@ UI 归零机制: agent 应用后源文件变化, 用户刷新页面时编辑器�
 - CLI 命令与 key 以 `mos --help` / `mos schema --json` 为单一信源;
   概念解释写在 KB, 逐键清单只存在于生成的 reference 页。
 - 只记述已验证的功能行为。
+- `<Callout>` 一律写成多行形式 (标签独占行, 内容缩进两格): 单行形式的
+  内容不会成为独立段落, 开发期编辑器无法编辑它。
 
 ## 验证
 

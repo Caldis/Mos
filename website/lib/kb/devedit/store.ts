@@ -20,6 +20,13 @@ export interface DraftChange {
   before: string;
   /** Markdown 风味的目标文本 */
   after: string;
+  /**
+   * edit 专用: 块类型变更目标.
+   * h1|h2|h3 = 改写为对应级别标题; p = 标题降为正文;
+   * callout = 包裹进 <Callout>; uncallout = 移出所在 <Callout> 包裹.
+   * 缺省 = 块类型不变.
+   */
+  afterBlockType?: string;
   context: { prevText: string; nextText: string };
   /** insert 专用: 锚块起始行, 文首为 0 */
   afterLine?: number;
@@ -117,9 +124,10 @@ class DevEditStore {
     return this.changes.get(id);
   }
 
-  upsert(change: DraftChange) {
+  /** ts 由 store 落章 (调用方不传, 保持 React 组件事件链免于时间副作用) */
+  upsert(change: Omit<DraftChange, "ts"> & { ts?: number }) {
     this.load();
-    this.changes.set(change.id, change);
+    this.changes.set(change.id, { ...change, ts: change.ts ?? Date.now() });
     this.persist();
     this.emit();
   }

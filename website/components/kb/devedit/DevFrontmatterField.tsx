@@ -56,7 +56,6 @@ export default function DevFrontmatterField({
       after: value,
       context: { prevText: "", nextText: "" },
       url: page.url,
-      ts: Date.now(),
     });
   };
 

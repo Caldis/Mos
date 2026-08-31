@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { devEditStore } from "@/lib/kb/devedit/store";
 import { useDevEdit } from "./DevEditProvider";
+import { blockTypeBadge } from "./FormatToolbar";
 
 // 侧栏保存栏 (banner 槽位): dirty 或存在已保存草稿时出现.
 // 保存 → POST /__kb-draft/save (dev rewrite → sidecar) 写 .kb-drafts/pending.json;
@@ -112,6 +113,11 @@ export default function DevEditSaveBar() {
                 <span className="shrink-0 rounded bg-white/8 px-1 font-mono text-[9px] uppercase leading-4 text-white/50">
                   {change.kind === "edit" ? "改" : change.kind === "delete" ? "删" : change.kind === "insert" ? "增" : "题"}
                 </span>
+                {change.afterBlockType && (
+                  <span className="shrink-0 rounded border border-amber-400/30 bg-amber-400/10 px-1 font-mono text-[9px] leading-4 text-amber-300/90">
+                    {blockTypeBadge(change.afterBlockType)}
+                  </span>
+                )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-mono text-[10px] text-white/35">
                     {change.file}:{change.kind === "insert" ? `+${change.afterLine}` : change.line}

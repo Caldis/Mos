@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
 import type { MDXComponents } from "mdx/types";
+import { Callout } from "fumadocs-ui/components/callout";
 import type { DevEditPageInfo } from "./DevEditPage";
 
 // 开发期编辑套件的唯一装载入口 (服务端).
@@ -44,6 +45,8 @@ export async function loadDevEditKit(): Promise<DevEditKit | null> {
     h4: (props) => <DevHeading depth={4} {...props} />,
     h5: (props) => <DevHeading depth={5} {...props} />,
     h6: (props) => <DevHeading depth={6} {...props} />,
+    // data-kb-callout: 编辑器识别「块在卡片内」(工具栏卡片开关语义) 的稳定选择器
+    Callout: (props) => <Callout data-kb-callout="" {...props} />,
   };
   return {
     DevEditProvider: provider.default,

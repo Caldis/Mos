@@ -93,7 +93,6 @@ export default function InsertEditor({
       after: as === "li" && !value.startsWith("-") ? `- ${value}` : value,
       context,
       url: page.url,
-      ts: Date.now(),
     });
     onClose();
   };

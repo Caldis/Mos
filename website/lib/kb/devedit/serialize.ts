@@ -1,5 +1,6 @@
 // 提交时的微型序列化器: 把 contentEditable 的 DOM 转回 Markdown 风味文本.
-// 覆盖 strong/em/code/a 四类内联记号; 其余节点降级取 textContent.
+// 覆盖 strong/em/u/del/code/a 六类内联记号; 其余节点降级取 textContent.
+// (u 无 Markdown 对应记号, 以 MDX 允许的内联 <u> 标签保留.)
 // 块内禁换行: 全部空白归一为单个空格.
 
 function serializeNode(node: Node): string {
@@ -16,6 +17,12 @@ function serializeNode(node: Node): string {
     case "EM":
     case "I":
       return `*${inner}*`;
+    case "U":
+      return `<u>${inner}</u>`;
+    case "DEL":
+    case "S":
+    case "STRIKE":
+      return `~~${inner}~~`;
     case "CODE":
       return `\`${element.textContent ?? ""}\``;
     case "A": {
