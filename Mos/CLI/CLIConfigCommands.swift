@@ -129,7 +129,8 @@ enum CLIConfigCommands {
         case "export": return exportConfig(arguments: rest, env: env)
         case "import": return importConfig(arguments: rest, env: env)
         default:
-            return env.output.fail(.argumentError, error: "config: unknown subcommand '\(subcommand)'; run 'mos help config'")
+            let suggestion = CLIHelp.didYouMean(subcommand, in: ["export", "import"])
+            return env.output.fail(.argumentError, error: "config: unknown subcommand '\(subcommand)'\(suggestion); run 'mos help config'")
         }
     }
 
@@ -142,11 +143,11 @@ enum CLIConfigCommands {
             switch argument {
             case "--file":
                 guard let path = iterator.next() else {
-                    return env.output.fail(.argumentError, error: "config export: --file expects a path")
+                    return env.output.fail(.argumentError, error: "config export: --file expects a path; run 'mos help config'")
                 }
                 filePath = path
             default:
-                return env.output.fail(.argumentError, error: "config export: unknown argument '\(argument)'")
+                return env.output.fail(.argumentError, error: "config export: unknown argument '\(argument)'; run 'mos help config'")
             }
         }
         let document: [String: Any]
@@ -200,14 +201,14 @@ enum CLIConfigCommands {
             switch argument {
             case "--file":
                 guard let path = iterator.next() else {
-                    return env.output.fail(.argumentError, error: "config import: --file expects a path")
+                    return env.output.fail(.argumentError, error: "config import: --file expects a path; run 'mos help config'")
                 }
                 filePath = path
             case "--replace": replace = true
             case "--merge": replace = false
             case "--lenient": lenient = true
             default:
-                return env.output.fail(.argumentError, error: "config import: unknown argument '\(argument)'")
+                return env.output.fail(.argumentError, error: "config import: unknown argument '\(argument)'; run 'mos help config'")
             }
         }
         // 读取文档 (--file 或 stdin)

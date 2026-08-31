@@ -63,7 +63,9 @@ enum CLICommands {
     static func help(arguments: [String], output: CLIOutput) -> Int32 {
         let topic = arguments.first
         guard let text = CLIHelp.text(forTopic: topic) else {
-            return output.fail(.argumentError, error: "unknown help topic '\(topic ?? "")' (commands: \(CLIHelp.commandCatalog.map { $0.name }.joined(separator: ", ")), settings, exit-codes)")
+            let candidates = CLIHelp.commandCatalog.map { $0.name } + ["settings", "exit-codes"]
+            let suggestion = CLIHelp.didYouMean(topic ?? "", in: candidates)
+            return output.fail(.argumentError, error: "unknown help topic '\(topic ?? "")'\(suggestion) (topics: \(candidates.joined(separator: ", ")))")
         }
         if output.json {
             return output.succeed(data: ["text": text])
@@ -135,7 +137,8 @@ enum CLICommands {
         } else {
             for keyPath in arguments {
                 guard let setting = CLIOptionRegistry.globalSetting(named: keyPath) else {
-                    return env.output.fail(.argumentError, error: "unknown setting '\(keyPath)' (run 'mos help settings')")
+                    let suggestion = CLIHelp.didYouMean(keyPath, in: CLIOptionRegistry.globalSettings.map { $0.keyPath })
+                    return env.output.fail(.argumentError, error: "unknown setting '\(keyPath)'\(suggestion); run 'mos help settings'")
                 }
                 settings.append(setting)
             }
@@ -178,12 +181,13 @@ enum CLICommands {
         var validated: [(setting: CLISetting, canonical: Any)] = []
         for argument in arguments {
             guard let separator = argument.firstIndex(of: "="), separator != argument.startIndex else {
-                return env.output.fail(.argumentError, error: "set: '\(argument)' is not a <key>=<value> assignment")
+                return env.output.fail(.argumentError, error: "set: '\(argument)' is not a <key>=<value> assignment; run 'mos help set'")
             }
             let keyPath = String(argument[..<separator])
             let rawValue = String(argument[argument.index(after: separator)...])
             guard let setting = CLIOptionRegistry.globalSetting(named: keyPath) else {
-                return env.output.fail(.argumentError, error: "unknown setting '\(keyPath)' (run 'mos help settings')")
+                let suggestion = CLIHelp.didYouMean(keyPath, in: CLIOptionRegistry.globalSettings.map { $0.keyPath })
+                return env.output.fail(.argumentError, error: "unknown setting '\(keyPath)'\(suggestion); run 'mos help settings'")
             }
             switch CLIOptionRegistry.validate(CLIValue.parse(rawValue), for: setting) {
             case let .failure(error):

@@ -19,10 +19,11 @@ find and use it, never duplicates it.
    disturbs the GUI. A convenient alias:
    `ln -s "/Applications/Mos.app/Contents/MacOS/Mos" /usr/local/bin/mos`
 2. Establish baseline: run `mos version` and `mos --json status`.
-   `status` reports the mode you are in — `ipc` (app running, changes apply
-   immediately), `offline` (app not running, changes apply on next launch), or
-   `unreachable` (app running but without a CLI port — do not attempt writes;
-   follow the error guidance).
+   Effect timing needs no special handling: with Mos running, writes apply
+   immediately; with Mos closed, writes apply on next launch (the reply says
+   which). The CLI never launches the app. `status` flags one exceptional
+   state — `mode: "unreachable"` (Mos runs without a CLI port): do not
+   attempt writes there; follow the error guidance.
 3. Prefer `--json` for machine parsing. Output is a single-line envelope
    `{"ok":bool,"error":string|null,"data":{...}}` on stdout; human notes go to
    stderr.
@@ -50,8 +51,8 @@ Before mutating settings, collect current state:
    means nothing changed.
 4. Pass `null` to clear a nullable key (see `mos help settings`).
 5. Use `--live` when the change must take effect immediately in the running
-   app; otherwise the hybrid mode decides (offline writes apply on next
-   launch and say so on stderr).
+   app; otherwise writes apply immediately when Mos runs and on next launch
+   when it does not (stderr notes the deferred case).
 6. For complex values (hotkeys, button bindings), first `get` the current
    value and use it as the template; JSON values are passed inline.
 

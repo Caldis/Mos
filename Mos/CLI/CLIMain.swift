@@ -60,7 +60,8 @@ enum CLIMain {
             return run(args)
         }
         if isInteractiveTerminal() {
-            FileHandle.standardError.write(Data("mos: unknown command '\(first)'. Run 'mos help' for usage.\n".utf8))
+            let suggestion = CLIHelp.didYouMean(first, in: Array(knownCommands))
+            FileHandle.standardError.write(Data("mos: unknown command '\(first)'\(suggestion). Run 'mos help' for usage.\n".utf8))
             return CLIExitCode.argumentError.rawValue
         }
         return nil
@@ -104,6 +105,10 @@ enum CLIMain {
     }
 
     private static func dispatch(command: String, arguments: [String], env: CLIEnvironment) -> Int32 {
+        // <command> --help / -h (任意位置) → 该命令的详细帮助
+        if arguments.contains("--help") || arguments.contains("-h") {
+            return CLICommands.help(arguments: [command], output: env.output)
+        }
         switch command {
         case "help":    return CLICommands.help(arguments: arguments, output: env.output)
         case "version": return CLICommands.version(env: env)
@@ -115,7 +120,8 @@ enum CLIMain {
         case "schema":  return CLICommands.schema(env: env)
         case "skill":   return CLICommands.skill(arguments: arguments, env: env)
         default:
-            return env.output.fail(.argumentError, error: "unknown command '\(command)'")
+            let suggestion = CLIHelp.didYouMean(command, in: Array(knownCommands))
+            return env.output.fail(.argumentError, error: "unknown command '\(command)'\(suggestion); run 'mos help'")
         }
     }
 }

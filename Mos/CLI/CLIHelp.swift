@@ -86,12 +86,13 @@ enum CLIHelp {
           mos set 'scroll.dash={"type":"keyboard","code":58}'
           mos set scroll.toggle=null
 
-        With Mos running, changes go through the live instance and take effect
-        immediately (scroll parameters on the next scroll gesture). With Mos not
-        running, changes are written to the preferences domain and apply on next
-        launch. If Mos is running but has no CLI port (older version or busy),
-        writes are refused (exit 2) because the running app would overwrite them.
-        Use --live to require the running instance (exit 3 when not running).
+        Effect timing: with Mos running, changes take effect immediately (scroll
+        parameters on the next scroll gesture); with Mos closed, changes apply on
+        next launch. The CLI never launches the app, and the running app's panels
+        refresh to show CLI-applied values. Use --live to require the running
+        instance (exit 3 when it is not running). One exceptional state: when Mos
+        runs without a CLI port (older Mos version), writes are refused (exit 2)
+        because the running app would overwrite them; follow the error guidance.
         """,
         "app": """
         Usage: mos [--json] app list
@@ -143,6 +144,48 @@ enum CLIHelp {
         the CLI help remains the single source of truth.
         """,
     ]
+
+    // MARK: - did-you-mean
+
+    /// 最近词建议 (编辑距离 ≤ 2, 取最小者): agent 输错命令/键名时的引导
+    static func nearest(_ word: String, in candidates: [String]) -> String? {
+        var best: (candidate: String, distance: Int)?
+        for candidate in candidates {
+            guard let distance = editDistance(word.lowercased(), candidate.lowercased(), limit: 2) else { continue }
+            if best == nil || distance < best!.distance {
+                best = (candidate, distance)
+            }
+        }
+        return best?.candidate
+    }
+
+    /// 错误消息尾部的建议片段: "" 或 " (did you mean 'x'?)"
+    static func didYouMean(_ word: String, in candidates: [String]) -> String {
+        guard let match = nearest(word, in: candidates), match != word else { return "" }
+        return " (did you mean '\(match)'?)"
+    }
+
+    /// 带阈值的 Levenshtein 距离 (超过 limit 剪枝返回 nil)
+    private static func editDistance(_ a: String, _ b: String, limit: Int) -> Int? {
+        let aChars = Array(a)
+        let bChars = Array(b)
+        if abs(aChars.count - bChars.count) > limit { return nil }
+        var previous = Array(0...bChars.count)
+        for (i, charA) in aChars.enumerated() {
+            var current = [i + 1]
+            current.reserveCapacity(bChars.count + 1)
+            var rowMin = i + 1
+            for (j, charB) in bChars.enumerated() {
+                let cost = charA == charB ? 0 : 1
+                let value = min(previous[j] + cost, previous[j + 1] + 1, current[j] + 1)
+                current.append(value)
+                rowMin = min(rowMin, value)
+            }
+            if rowMin > limit { return nil }
+            previous = current
+        }
+        return previous[bChars.count] <= limit ? previous[bChars.count] : nil
+    }
 
     // MARK: - 渲染
 

@@ -41,7 +41,8 @@ enum CLISkillCommand {
                 human: "installed skill to \(target.path)"
             )
         default:
-            return env.output.fail(.argumentError, error: "skill: unknown subcommand '\(subcommand)'; run 'mos help skill'")
+            let suggestion = CLIHelp.didYouMean(subcommand, in: ["install", "print"])
+            return env.output.fail(.argumentError, error: "skill: unknown subcommand '\(subcommand)'\(suggestion); run 'mos help skill'")
         }
     }
 

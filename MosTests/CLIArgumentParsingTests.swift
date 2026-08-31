@@ -58,6 +58,26 @@ final class CLIArgumentParsingTests: XCTestCase {
         XCTAssertEqual(CLIMain.run(["help", "nonexistent-topic"]), CLIExitCode.argumentError.rawValue)
     }
 
+    // MARK: agent 友好性 (help 通路与 did-you-mean)
+
+    /// 每个已知命令都有详细帮助, 且 `mos <cmd> --help` / `-h` 直达并退 0
+    func testPerCommandHelpFlagAndDetailCoverage() {
+        for command in CLIMain.knownCommands {
+            XCTAssertNotNil(CLIHelp.text(forTopic: command), "commandDetails missing for '\(command)' — add it to CLIHelp.commandDetails")
+            XCTAssertEqual(CLIMain.run([command, "--help"]), CLIExitCode.success.rawValue, "'\(command) --help' must print help and exit 0")
+            XCTAssertEqual(CLIMain.run([command, "-h"]), CLIExitCode.success.rawValue, "'\(command) -h' must print help and exit 0")
+        }
+    }
+
+    /// unknown command/key 的 did-you-mean 建议
+    func testDidYouMeanSuggestions() {
+        XCTAssertEqual(CLIHelp.nearest("stauts", in: Array(CLIMain.knownCommands)), "status")
+        XCTAssertEqual(CLIHelp.nearest("exprot", in: ["export", "import"]), "export")
+        XCTAssertNil(CLIHelp.nearest("zzzzzz", in: Array(CLIMain.knownCommands)), "far-off words must not produce a suggestion")
+        XCTAssertTrue(CLIHelp.didYouMean("stauts", in: Array(CLIMain.knownCommands)).contains("status"))
+        XCTAssertEqual(CLIHelp.didYouMean("zzzzzz", in: Array(CLIMain.knownCommands)), "")
+    }
+
     // MARK: 值解析
 
     func testCLIValueParsing() {

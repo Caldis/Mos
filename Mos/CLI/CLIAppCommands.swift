@@ -16,7 +16,8 @@ enum CLIAppEntryEditor {
     /// 校验 app 作用域赋值. buttons.binding 的 null 在 app 作用域表示恢复继承全局.
     static func validate(jsonValue: Any, keyPath: String) -> Result<Any, CLIError> {
         guard let setting = CLIOptionRegistry.appSetting(named: keyPath) else {
-            return .failure("unknown per-app setting '\(keyPath)' (run 'mos help app')")
+            let suggestion = CLIHelp.didYouMean(keyPath, in: CLIOptionRegistry.appSettings.map { $0.keyPath })
+            return .failure("unknown per-app setting '\(keyPath)'\(suggestion); run 'mos help app'")
         }
         if keyPath == "buttons.binding", jsonValue is NSNull {
             return .success(NSNull())
@@ -26,7 +27,8 @@ enum CLIAppEntryEditor {
 
     static func validate(_ value: CLIValue, keyPath: String) -> Result<Any, CLIError> {
         guard let setting = CLIOptionRegistry.appSetting(named: keyPath) else {
-            return .failure("unknown per-app setting '\(keyPath)' (run 'mos help app')")
+            let suggestion = CLIHelp.didYouMean(keyPath, in: CLIOptionRegistry.appSettings.map { $0.keyPath })
+            return .failure("unknown per-app setting '\(keyPath)'\(suggestion); run 'mos help app'")
         }
         if keyPath == "buttons.binding", case .null = value {
             return .success(NSNull())
@@ -99,7 +101,8 @@ enum CLIAppCommands {
         case "get": return getEntry(arguments: rest, env: env)
         case "remove": return remove(arguments: rest, env: env)
         default:
-            return env.output.fail(.argumentError, error: "app: unknown subcommand '\(subcommand)'; run 'mos help app'")
+            let suggestion = CLIHelp.didYouMean(subcommand, in: ["list", "add", "get", "set", "remove"])
+            return env.output.fail(.argumentError, error: "app: unknown subcommand '\(subcommand)'\(suggestion); run 'mos help app'")
         }
     }
 
@@ -120,11 +123,12 @@ enum CLIAppCommands {
 
     private static func getEntry(arguments: [String], env: CLIEnvironment) -> Int32 {
         guard let path = arguments.first else {
-            return env.output.fail(.argumentError, error: "app get: expects <path>")
+            return env.output.fail(.argumentError, error: "app get: expects <path>; run 'mos help app'")
         }
         let keys = Array(arguments.dropFirst())
         for key in keys where CLIOptionRegistry.appSetting(named: key) == nil {
-            return env.output.fail(.argumentError, error: "unknown per-app setting '\(key)' (run 'mos help app')")
+            let suggestion = CLIHelp.didYouMean(key, in: CLIOptionRegistry.appSettings.map { $0.keyPath })
+            return env.output.fail(.argumentError, error: "unknown per-app setting '\(key)'\(suggestion); run 'mos help app'")
         }
         switch fetchEntries(intent: .read, env: env) {
         case let .failure(failure):
@@ -149,16 +153,16 @@ enum CLIAppCommands {
     private static func upsert(arguments: [String], env: CLIEnvironment, requireExisting: Bool) -> Int32 {
         let verb = requireExisting ? "app set" : "app add"
         guard let path = arguments.first, !path.isEmpty, !path.contains("=") else {
-            return env.output.fail(.argumentError, error: "\(verb): expects <path> [<key>=<value> ...]")
+            return env.output.fail(.argumentError, error: "\(verb): expects <path> [<key>=<value> ...]; run 'mos help app'")
         }
         if requireExisting && arguments.count < 2 {
-            return env.output.fail(.argumentError, error: "app set: expects at least one <key>=<value> assignment")
+            return env.output.fail(.argumentError, error: "app set: expects at least one <key>=<value> assignment; run 'mos help app'")
         }
         // 解析并全量校验
         var validated: [(keyPath: String, canonical: Any)] = []
         for argument in arguments.dropFirst() {
             guard let separator = argument.firstIndex(of: "="), separator != argument.startIndex else {
-                return env.output.fail(.argumentError, error: "\(verb): '\(argument)' is not a <key>=<value> assignment")
+                return env.output.fail(.argumentError, error: "\(verb): '\(argument)' is not a <key>=<value> assignment; run 'mos help app'")
             }
             let keyPath = String(argument[..<separator])
             let rawValue = String(argument[argument.index(after: separator)...])
@@ -226,7 +230,7 @@ enum CLIAppCommands {
 
     private static func remove(arguments: [String], env: CLIEnvironment) -> Int32 {
         guard let path = arguments.first else {
-            return env.output.fail(.argumentError, error: "app remove: expects <path>")
+            return env.output.fail(.argumentError, error: "app remove: expects <path>; run 'mos help app'")
         }
         switch CLICommands.resolveMode(intent: .write, env: env) {
         case let .failure(failure):
