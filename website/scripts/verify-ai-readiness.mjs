@@ -245,4 +245,26 @@ if (exportedWellKnown.includes("mcp.json")) {
   fail(".well-known/mcp.json must not be published unless Mos provides a real MCP server");
 }
 
+// KB agent 表面 (gen-kb-md.mjs 产物): 每页 Markdown 镜像 + 清单 + llms 集成
+const kbListing = readOut("kb/llms.txt");
+for (const expected of ["# Mos Knowledge Base", "## English", "## 中文", "/kb/en/cli.md", "/kb/zh/cli.md"]) {
+  assertIncludes(kbListing, expected, "kb/llms.txt");
+}
+for (const mirror of ["kb/en.md", "kb/zh.md", "kb/en/cli.md", "kb/en/cli/reference.md", "kb/zh/faq.md"]) {
+  const markdown = readOut(mirror);
+  if (!markdown.startsWith("# ")) {
+    fail(`${mirror} must start with a top-level heading`);
+  }
+}
+const kbReference = readOut("kb/en/cli/reference.md");
+assertIncludes(kbReference, "| Command | Usage | Summary |", "kb reference schema table");
+assertIncludes(kbReference, "`general.autoLaunch`", "kb reference schema table");
+assertIncludes(llms, "## Knowledge base", "llms.txt KB section");
+assertIncludes(llms, "/kb/llms.txt", "llms.txt KB section");
+assertIncludes(llmsFull, "## Knowledge base (English, full text)", "llms-full.txt KB content");
+const sitemapXml = readOut("sitemap.xml");
+for (const expected of ["/kb/en/", "/kb/zh/", "/kb/en/cli.md", "/kb/llms.txt"]) {
+  assertIncludes(sitemapXml, expected, "sitemap KB coverage");
+}
+
 console.log("AI readiness static checks passed");

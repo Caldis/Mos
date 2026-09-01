@@ -33,6 +33,14 @@ export async function generateMetadata({
         "x-default": pathFor("en"),
       },
     },
+    openGraph: {
+      title: `${page.data.title} — Mos Knowledge Base`,
+      description: page.data.description,
+      type: "article",
+      url: path,
+      siteName: "Mos",
+      locale: lang === "zh" ? "zh_CN" : "en_US",
+    },
   };
 }
 

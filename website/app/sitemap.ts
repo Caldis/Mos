@@ -17,13 +17,28 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.8,
     },
     ...(["en", "zh"] as const).flatMap((lang) =>
-      source.getPages(lang).map((page) => ({
-        url: `${siteOrigin}${page.url}${page.url.endsWith("/") ? "" : "/"}`,
-        lastModified: now,
-        changeFrequency: "weekly" as const,
-        priority: 0.7,
-      })),
+      source.getPages(lang).flatMap((page) => [
+        {
+          url: `${siteOrigin}${page.url}${page.url.endsWith("/") ? "" : "/"}`,
+          lastModified: now,
+          changeFrequency: "weekly" as const,
+          priority: 0.7,
+        },
+        // gen-kb-md.mjs 在 build 时为每页产出的 Markdown 镜像
+        {
+          url: `${siteOrigin}${page.url.replace(/\/$/, "")}.md`,
+          lastModified: now,
+          changeFrequency: "weekly" as const,
+          priority: 0.5,
+        },
+      ]),
     ),
+    {
+      url: `${siteOrigin}/kb/llms.txt`,
+      lastModified: now,
+      changeFrequency: "weekly" as const,
+      priority: 0.6,
+    },
   ];
 
   return [

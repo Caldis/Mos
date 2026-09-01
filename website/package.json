@@ -6,7 +6,7 @@
     "preinstall": "node scripts/only-npm.mjs",
     "postinstall": "fumadocs-mdx",
     "dev": "node scripts/dev-with-kb-editor.mjs",
-    "build": "node scripts/verify-kb.mjs && next build && node scripts/prepare-pages-artifact.mjs",
+    "build": "node scripts/verify-kb.mjs && next build && node scripts/gen-kb-md.mjs && node scripts/prepare-pages-artifact.mjs",
     "start": "next start",
     "lint": "eslint .",
     "check:ai": "node scripts/verify-ai-readiness.mjs",
