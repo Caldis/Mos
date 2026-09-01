@@ -12,6 +12,24 @@ enum CLISkillCommand {
 
     static let skillDirectoryName = "mos-cli"
 
+    /// 默认安装位置 (测试可注入)
+    static var installDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".claude/skills/\(skillDirectoryName)", isDirectory: true)
+
+    /// 已安装副本与内置 skill 的同步状态 (字节比对; skill 与二进制一对一, 无独立版本)
+    enum InstalledState: String {
+        case notInstalled = "not-installed"
+        case inSync = "in-sync"
+        case outOfSync = "out-of-sync"
+    }
+
+    static func installedState() -> InstalledState {
+        guard let bundled = bundledSkillText() else { return .notInstalled }
+        let target = installDirectory.appendingPathComponent("SKILL.md")
+        guard let installed = try? String(contentsOf: target, encoding: .utf8) else { return .notInstalled }
+        return installed == bundled ? .inSync : .outOfSync
+    }
+
     static func run(arguments: [String], env: CLIEnvironment) -> Int32 {
         guard let subcommand = arguments.first else {
             return env.output.fail(.argumentError, error: "skill: expects a subcommand (install|print); run 'mos help skill'")
@@ -27,8 +45,7 @@ enum CLISkillCommand {
             print(content)
             return CLIExitCode.success.rawValue
         case "install":
-            let directory = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent(".claude/skills/\(skillDirectoryName)", isDirectory: true)
+            let directory = installDirectory
             let target = directory.appendingPathComponent("SKILL.md")
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

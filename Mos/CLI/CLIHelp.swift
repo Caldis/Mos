@@ -64,6 +64,9 @@ enum CLIHelp {
           accessibility  app's accessibility permission (ipc mode only, else null)
           domain       preferences domain the CLI reads/writes
           seeded       whether the domain holds a saved configuration
+          installedSkill  whether the agent skill copy at the default install
+                       location matches this CLI (in-sync | out-of-sync |
+                       not-installed); out-of-sync appears after app updates
         Always exits 0.
         """,
         "get": """
@@ -142,6 +145,11 @@ enum CLIHelp {
         so AI agents can operate Mos through this CLI. print writes the skill
         text to stdout. The skill only references 'mos --help' style discovery;
         the CLI help remains the single source of truth.
+
+        The skill ships inside the app binary and stays paired with it. After
+        a Mos update, run 'mos skill install' again (or re-read 'mos skill
+        print' for a copy installed elsewhere). 'mos status' reports the
+        default location's sync state as installedSkill.
         """,
     ]
 

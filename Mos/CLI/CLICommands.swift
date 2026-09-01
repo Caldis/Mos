@@ -117,12 +117,19 @@ enum CLICommands {
             data["accessibility"] = NSNull()
             data["seeded"] = CLIOfflineStore.resolve()?.isSeeded ?? false
         }
+        // skill 与二进制一对一 (随 app 资源分发): 默认安装位置的副本失同步时提示刷新
+        let skillState = CLISkillCommand.installedState()
+        data["installedSkill"] = skillState.rawValue
+        if skillState == .outOfSync {
+            env.output.note("note: the installed agent skill differs from this CLI (app updated?); run 'mos skill install' to refresh")
+        }
         let human = [
             "mode:          \(data["mode"] ?? "?")",
             "appRunning:    \(CLIHelp.renderValue(data["appRunning"] ?? NSNull()))",
             "accessibility: \(CLIHelp.renderValue(data["accessibility"] ?? NSNull()))",
             "domain:        \(data["domain"] ?? "?")",
             "seeded:        \(CLIHelp.renderValue(data["seeded"] ?? NSNull()))",
+            "skill:         \(skillState.rawValue)",
             "version:       \(data["appVersion"] ?? data["cliVersion"] ?? "?")",
         ].joined(separator: "\n")
         return env.output.succeed(data: data, human: human)

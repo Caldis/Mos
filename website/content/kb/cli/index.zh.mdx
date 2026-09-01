@@ -63,4 +63,6 @@ mos skill print       # 打印 skill 文本
 
 Mos 偏好设置的 CLI 页面同时提供一段可复制的 prompt。发送这段 prompt 给任意 AI agent,agent 会通过 `mos skill print` 读取 skill,并安装到它自己的 skill 目录。
 
+skill 内置在应用中,与安装的 Mos 版本一一配对。Mos 更新后,再执行一次 `mos skill install` 即可刷新;已安装副本落后于应用期间,`mos status` 会报告 `installedSkill: out-of-sync`。
+
 skill 覆盖发现机制、先读后写流程与写后校验;命令细节以 `mos --help` 为准。

@@ -25,6 +25,10 @@ find and use it, never duplicates it.
    which). The CLI never launches the app. `status` flags one exceptional
    state — `mode: "unreachable"` (Mos runs without a CLI port): do not
    attempt writes there; follow the error guidance.
+3. Keep this skill paired with the binary: the skill ships inside the app,
+   so an installed copy can lag after a Mos update. When `status` reports
+   `installedSkill: "out-of-sync"`, run `mos skill install`; for a copy
+   installed in a custom location, re-read `mos skill print` and refresh it.
 3. Prefer `--json` for machine parsing. Output is a single-line envelope
    `{"ok":bool,"error":string|null,"data":{...}}` on stdout; human notes go to
    stderr.

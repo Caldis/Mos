@@ -63,4 +63,6 @@ mos skill print       # prints the skill text
 
 The CLI page in Mos preferences also offers a copyable prompt. Send the prompt to any AI agent, and the agent reads the skill through `mos skill print` and installs the skill into its own skill directory.
 
+The skill ships inside the app and stays paired with the installed Mos version. After a Mos update, run `mos skill install` again; `mos status` reports `installedSkill: out-of-sync` while the installed copy lags behind the app.
+
 The skill covers discovery, the read-before-write workflow and post-write verification, and defers to `mos --help` for command details.

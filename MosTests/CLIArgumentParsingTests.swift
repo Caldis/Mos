@@ -78,6 +78,28 @@ final class CLIArgumentParsingTests: XCTestCase {
         XCTAssertEqual(CLIHelp.didYouMean("zzzzzz", in: Array(CLIMain.knownCommands)), "")
     }
 
+    // MARK: skill 与二进制配对 (安装副本失同步检测)
+
+    /// installedState: 缺失 / 一致 / 失同步 三态 (注入临时目录, 不触碰真实 ~/.claude)
+    func testInstalledSkillStateDetection() throws {
+        let original = CLISkillCommand.installDirectory
+        defer { CLISkillCommand.installDirectory = original }
+        let temp = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("mos-skill-state-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        CLISkillCommand.installDirectory = temp
+        XCTAssertEqual(CLISkillCommand.installedState(), .notInstalled)
+        guard let bundled = CLISkillCommand.bundledSkillText() else {
+            return XCTFail("bundled skill resource missing")
+        }
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        let target = temp.appendingPathComponent("SKILL.md")
+        try Data(bundled.utf8).write(to: target)
+        XCTAssertEqual(CLISkillCommand.installedState(), .inSync)
+        try Data((bundled + "\nstale marker\n").utf8).write(to: target)
+        XCTAssertEqual(CLISkillCommand.installedState(), .outOfSync, "app 更新后旧副本必须判为 out-of-sync")
+    }
+
     // MARK: 值解析
 
     func testCLIValueParsing() {
