@@ -45,6 +45,8 @@ class CLIIntegrationViewController: NSViewController {
         actionButton.action = #selector(actionClick)
         actionButton.bezelStyle = .rounded
         statusLabel.font = NSFont.systemFont(ofSize: 11)
+        statusLabel.setContentHuggingPriority(.init(1), for: .horizontal)
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let actionRow = NSStackView(views: [actionButton, statusLabel])
         actionRow.orientation = .horizontal
         actionRow.alignment = .firstBaseline
@@ -74,13 +76,12 @@ class CLIIntegrationViewController: NSViewController {
         let doneButton = NSButton(title: NSLocalizedString("Done", comment: ""), target: self, action: #selector(doneClick))
         doneButton.bezelStyle = .rounded
         doneButton.keyEquivalent = "\r"
-        let bottomRow = NSStackView(views: [NSView(), doneButton])
-        bottomRow.orientation = .horizontal
 
-        let stack = NSStackView(views: [title, intro, pathBox, skillBox, bottomRow])
+        let stack = NSStackView(views: [title, intro, pathBox, skillBox, doneButton])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 14
+        stack.setCustomSpacing(8, after: title)
         stack.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -89,10 +90,14 @@ class CLIIntegrationViewController: NSViewController {
             stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
             stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -20),
             container.widthAnchor.constraint(equalToConstant: 500),
-            bottomRow.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
+            intro.widthAnchor.constraint(equalTo: stack.widthAnchor),
             pathBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
             skillBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            // Done 右对齐 (leading 由 stack 对齐提供, 用 trailing 约束覆盖)
+            doneButton.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
         ])
+        // Done 不随 stack 的 leading 对齐拉伸: 抬高抗拉优先级
+        doneButton.setContentHuggingPriority(.required, for: .horizontal)
         view = container
     }
 
@@ -171,7 +176,7 @@ class CLIIntegrationViewController: NSViewController {
         let label = NSTextField(wrappingLabelWithString: text)
         label.font = NSFont.systemFont(ofSize: 12)
         label.textColor = .secondaryLabelColor
-        label.preferredMaxLayoutWidth = 430
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return label
     }
 
@@ -190,19 +195,34 @@ class CLIIntegrationViewController: NSViewController {
         }
         label.textColor = .secondaryLabelColor
         label.isSelectable = true
-        label.preferredMaxLayoutWidth = 430
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return label
     }
 
+    /// 卡片: NSBox 内嵌垂直 stack, 全部显式约束
+    /// (直接替换 contentView 会让 box 高度坍缩、文本互相叠压 —— 真实踩过的坑)
     private func sectionBox(views: [NSView]) -> NSBox {
         let stack = NSStackView(views: views)
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
         let box = NSBox()
         box.titlePosition = .noTitle
-        box.contentView = stack
-        box.contentViewMargins = NSSize(width: 12, height: 12)
+        box.contentViewMargins = .zero
+        let host = box.contentView ?? box
+        host.addSubview(stack)
+        var constraints = [
+            stack.topAnchor.constraint(equalTo: host.topAnchor, constant: 12),
+            stack.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -14),
+            stack.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -12),
+        ]
+        // 文本与横向行占满卡片宽度 (换行宽度由约束决定)
+        for view in views where view is NSTextField || view is NSStackView {
+            constraints.append(view.widthAnchor.constraint(equalTo: stack.widthAnchor))
+        }
+        NSLayoutConstraint.activate(constraints)
         return box
     }
 }

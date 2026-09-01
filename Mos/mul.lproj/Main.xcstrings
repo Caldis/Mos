@@ -12162,54 +12162,54 @@
       }
     },
     "cDc-02-kbB.title" : {
-      "comment" : "Class = \"NSTextFieldCell\"; title = \"Manage Mos from the Terminal.\"; ObjectID = \"cDc-02-kbB\";",
+      "comment" : "Class = \"NSTextFieldCell\"; title = \"Manage Mos from the Terminal\"; ObjectID = \"cDc-02-kbB\";",
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Spravujte Mos z Terminálu."
+            "value" : "Správa Mos z Terminálu"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mos über das Terminal verwalten."
+            "value" : "Mos über das Terminal verwalten"
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Διαχείριση του Mos από το Τερματικό."
+            "value" : "Διαχείριση του Mos από το Τερματικό"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage Mos from the Terminal."
+            "value" : "Manage Mos from the Terminal"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gérer Mos depuis le Terminal."
+            "value" : "Gérer Mos depuis le Terminal"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ターミナルから Mos を管理します。"
+            "value" : "ターミナルから Mos を管理"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "터미널에서 Mos를 관리합니다."
+            "value" : "터미널에서 Mos 관리"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Управляйте Mos из Терминала."
+            "value" : "Управление Mos из Терминала"
           }
         },
         "th" : {
@@ -12221,37 +12221,37 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mos'u Terminal'den yönetin."
+            "value" : "Mos'u Terminal'den yönetme"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Керуйте Mos із Термінала."
+            "value" : "Керування Mos із Термінала"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在终端中管理 Mos。"
+            "value" : "在终端中管理 Mos"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在終端機中管理 Mos。"
+            "value" : "在終端機中管理 Mos"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在終端機中管理 Mos。"
+            "value" : "在終端機中管理 Mos"
           }
         },
         "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在終端機中管理 Mos。"
+            "value" : "在終端機中管理 Mos"
           }
         }
       }
