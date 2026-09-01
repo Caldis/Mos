@@ -107,6 +107,10 @@ UI 归零机制: agent 应用后源文件变化, 用户刷新页面时编辑器�
 
 ## 验证
 
+大范围内容新增或改写后,建议按 `cross-review` skill
+(`.agents/skills/cross-review/SKILL.md`)让外部 agent 做一轮交叉审查
+(受众定位、实现细节暴露、AI slop 句式),再进入以下机械验证。
+
 1. `cd website && npm run check:kb`(结构/平价/快照可解析)
 2. `cd website && npm run build`(含 check:kb 前置, 静态导出必须成功)
 3. 涉及 registry 变更时: 跑 `MosTests/CLIKnowledgeSyncTests`

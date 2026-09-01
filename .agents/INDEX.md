@@ -14,6 +14,7 @@
 | 处理社区 PR / 发版后回访 issue | `.agents/skills/community-pr-loop/SKILL.md` | 相关 PR diff、`docs/plans/2026-05-03-logi-ble-hidpp-divert-postmortem.md` |
 | CLI / 设置自动化 (mos 命令、新设置同构) | `.agents/docs/quality-gates.md`（CLI 同构）, `Mos/CLI/*`, `Mos/Options/OptionsSchema.swift` | `.agents/skills/mos-cli/SKILL.md`, `MosTests/CLIRegistry*Tests.swift` |
 | 知识库内容 / 文档同步 (官网 /kb) | `.agents/skills/knowledge-sync/SKILL.md` | `website/content/kb/*`, `website/scripts/verify-kb.mjs`, `MosTests/CLIKnowledgeSyncTests.swift` |
+| 交叉审查 (codex 等外部 agent 审文档/文案/代码) | `.agents/skills/cross-review/SKILL.md` | herdr CLI、待审文件、项目文案原则 |
 | agent 配置 / skill 调整 | `AGENTS.md`, `.agents/INDEX.md`, `.agents/skills/README.md` | `.claude/skills`, `.codex/skills` 兼容入口 |
 
 ## 当前事实来源
