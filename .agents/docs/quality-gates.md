@@ -37,6 +37,14 @@
 - `Mos/Localizable.xcstrings` 和 `Mos/mul.lproj/Main.xcstrings` 保持分离。
 - 不重命名已被代码、持久化或 Interface Builder 使用的 key。
 - UI 改动检查长文本、Light/Dark Mode、Auto Layout 和 macOS 10.13 fallback。
+- **UI 布局改动(storyboard 或纯代码视图)必须跑 `scripts/qa/render-ui.sh`**
+  (= `MosTests/UILayoutSmokeTests`):全子树无约束歧义、无坍缩文本、高度区间
+  断言,并产出双外观渲染 PNG。仅构建通过不算验证,必须逐张目检 PNG;
+  改动涉及的界面未被该测试覆盖时,先补一个渲染用例再改布局。
+- AppKit 布局已踩坑备忘:NSBox 不要直接替换 `contentView`(高度坍缩、
+  内容叠压),应向默认 contentView 加子视图并用约束撑开;
+  `NSBitmapImageRep.draw(in:)` 默认 copy 语义,垫底色合成必须显式
+  `.sourceOver`;`NSImage.lockFocus` 在无头测试环境丢弃绘制。
 
 ## CLI 同构
 

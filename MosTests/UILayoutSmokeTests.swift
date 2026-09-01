@@ -61,8 +61,30 @@ final class UILayoutSmokeTests: XCTestCase {
                 return
             }
             view.cacheDisplay(in: view.bounds, to: rep)
-            // 原样输出 (无背景视图的产物带透明通道; 人工核验时先垫底色再看)
-            guard let png = rep.representation(using: .png, properties: [:]) else {
+            // 垫窗口底色后输出 (无背景视图的产物带透明通道, 暗色文字直接看不可读).
+            // 关键: NSBitmapImageRep.draw(in:) 默认 copy 语义, 会连 alpha 一起覆盖
+            // 底色 —— 必须显式 .sourceOver (真实踩过的坑).
+            let backdrop = suffix == "dark"
+                ? NSColor(calibratedWhite: 0.16, alpha: 1)
+                : NSColor(calibratedWhite: 0.93, alpha: 1)
+            guard let backed = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: rep.pixelsWide, pixelsHigh: rep.pixelsHigh,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ), let context = NSGraphicsContext(bitmapImageRep: backed) else {
+                XCTFail("cannot build compose context for \(name)")
+                return
+            }
+            let pixelBounds = NSRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            backdrop.setFill()
+            pixelBounds.fill()
+            rep.draw(in: pixelBounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            context.flushGraphics()
+            NSGraphicsContext.restoreGraphicsState()
+            guard let png = backed.representation(using: .png, properties: [:]) else {
                 XCTFail("cannot encode png for \(name)")
                 return
             }

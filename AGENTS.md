@@ -54,6 +54,7 @@ scripts/qa/lint-logi-boundary.sh
 - bugfix 优先补回归测试；无法测试时说明原因和人工验证路径。
 - Swift 逻辑改动至少跑相关 `MosTests`。
 - Xcode 工程、target membership 或跨模块改动跑 Debug build。
+- UI 布局改动(storyboard 或纯代码视图)跑 `scripts/qa/render-ui.sh` 并逐张目检渲染 PNG;细则见 `.agents/docs/quality-gates.md` 的「UI 与本地化」。
 - Logi/HID 改动跑相关单测，并在涉及边界时跑 `scripts/qa/lint-logi-boundary.sh`。
 - 新增或修改交互设置时，必须同步 `OptionsSchema`/`CLIOptionRegistry`（registry 生成 help/schema），并跑 `MosTests/CLIRegistryCoverageTests` 守门测试；细则见 `.agents/docs/quality-gates.md` 的「CLI 同构」。
 - 用户可见的行为变更、CLI registry 变更与发版，必须按 `knowledge-sync` skill（`.agents/skills/knowledge-sync/SKILL.md`）同步官网知识库（en+zh）；`MosTests/CLIKnowledgeSyncTests` 与 `website` 的 `npm run check:kb` 是守门。
