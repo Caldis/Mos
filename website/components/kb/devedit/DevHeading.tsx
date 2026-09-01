@@ -172,8 +172,7 @@ export default function DevHeading({
           host={() => ref.current}
           sizes={["p", "h1", "h2", "h3"]}
           size={sizeDraft}
-          onSize={setSizeDraft}
-          hint="Enter 提交 · Esc 取消"
+          onSize={(type) => setSizeDraft(type === sizeDraft ? naturalType : type)}
         />
       )}
 

@@ -24,10 +24,18 @@ export const SIZE_LABELS: Record<string, string> = {
   h1: "H1",
   h2: "H2",
   h3: "H3",
+  ul: "•",
+  ol: "1.",
 };
+
+/** 卡片 (Callout) 类型集合 (fumadocs 支持的语义色) */
+export const CALLOUT_TYPES = ["info", "warn", "error", "success"] as const;
 
 /** afterBlockType → 编辑/待应用态的近似预览样式 (真实样式由 agent 应用后呈现) */
 export function blockTypePreviewClass(type?: string): string {
+  if (type?.startsWith("callout")) {
+    return "rounded-xl border border-amber-400/40 bg-amber-400/[0.04] px-3 py-2";
+  }
   switch (type) {
     case "h1":
       return "text-3xl font-semibold tracking-tight";
@@ -37,8 +45,6 @@ export function blockTypePreviewClass(type?: string): string {
       return "text-xl font-semibold";
     case "p":
       return "text-[15px] font-normal tracking-normal";
-    case "callout":
-      return "rounded-xl border border-amber-400/40 bg-amber-400/[0.04] px-3 py-2";
     default:
       return "";
   }
@@ -46,6 +52,7 @@ export function blockTypePreviewClass(type?: string): string {
 
 /** afterBlockType → 待应用徽标文案 */
 export function blockTypeBadge(type?: string): string | null {
+  if (type?.startsWith("callout:")) return `→ 卡片·${type.slice("callout:".length)}`;
   switch (type) {
     case "h1":
     case "h2":
@@ -53,6 +60,10 @@ export function blockTypeBadge(type?: string): string | null {
       return `→ ${type.toUpperCase()}`;
     case "p":
       return "→ 正文";
+    case "ul":
+      return "→ 列表";
+    case "ol":
+      return "→ 有序列表";
     case "callout":
       return "→ 卡片";
     case "uncallout":
@@ -72,14 +83,27 @@ function selectionInside(tag: string, host: HTMLElement | null): HTMLElement | n
   return el && host && host.contains(el) ? (el as HTMLElement) : null;
 }
 
-/** 行内 code 开关: 在 code 内 → 解包; 有选区 → 包裹 */
+/** 行内 code 开关: 在 code 内 → 解包 (保持选区); 有选区 → 包裹 */
 export function toggleInlineCode(host: HTMLElement | null) {
   const existing = selectionInside("code", host);
   if (existing) {
     const parent = existing.parentNode;
     if (!parent) return;
+    const first = existing.firstChild;
+    const last = existing.lastChild;
     while (existing.firstChild) parent.insertBefore(existing.firstChild, existing);
     parent.removeChild(existing);
+    // 解包后重建选区 (否则 selection 丢失, 无法继续叠加其他记号)
+    if (first && last) {
+      const sel = window.getSelection();
+      if (sel) {
+        const range = document.createRange();
+        range.setStartBefore(first);
+        range.setEndAfter(last);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    }
     return;
   }
   const sel = window.getSelection();
@@ -104,15 +128,21 @@ export interface FormatToolbarProps {
   host: () => HTMLElement | null;
   /** 可切换的块类型集合 (含当前); undefined = 不显示字号组 */
   sizes?: string[];
+  /** 列表类型组 (ul/ol, li 另含 p=移出列表); undefined = 不显示 */
+  lists?: string[];
   /** 当前生效的块类型 (草稿优先, 否则天然类型) */
   size?: string;
   onSize?: (type: string) => void;
-  /** 卡片开关; undefined = 不显示 */
-  card?: { active: boolean; onToggle: () => void };
-  hint?: string;
+  /** 卡片开关与类型; undefined = 不显示 */
+  card?: {
+    active: boolean;
+    type?: string;
+    onToggle: () => void;
+    onType: (type: string) => void;
+  };
 }
 
-export default function FormatToolbar({ host, sizes, size, onSize, card, hint }: FormatToolbarProps) {
+export default function FormatToolbar({ host, sizes, lists, size, onSize, card }: FormatToolbarProps) {
   const [, setTick] = useState(0);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkValue, setLinkValue] = useState("");
@@ -291,6 +321,25 @@ export default function FormatToolbar({ host, sizes, size, onSize, card, hint }:
         </>
       )}
 
+      {lists && onSize && (
+        <>
+          <span className="mx-0.5 h-4 w-px bg-white/10" />
+          {lists.map((candidate) => (
+            <button
+              key={candidate}
+              type="button"
+              tabIndex={-1}
+              title={candidate === "ul" ? "无序列表" : candidate === "ol" ? "有序列表" : "移出列表"}
+              onMouseDown={keepSelection}
+              onClick={() => onSize(candidate)}
+              className={buttonClass(size === candidate)}
+            >
+              {SIZE_LABELS[candidate] ?? candidate}
+            </button>
+          ))}
+        </>
+      )}
+
       {card && (
         <>
           <span className="mx-0.5 h-4 w-px bg-white/10" />
@@ -304,11 +353,21 @@ export default function FormatToolbar({ host, sizes, size, onSize, card, hint }:
           >
             卡片
           </button>
+          {card.active &&
+            CALLOUT_TYPES.map((type) => (
+              <button
+                key={type}
+                type="button"
+                tabIndex={-1}
+                title={`卡片类型: ${type}`}
+                onMouseDown={keepSelection}
+                onClick={() => card.onType(type)}
+                className={`${buttonClass(card.type === type)} text-[10px]`}
+              >
+                {type}
+              </button>
+            ))}
         </>
-      )}
-
-      {hint && (
-        <span className="ml-1.5 mr-1 whitespace-nowrap font-mono text-[10px] text-white/35">{hint}</span>
       )}
     </span>
   );

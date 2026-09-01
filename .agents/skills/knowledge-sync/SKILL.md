@@ -66,9 +66,14 @@ context: {prevText, nextText}, afterLine, seq, field }`。
    - edit 带 `afterBlockType` 时同时改写块类型:
      * `h1`/`h2`/`h3`: 该行改写为对应级别标题 (`#`/`##`/`###` 前缀);
        原块是标题则替换前缀, 原块是段落则加前缀。
-     * `p`: 移除标题前缀, 降为正文段落。
-     * `callout`: 该块包裹进 `<Callout>` 与 `</Callout>` 两行之间,
-       内容缩进两格。
+     * `p`: 原块是标题时移除标题前缀降为正文; 原块是列表项时移除
+       列表前缀移出列表 (拆断列表时保持前后空行合法)。
+     * `ul` / `ol`: 该行改写为列表项 (`- ` / `1. ` 前缀); 原块是列表项
+       则替换前缀; 并入相邻同类列表, 有序列表整体重新编号。
+     * `callout` 或 `callout:<type>`: 该块包裹进 `<Callout type="<type>">`
+       与 `</Callout>` 两行之间 (type ∈ info/warn/error/success, 缺省
+       info 时省略 type 属性), 内容缩进两格; 块已在卡片内时只改写
+       包裹标签的 type 属性。
      * `uncallout`: 该块移出所在 `<Callout>` 包裹; 若包裹内再无其他内容,
        连带删除包裹标签行; 若还有其他内容, 只把该块移到包裹之后。
    - delete: 删除 `line`..`endLine` 整块并清理多余空行; 删除标题时检查

@@ -258,21 +258,31 @@ export default function EditableBlock({ as: Tag, children, className, ...rest }:
           {pendingEdit && !isEditing ? pendingEdit.after : children}
         </span>
 
-        {/* 编辑态工具栏 (含提交/取消提示) */}
+        {/* 编辑态工具栏 (Enter 提交 / Esc 取消) */}
         {isEditing && (
           <FormatToolbar
             host={() => textRef.current}
             sizes={Tag === "p" ? ["p", "h1", "h2", "h3"] : undefined}
-            size={Tag === "p" ? (["callout", "uncallout"].includes(sizeDraft) ? "p" : sizeDraft) : undefined}
-            onSize={Tag === "p" ? setSizeDraft : undefined}
+            lists={Tag === "p" ? ["ul", "ol"] : Tag === "li" ? ["ul", "ol", "p"] : undefined}
+            size={sizeDraft.startsWith("callout") || sizeDraft === "uncallout" ? Tag : sizeDraft}
+            onSize={(type) => setSizeDraft(type === sizeDraft ? Tag : type)}
             card={
               Tag === "p"
                 ? inCallout
-                  ? { active: sizeDraft !== "uncallout", onToggle: () => setSizeDraft(sizeDraft === "uncallout" ? "p" : "uncallout") }
-                  : { active: sizeDraft === "callout", onToggle: () => setSizeDraft(sizeDraft === "callout" ? "p" : "callout") }
+                  ? {
+                      active: sizeDraft !== "uncallout",
+                      type: sizeDraft.startsWith("callout:") ? sizeDraft.split(":")[1] : undefined,
+                      onToggle: () => setSizeDraft(sizeDraft === "uncallout" ? "p" : "uncallout"),
+                      onType: (type) => setSizeDraft(`callout:${type}`),
+                    }
+                  : {
+                      active: sizeDraft.startsWith("callout"),
+                      type: sizeDraft.startsWith("callout:") ? sizeDraft.split(":")[1] : undefined,
+                      onToggle: () => setSizeDraft(sizeDraft.startsWith("callout") ? "p" : "callout:info"),
+                      onType: (type) => setSizeDraft(`callout:${type}`),
+                    }
                 : undefined
             }
-            hint="Enter 提交 · Esc 取消"
           />
         )}
 
