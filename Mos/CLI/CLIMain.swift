@@ -48,7 +48,9 @@ enum CLIMain {
         let args = Array(argv.dropFirst())
         guard let first = args.first else {
             if isInteractiveTerminal() {
-                FileHandle.standardError.write(Data("Mos is a menu bar app. Run 'mos help' for CLI usage; launch the app from Finder.\n".utf8))
+                let hint = "Mos smooths mouse-wheel scrolling and remaps mouse buttons on macOS.\n"
+                    + "Run 'mos help' for CLI usage; launch the Mos app from Finder for the GUI.\n"
+                FileHandle.standardError.write(Data(hint.utf8))
                 return CLIExitCode.success.rawValue
             }
             return nil
