@@ -72,10 +72,21 @@ class CLIIntegrationViewController: NSViewController {
 
         let skillBox = sectionBox(views: [skillHeading, skillBody, promptCode, copyButton])
 
-        // MARK: 底部
+        // MARK: 底部 (左: 知识库文档链接; 右: Done)
         let doneButton = NSButton(title: NSLocalizedString("Done", comment: ""), target: self, action: #selector(doneClick))
         doneButton.bezelStyle = .rounded
         doneButton.keyEquivalent = "\r"
+
+        let docsButton = NSButton(title: "", target: self, action: #selector(docsClick))
+        docsButton.isBordered = false
+        docsButton.attributedTitle = NSAttributedString(
+            string: NSLocalizedString("View CLI Documentation", comment: ""),
+            attributes: [
+                .foregroundColor: NSColor.systemBlue,
+                .font: NSFont.systemFont(ofSize: 12),
+            ]
+        )
+        docsButton.translatesAutoresizingMaskIntoConstraints = false
 
         let stack = NSStackView(views: [title, intro, pathBox, skillBox, doneButton])
         stack.orientation = .vertical
@@ -84,7 +95,10 @@ class CLIIntegrationViewController: NSViewController {
         stack.setCustomSpacing(8, after: title)
         stack.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(stack)
+        container.addSubview(docsButton)
         NSLayoutConstraint.activate([
+            docsButton.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
+            docsButton.centerYAnchor.constraint(equalTo: doneButton.centerYAnchor),
             stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 20),
             stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
@@ -168,6 +182,14 @@ class CLIIntegrationViewController: NSViewController {
 
     @objc private func doneClick(_ sender: NSButton) {
         dismiss(self)
+    }
+
+    /// KB 语言映射: 中文全部 → zh, 其他语言 → en
+    @objc private func docsClick(_ sender: NSButton) {
+        let preferred = Bundle.main.preferredLocalizations.first ?? "en"
+        let language = preferred.hasPrefix("zh") ? "zh" : "en"
+        guard let url = URL(string: "https://mos.caldis.me/kb/\(language)/cli/") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     // MARK: - 构件
