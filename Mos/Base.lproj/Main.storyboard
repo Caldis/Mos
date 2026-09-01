@@ -150,20 +150,6 @@
                                     <action selector="hideStatusBarIconClick:" target="ITL-GD-CPd" id="b1n-8N-zLk"/>
                                 </connections>
                             </button>
-                            <button horizontalHuggingPriority="750" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="sTG-Fn-P3P">
-                                <rect key="frame" x="321" y="87" width="16" height="16"/>
-                                <buttonCell key="cell" type="help" bezelStyle="helpButton" alignment="center" controlSize="mini" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="q3R-0Q-jlP">
-                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                    <font key="font" metaFont="miniSystem"/>
-                                </buttonCell>
-                                <constraints>
-                                    <constraint firstAttribute="height" constant="16" id="SAG-IT-83w"/>
-                                    <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="16" id="YGZ-L6-Pta"/>
-                                </constraints>
-                                <connections>
-                                    <segue destination="3aa-uW-Wet" kind="popover" popoverAnchorView="sTG-Fn-P3P" popoverBehavior="t" preferredEdge="maxY" id="QkR-g6-VEC"/>
-                                </connections>
-                            </button>
                             <textField wantsLayer="YES" focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Gt2-mv-Ris" userLabel="Launch On Login Description">
                                 <rect key="frame" x="169" y="71" width="264" height="11"/>
                                 <textFieldCell key="cell" controlSize="small" sendsActionOnEndEditing="YES" title="Re-run Mos again to show the hidden Icon" id="bB5-2R-9Da">
@@ -218,12 +204,9 @@
                             <constraint firstItem="1OP-ac-77Z" firstAttribute="centerY" secondItem="WWH-56-xDd" secondAttribute="centerY" id="5aC-Pg-ol9"/>
                             <constraint firstAttribute="trailing" secondItem="vPz-kM-wAq" secondAttribute="trailing" constant="20" id="A6q-H4-qFP"/>
                             <constraint firstItem="1OP-ac-77Z" firstAttribute="leading" secondItem="Xzk-6e-mKA" secondAttribute="leading" id="BLN-CR-xdb"/>
-                            <constraint firstItem="sTG-Fn-P3P" firstAttribute="centerY" secondItem="1OP-ac-77Z" secondAttribute="centerY" id="CbM-Dv-tbc"/>
-                            <constraint firstItem="sTG-Fn-P3P" firstAttribute="leading" secondItem="1OP-ac-77Z" secondAttribute="trailing" constant="4" id="ECw-uh-DpE"/>
                             <constraint firstItem="Xzk-6e-mKA" firstAttribute="leading" secondItem="4ng-X7-dRa" secondAttribute="trailing" constant="15" id="Eea-ai-Voa"/>
                             <constraint firstItem="vPz-kM-wAq" firstAttribute="leading" secondItem="LZw-qp-NWH" secondAttribute="leading" constant="20" id="Hjc-z6-JQI"/>
                             <constraint firstItem="WWH-56-xDd" firstAttribute="trailing" secondItem="4ng-X7-dRa" secondAttribute="trailing" id="Ilv-kY-IzH"/>
-                            <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="sTG-Fn-P3P" secondAttribute="trailing" constant="20" symbolic="YES" id="QCs-a8-qOl"/>
                             <constraint firstAttribute="trailing" secondItem="Gt2-mv-Ris" secondAttribute="trailing" constant="19" id="QIz-Bj-PTh"/>
                             <constraint firstItem="4ng-X7-dRa" firstAttribute="leading" secondItem="LZw-qp-NWH" secondAttribute="leading" constant="20" id="RNz-ur-say"/>
                             <constraint firstItem="1OP-ac-77Z" firstAttribute="top" secondItem="Xzk-6e-mKA" secondAttribute="bottom" constant="20" id="XQy-uw-780"/>
@@ -2758,35 +2741,6 @@ mouseEventWindowUnderMousePointerThatCanHandleThisEvent: 0.0</string>
                 <customObject id="rPt-NT-nkU" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
             </objects>
             <point key="canvasLocation" x="-34" y="482.5"/>
-        </scene>
-        <!--Adaptive Popover-->
-        <scene sceneID="V22-gr-sOZ">
-            <objects>
-                <viewController id="3aa-uW-Wet" customClass="AdaptivePopover" customModule="Mos" customModuleProvider="target" sceneMemberID="viewController">
-                    <view key="view" id="Yv2-eG-rK5">
-                        <rect key="frame" x="0.0" y="0.0" width="317" height="34"/>
-                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <subviews>
-                            <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" textCompletion="NO" translatesAutoresizingMaskIntoConstraints="NO" id="lw5-DQ-yJl">
-                                <rect key="frame" x="10" y="10" width="297" height="14"/>
-                                <textFieldCell key="cell" controlSize="mini" sendsActionOnEndEditing="YES" alignment="left" title="You need to re-run Mos to change the settings" id="cIk-j1-vYt">
-                                    <font key="font" metaFont="smallSystem"/>
-                                    <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                    <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
-                                </textFieldCell>
-                            </textField>
-                        </subviews>
-                        <constraints>
-                            <constraint firstItem="lw5-DQ-yJl" firstAttribute="leading" secondItem="Yv2-eG-rK5" secondAttribute="leading" constant="12" id="8cl-zB-e6Q"/>
-                            <constraint firstAttribute="trailing" secondItem="lw5-DQ-yJl" secondAttribute="trailing" constant="12" id="Zbi-c3-Jam"/>
-                            <constraint firstItem="lw5-DQ-yJl" firstAttribute="top" secondItem="Yv2-eG-rK5" secondAttribute="top" constant="10" id="lvD-vJ-0OD"/>
-                            <constraint firstAttribute="bottom" secondItem="lw5-DQ-yJl" secondAttribute="bottom" constant="10" id="xp2-BJ-8gd"/>
-                        </constraints>
-                    </view>
-                </viewController>
-                <customObject id="Vmr-ci-gbB" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
-            </objects>
-            <point key="canvasLocation" x="461" y="1461"/>
         </scene>
         <!--Window Controller-->
         <scene sceneID="917-oY-KTN">
