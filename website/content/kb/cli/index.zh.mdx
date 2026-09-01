@@ -5,7 +5,9 @@ description: 在终端里控制 Mos 的每一项设置。
 
 ## 安装
 
-创建 `mos` 符号链接(一次性操作):
+打开 Mos 偏好设置,进入「基础」页,在 CLI 一行点按「查看方法…」,再点按「添加」。Mos 会在 `/usr/local/bin/mos` 创建 `mos` 命令(macOS 可能请求一次管理员授权)。
+
+终端可以达成同样的结果:
 
 ```bash
 ln -s "/Applications/Mos.app/Contents/MacOS/Mos" /usr/local/bin/mos
@@ -58,5 +60,7 @@ Mos 提供一份 agent skill,为 AI 助手(例如 Claude)提供 CLI 操作规范
 mos skill install     # 写入 ~/.claude/skills/mos-cli/SKILL.md
 mos skill print       # 打印 skill 文本
 ```
+
+Mos 偏好设置的 CLI 页面同时提供一段可复制的 prompt。发送这段 prompt 给任意 AI agent,agent 会通过 `mos skill print` 读取 skill,并安装到它自己的 skill 目录。
 
 skill 覆盖发现机制、先读后写流程与写后校验;命令细节以 `mos --help` 为准。

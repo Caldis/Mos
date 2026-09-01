@@ -16,7 +16,8 @@ find and use it, never duplicates it.
    - `/Applications/Mos.app/Contents/MacOS/Mos`
    - Ask the user where Mos is installed.
    The app binary IS the CLI: invoking it with a subcommand never launches or
-   disturbs the GUI. A convenient alias:
+   disturbs the GUI. A permanent `mos` command comes from Mos preferences →
+   General → CLI → "Show Me How…" → Add, or from:
    `ln -s "/Applications/Mos.app/Contents/MacOS/Mos" /usr/local/bin/mos`
 2. Establish baseline: run `mos version` and `mos --json status`.
    Effect timing needs no special handling: with Mos running, writes apply

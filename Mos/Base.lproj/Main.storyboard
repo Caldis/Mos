@@ -103,7 +103,7 @@
             <objects>
                 <viewController title="General" storyboardIdentifier="general" id="ITL-GD-CPd" customClass="PreferencesGeneralViewController" customModule="Mos" customModuleProvider="target" sceneMemberID="viewController">
                     <visualEffectView key="view" blendingMode="behindWindow" material="toolTip" state="followsWindowActiveState" id="LZw-qp-NWH">
-                        <rect key="frame" x="0.0" y="0.0" width="450" height="105"/>
+                        <rect key="frame" x="0.0" y="0.0" width="450" height="145"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxX="YES" flexibleMinY="YES" flexibleMaxY="YES"/>
                         <subviews>
                             <box hidden="YES" verticalHuggingPriority="750" verticalCompressionResistancePriority="751" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="vPz-kM-wAq">
@@ -183,6 +183,35 @@
                                     <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                 </textFieldCell>
                             </textField>
+                            <textField wantsLayer="YES" focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="cLb-01-kbA">
+                                <rect key="frame" x="18" y="7" width="140" height="14"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="136" id="cLw-01-kbA"/>
+                                </constraints>
+                                <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="right" title="CLI" id="cLc-01-kbA">
+                                    <font key="font" metaFont="smallSystem"/>
+                                    <color key="textColor" name="secondaryLabelColor" catalog="System" colorSpace="catalog"/>
+                                    <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                </textFieldCell>
+                            </textField>
+                            <textField wantsLayer="YES" focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="cDs-02-kbB">
+                                <rect key="frame" x="171" y="7" width="182" height="14"/>
+                                <textFieldCell key="cell" sendsActionOnEndEditing="YES" title="Manage Mos from the Terminal." id="cDc-02-kbB">
+                                    <font key="font" metaFont="system"/>
+                                    <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
+                                    <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                </textFieldCell>
+                            </textField>
+                            <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="cBt-03-kbC">
+                                <rect key="frame" x="323" y="0.0" width="113" height="26"/>
+                                <buttonCell key="cell" type="push" title="Show Me How…" bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="cBc-03-kbC">
+                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                                    <font key="font" metaFont="system"/>
+                                </buttonCell>
+                                <connections>
+                                    <action selector="cliIntegrationClick:" target="ITL-GD-CPd" id="cAc-03-kbC"/>
+                                </connections>
+                            </button>
                         </subviews>
                         <constraints>
                             <constraint firstItem="WWH-56-xDd" firstAttribute="leading" secondItem="LZw-qp-NWH" secondAttribute="leading" constant="20" id="3Oo-fz-qqM"/>
@@ -194,7 +223,15 @@
                             <constraint firstItem="Xzk-6e-mKA" firstAttribute="leading" secondItem="4ng-X7-dRa" secondAttribute="trailing" constant="15" id="Eea-ai-Voa"/>
                             <constraint firstItem="vPz-kM-wAq" firstAttribute="leading" secondItem="LZw-qp-NWH" secondAttribute="leading" constant="20" id="Hjc-z6-JQI"/>
                             <constraint firstItem="WWH-56-xDd" firstAttribute="trailing" secondItem="4ng-X7-dRa" secondAttribute="trailing" id="Ilv-kY-IzH"/>
-                            <constraint firstAttribute="bottom" secondItem="Gt2-mv-Ris" secondAttribute="bottom" constant="20" id="PEZ-EE-k79"/>
+                            <constraint firstItem="cBt-03-kbC" firstAttribute="top" secondItem="Gt2-mv-Ris" secondAttribute="bottom" constant="14" id="cCn-01-kbA"/>
+                            <constraint firstAttribute="trailing" secondItem="cBt-03-kbC" secondAttribute="trailing" constant="20" id="cCn-02-kbB"/>
+                            <constraint firstItem="cLb-01-kbA" firstAttribute="leading" secondItem="LZw-qp-NWH" secondAttribute="leading" constant="20" id="cCn-03-kbC"/>
+                            <constraint firstItem="cLb-01-kbA" firstAttribute="trailing" secondItem="4ng-X7-dRa" secondAttribute="trailing" id="cCn-04-kbD"/>
+                            <constraint firstItem="cLb-01-kbA" firstAttribute="centerY" secondItem="cBt-03-kbC" secondAttribute="centerY" id="cCn-05-kbE"/>
+                            <constraint firstItem="cDs-02-kbB" firstAttribute="leading" secondItem="Xzk-6e-mKA" secondAttribute="leading" id="cCn-06-kbF"/>
+                            <constraint firstItem="cDs-02-kbB" firstAttribute="centerY" secondItem="cBt-03-kbC" secondAttribute="centerY" id="cCn-07-kbG"/>
+                            <constraint firstItem="cBt-03-kbC" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="cDs-02-kbB" secondAttribute="trailing" constant="8" id="cCn-08-kbH"/>
+                            <constraint firstAttribute="bottom" secondItem="cBt-03-kbC" secondAttribute="bottom" constant="16" id="cCn-09-kbI"/>
                             <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="sTG-Fn-P3P" secondAttribute="trailing" constant="20" symbolic="YES" id="QCs-a8-qOl"/>
                             <constraint firstAttribute="trailing" secondItem="Gt2-mv-Ris" secondAttribute="trailing" constant="19" id="QIz-Bj-PTh"/>
                             <constraint firstItem="4ng-X7-dRa" firstAttribute="leading" secondItem="LZw-qp-NWH" secondAttribute="leading" constant="20" id="RNz-ur-say"/>

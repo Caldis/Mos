@@ -5,7 +5,9 @@ description: Control every Mos setting from the terminal.
 
 ## Setup
 
-Create a `mos` symlink (a one-time operation):
+Open Mos preferences, go to General, and click "Show Me How…" in the CLI row. Click Add, and Mos creates the `mos` command at `/usr/local/bin/mos` (macOS may request administrator authorization once).
+
+The terminal offers the same result:
 
 ```bash
 ln -s "/Applications/Mos.app/Contents/MacOS/Mos" /usr/local/bin/mos
@@ -58,5 +60,7 @@ Mos provides an agent skill that supplies AI assistants (for example Claude) wit
 mos skill install     # writes ~/.claude/skills/mos-cli/SKILL.md
 mos skill print       # prints the skill text
 ```
+
+The CLI page in Mos preferences also offers a copyable prompt. Send the prompt to any AI agent, and the agent reads the skill through `mos skill print` and installs the skill into its own skill directory.
 
 The skill covers discovery, the read-before-write workflow and post-write verification, and defers to `mos --help` for command details.

@@ -39,6 +39,11 @@ class PreferencesGeneralViewController: NSViewController {
         Options.shared.general.hideStatusItem = sender.state.rawValue==0 ? false : true
         syncViewWithOptions()
     }
+
+    // CLI integration sheet
+    @IBAction func cliIntegrationClick(_ sender: NSButton) {
+        presentAsSheet(CLIIntegrationViewController())
+    }
 }
 
 /**
