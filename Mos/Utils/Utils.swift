@@ -7,7 +7,6 @@
 //
 
 import Cocoa
-import LoginServiceKit
 
 // 实用方法
 public class Utils {

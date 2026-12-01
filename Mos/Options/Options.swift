@@ -7,7 +7,6 @@
 //
 
 import Cocoa
-import LoginServiceKit
 import ServiceManagement
 
 struct OptionItem {
