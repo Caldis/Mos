@@ -18,7 +18,7 @@ struct WelcomeAuthorizationState {
 final class WelcomeViewController: NSViewController {
     private let backdropView = WelcomeBackdropView()
     private let contentStage = NSView()
-    private let artwork = WelcomeArtworkView(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    private let artwork = WelcomeArtworkView(reduceMotion: WelcomeCapabilities.current.shouldReduceMotion)
     private let headerStack = NSStackView()
     private let titleLabel = WelcomeStaticLabel(staticText: "", wrapping: true)
     private let taglineLabel = WelcomeStaticLabel(staticText: "", wrapping: true)
@@ -89,28 +89,31 @@ final class WelcomeViewController: NSViewController {
         configureActionDock()
 
         artwork.translatesAutoresizingMaskIntoConstraints = false
+        artwork.onReplayRequested = { [weak self] slowMotion in
+            self?.replayEntranceAnimation(slowMotion: slowMotion)
+        }
         contentStage.addSubview(headerStack)
         contentStage.addSubview(featuresStack)
         contentStage.addSubview(actionDock)
         contentStage.addSubview(artwork)
 
         NSLayoutConstraint.activate([
-            artwork.topAnchor.constraint(equalTo: contentStage.topAnchor, constant: 22),
+            artwork.topAnchor.constraint(equalTo: contentStage.topAnchor, constant: 20),
             artwork.centerXAnchor.constraint(equalTo: contentStage.centerXAnchor),
             artwork.widthAnchor.constraint(equalToConstant: WelcomeArtworkView.stageSize.width),
             artwork.heightAnchor.constraint(equalToConstant: WelcomeArtworkView.stageSize.height),
 
-            headerStack.topAnchor.constraint(equalTo: artwork.bottomAnchor, constant: 6),
-            headerStack.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: 32),
-            headerStack.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -32),
+            headerStack.topAnchor.constraint(equalTo: artwork.bottomAnchor, constant: 4),
+            headerStack.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: 34),
+            headerStack.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -34),
 
             featuresStack.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 24),
-            featuresStack.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: 34),
-            featuresStack.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -34),
+            featuresStack.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: 38),
+            featuresStack.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -38),
 
             actionDock.topAnchor.constraint(greaterThanOrEqualTo: featuresStack.bottomAnchor, constant: 20),
-            actionDock.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: 34),
-            actionDock.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -34),
+            actionDock.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: 38),
+            actionDock.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -38),
             actionDock.bottomAnchor.constraint(equalTo: contentStage.bottomAnchor, constant: -24)
         ])
 
@@ -120,6 +123,7 @@ final class WelcomeViewController: NSViewController {
     override func viewDidAppear() {
         super.viewDidAppear()
         artwork.updatePlayback()
+        backdropView.updateMotion()
         playEntranceAnimationIfNeeded()
         installObserversIfNeeded()
         schedulePreviewSuccessIfNeeded()
@@ -139,7 +143,7 @@ final class WelcomeViewController: NSViewController {
 
         if celebrate {
             actionButton.animateStateTransition()
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if !WelcomeCapabilities.current.shouldReduceMotion {
                 artwork.triggerSuccessPulse()
                 loadExtras()?.perform(NSSelectorFromString("celebrate"))
             }
@@ -156,6 +160,7 @@ final class WelcomeViewController: NSViewController {
         }
         motionObserver = nil
         footerStatus.stopAnimations()
+        backdropView.stopAnimations()
         extras?.perform(NSSelectorFromString("finish"))
         extras = nil
         artwork.stop()
@@ -255,23 +260,41 @@ final class WelcomeViewController: NSViewController {
     // MARK: - Two-Act Entrance Choreography ("What's New in Xcode" Rhythm)
 
     private func playEntranceAnimationIfNeeded() {
-        guard !hasPlayedEntrance,
+        playEntranceAnimation(force: false)
+    }
+
+    func replayEntranceAnimation(slowMotion: Bool = false) {
+        WelcomeMotion.withSlowFactor(slowMotion ? WelcomeMotion.slowMotionFactor : nil) {
+            playEntranceAnimation(force: true)
+        }
+    }
+
+    private func playEntranceAnimation(force: Bool) {
+        guard (force || !hasPlayedEntrance),
               let window = view.window, window.isVisible,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+              !WelcomeCapabilities.current.shouldReduceMotion else { return }
         hasPlayedEntrance = true
         view.layoutSubtreeIfNeeded()
 
-        // Act 1 -> Act 2: Hero logo draws at ~2.65x dead-center in the window,
-        // then glides & scales smoothly up into its 96pt resting header slot.
-        let flightDelay: CFTimeInterval = 1.52
+        // Act 1 -> Act 2: Overscanned obsidian canvas contracts into the hero squircle while the
+        // icon drafts from blueprint guides -> core wireframe -> 3D colored strokes -> neon glow, then glides up.
+        let introDelay: CFTimeInterval = 0.25
+        let flightDelay: CFTimeInterval = 2.88
         let flightDuration: CFTimeInterval = 1.06
         let centerOffsetY = (contentStage.bounds.midY + 14) - artwork.frame.midY
-        backdropView.playHeroGlowTransition(delay: flightDelay, duration: flightDuration)
+        backdropView.playHeroGlowTransition(
+            delay: flightDelay,
+            duration: flightDuration,
+            fadeInDelay: introDelay + 0.25
+        )
         artwork.playHeroEntrance(
             fromCenterOffsetY: centerOffsetY,
-            heroScale: 2.65,
+            heroScale: 1.95,
+            introDelay: introDelay,
             flightDelay: flightDelay,
-            flightDuration: flightDuration
+            flightDuration: flightDuration,
+            stageBounds: contentStage.bounds,
+            force: force
         )
 
         // Act 2 Content Reveal (unhurried 1/3-speed cascade synchronized with logo liftoff).
@@ -349,7 +372,8 @@ final class WelcomeViewController: NSViewController {
             queue: .main
         ) { [weak self] _ in
             guard let self else { return }
-            self.artwork.setReducedMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            self.artwork.setReducedMotion(WelcomeCapabilities.current.shouldReduceMotion)
+            self.backdropView.updateMotion()
             self.footerStatus.updatePulse()
         }
     }
@@ -368,7 +392,9 @@ final class WelcomeViewController: NSViewController {
     private func loadExtras() -> NSObject? {
         if let extras = extras { return extras }
         // Optional dependencies load only on systems that support their runtime.
-        guard #available(macOS 13, *), let directory = Bundle.main.builtInPlugInsURL,
+        guard WelcomeCapabilities.current.supports(macOS: 13, 0),
+              #available(macOS 13, *),
+              let directory = Bundle.main.builtInPlugInsURL,
               let bundle = Bundle(url: directory.appendingPathComponent("MosOnboardingExtras.bundle")),
               bundle.load(), let type = NSClassFromString("MosOnboardingExtras") as? NSObject.Type else { return nil }
         let instance = type.init()
