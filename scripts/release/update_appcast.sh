@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # update_appcast.sh - Sign zip and update appcast.xml
 # Usage: update_appcast.sh <zip_path> <changelog_html_file> [--tag TAG]
-# Reads signing key from macOS Keychain via Sparkle sign_update tool
+# Reads signing key from ~/.config/mos/sparkle_private_key (or SPARKLE_KEY_FILE) if present,
+# otherwise falls back to macOS Keychain via Sparkle sign_update tool.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -33,8 +34,13 @@ SIGN_UPDATE=$(find ~/Library/Developer/Xcode/DerivedData/Mos-* -path "*/artifact
 [[ -n "$SIGN_UPDATE" ]] || SIGN_UPDATE=$(find ~/Library/Developer/Xcode/DerivedData -name "sign_update" -not -path "*/old_dsa_scripts/*" -not -path "*/checkouts/*" 2>/dev/null | head -1)
 [[ -n "$SIGN_UPDATE" ]] || die "Sparkle sign_update not found. Build the project in Xcode first."
 
-# Sign the zip (reads EdDSA key from Keychain)
-SIGN_OUTPUT=$("$SIGN_UPDATE" "$ZIP_PATH" 2>&1) || die "Signing failed. Import key first: generate_keys -f <key_file>"
+# Sign the zip (prefer local maintainer key file outside repo, fall back to Keychain)
+SPARKLE_KEY_FILE="${SPARKLE_KEY_FILE:-$HOME/.config/mos/sparkle_private_key}"
+if [[ -f "$SPARKLE_KEY_FILE" ]]; then
+  SIGN_OUTPUT=$("$SIGN_UPDATE" --ed-key-file "$SPARKLE_KEY_FILE" "$ZIP_PATH" 2>&1) || die "Signing failed with key file: $SPARKLE_KEY_FILE"
+else
+  SIGN_OUTPUT=$("$SIGN_UPDATE" "$ZIP_PATH" 2>&1) || die "Signing failed. Place private key at ~/.config/mos/sparkle_private_key (chmod 600) or import into Keychain with: generate_keys -f <key_file>"
+fi
 
 ED_SIGNATURE=$(echo "$SIGN_OUTPUT" | grep -o 'sparkle:edSignature="[^"]*"' | sed 's/sparkle:edSignature="//;s/"//')
 FILE_LENGTH=$(echo "$SIGN_OUTPUT" | grep -o 'length="[^"]*"' | sed 's/length="//;s/"//')
