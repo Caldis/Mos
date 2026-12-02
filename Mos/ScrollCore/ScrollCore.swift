@@ -8,6 +8,14 @@
 
 import Cocoa
 
+/// 滚动事件的来源层级与平滑帧的投递方式
+enum ScrollRoute {
+    /// Annotated Session tap 捕获, 平滑帧 CGEventPostToPid 投递到事件目标进程
+    case standard
+    /// 应用适配器在 session 层捕获, 平滑帧交给适配器的输出端
+    case adapter(ScrollAdapterRoute)
+}
+
 class ScrollCore: ScrollActionPort {
 
     // 单例
@@ -33,6 +41,12 @@ class ScrollCore: ScrollActionPort {
     // 例外应用数据
     var application: Application?
     var currentApplication: Application? // 用于区分按下热键及抬起时的作用目标
+    private var retainsTrackpadIdentity = false
+    private lazy var observeTrackpadIdentityOptions: Void = {
+        Options.shared.observe([.scroll, .application]) { [weak self] _ in
+            self?.syncTrackpadIdentity()
+        }
+    }()
     // 拦截层
     var scrollEventInterceptor: Interceptor?
     var hotkeyEventInterceptor: Interceptor?
@@ -67,6 +81,18 @@ class ScrollCore: ScrollActionPort {
 #endif
             return Unmanaged.passUnretained(event)
         }
+        // 适配器已在 session 层处理过该事件 (放行的未平滑轴); 未激活适配器时只读取一个布尔值
+        if ScrollAdapterCenter.shared.screenStandardScroll(event) {
+            return Unmanaged.passUnretained(event)
+        }
+        return ScrollCore.shared.handleScroll(event, route: .standard)
+    }
+
+    /// 鼠标滚轮的翻转与平滑决策。返回 nil 表示原始事件已被平滑管线接管
+    func handleScroll(_ event: CGEvent, route: ScrollRoute) -> Unmanaged<CGEvent>? {
+        if ScrollMonitorTrace.isRecording {
+            ScrollMonitorTrace.shared.recordCapture(event, route: route)
+        }
         // 滚动事件
         let scrollEvent = ScrollEvent(with: event)
         let hasVerticalDelta = scrollEvent.Y.valid && scrollEvent.Y.usableValue != 0.0
@@ -87,8 +113,17 @@ class ScrollCore: ScrollActionPort {
             return Unmanaged.passUnretained(event)
         }
         // 当鼠标输入, 根据需要执行翻转方向/平滑滚动
-        // 获取事件目标
-        let targetRunningApplication = ScrollUtils.shared.getRunningApplication(from: event)
+        // 获取事件目标: session 层事件的目标 pid 为前台应用, 适配器路由直接使用适配器给出的应用
+        let targetRunningApplication: NSRunningApplication?
+        let adapterSink: ScrollOutputSink?
+        switch route {
+        case .standard:
+            targetRunningApplication = ScrollUtils.shared.getRunningApplication(from: event)
+            adapterSink = nil
+        case .adapter(let adapterRoute):
+            targetRunningApplication = adapterRoute.application
+            adapterSink = adapterRoute.sink
+        }
         // 获取列表中应用程序的列外设置信息
         ScrollCore.shared.application = ScrollUtils.shared.getTargetApplication(from: targetRunningApplication)
         // 平滑/翻转
@@ -125,10 +160,12 @@ class ScrollCore: ScrollActionPort {
         }
         let willShiftVerticalToHorizontal = ScrollCore.shared.toggleScroll && hasVerticalDelta && !hasHorizontalDelta
         let verticalReversePreference = willShiftVerticalToHorizontal ? enableReverseHorizontal : enableReverseVertical
-        if hasVerticalDelta && verticalReversePreference {
+        let reversedVertical = hasVerticalDelta && verticalReversePreference
+        let reversedHorizontal = hasHorizontalDelta && enableReverseHorizontal
+        if reversedVertical {
             ScrollEvent.reverseY(scrollEvent)
         }
-        if hasHorizontalDelta && enableReverseHorizontal {
+        if reversedHorizontal {
             ScrollEvent.reverseX(scrollEvent)
         }
 
@@ -169,7 +206,9 @@ class ScrollCore: ScrollActionPort {
                 y: smoothedY,
                 x: smoothedX,
                 speed: speed,
-                amplification: ScrollCore.shared.dashAmplification
+                amplification: ScrollCore.shared.dashAmplification,
+                route: adapterSink.map { .adapter($0) } ?? .process,
+                targetPID: targetRunningApplication?.processIdentifier
             ).tryStart()
         }
 
@@ -180,20 +219,45 @@ class ScrollCore: ScrollActionPort {
             if shouldSmoothHorizontal {
                 ScrollEvent.clearX(scrollEvent)
             }
+            if let sink = adapterSink {
+                sink.preparePassthrough(event, reversedY: reversedVertical, reversedX: reversedHorizontal,
+                                        clearedY: shouldSmoothVertical, clearedX: shouldSmoothHorizontal)
+            }
             return Unmanaged.passUnretained(event)
         }
 
-        if shouldSmoothAny {
-            if ScrollPoster.shared.isAvailable {
-                return nil
-            } else {
-                return Unmanaged.passUnretained(event)
+        if shouldSmoothAny && ScrollPoster.shared.isAvailable {
+            return nil
+        }
+        if let sink = adapterSink {
+            sink.preparePassthrough(event, reversedY: reversedVertical, reversedX: reversedHorizontal,
+                                    clearedY: false, clearedX: false)
+        }
+        return Unmanaged.passUnretained(event)
+    }
+
+    private func syncTrackpadIdentity() {
+        guard #available(macOS 15.0, *) else { return }
+        let options = Options.shared
+        let applications = options.application.applications
+        let shouldRetain = isActive && (
+            (options.scroll.smooth && options.scroll.smoothSimTrackpad)
+            || (0..<applications.count).contains { index in
+                guard let app = applications.get(by: index), !app.inherit else { return false }
+                return app.scroll.smooth && app.scroll.smoothSimTrackpad
             }
+        )
+        guard shouldRetain != retainsTrackpadIdentity else { return }
+        retainsTrackpadIdentity = shouldRetain
+        let identity = VirtualTrackpadIdentity.shared
+        if shouldRetain {
+            identity.retain()
         } else {
-            return Unmanaged.passUnretained(event)
+            ScrollPoster.shared.endTrackpadSenderSession()
+            ScrollDispatchContext.shared.afterPendingAdapterOutput { identity.release() }
         }
     }
-    
+
     // MARK: - HID++ 滚动热键处理
 
     /// 跟踪当前由哪个 HID++ 按键码激活了热键状态
@@ -333,8 +397,8 @@ class ScrollCore: ScrollActionPort {
             guard let hotkey = hotkey else { return nil }
 
             if hotkey.isModifierKey {
-                // 修饰键：通过 flagsChanged 事件检测
-                if isFlagsChanged && keyCode == hotkey.code {
+                // 修饰键：通过 flagsChanged 事件检测, 左右两侧均可触发
+                if isFlagsChanged && hotkey.matchesModifierKeyCode(keyCode) {
                     return event.flags.contains(hotkey.modifierMask)
                 }
             } else if hotkey.matches(event, keyCode: keyCode, mouseButton: mouseButton, isMouseEvent: isMouseEvent) {
@@ -430,19 +494,39 @@ class ScrollCore: ScrollActionPort {
             // 初始化滚动事件发送器
             ScrollPoster.shared.create()
             ScrollPoster.shared.startKeeper()
+            _ = observeTrackpadIdentityOptions
+            syncTrackpadIdentity()
+            // 应用滚动适配器: 只在目标应用运行时创建 session 层 tap
+            ScrollAdapterCenter.shared.start()
         } catch {
+            disable()
             print("[ScrollCore] Create Interceptor failure: \(error)")
         }
     }
     // 停止
     func disable() {
+        dashKeyHeld = false
+        toggleKeyHeld = false
+        blockKeyHeld = false
+        hidDashHeldCode = nil
+        hidToggleHeldCode = nil
+        hidBlockHeldCode = nil
+        mosDashActionCount = 0
+        mosToggleActionCount = 0
+        mosBlockActionCount = 0
+        currentApplication = nil
+        refreshDashState()
+        refreshToggleState()
+        refreshBlockState()
         // Guard
         if !isActive {return}
         isActive = false
         // 停止滚动事件发送器
         ScrollPoster.shared.stop()
         ScrollPoster.shared.stopKeeper()
+        syncTrackpadIdentity()
         // 停止截取事件
+        ScrollAdapterCenter.shared.stop()
         scrollEventInterceptor?.stop()
         hotkeyEventInterceptor?.stop()
         mouseEventInterceptor?.stop()
