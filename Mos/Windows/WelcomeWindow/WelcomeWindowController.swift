@@ -1,7 +1,7 @@
 import Cocoa
 
 final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
-    static let windowSize = NSSize(width: 392, height: 584)
+    static let windowSize = NSSize(width: 428, height: 636)
     private let identifier: String
 
     init(identifier: String = WINDOW_IDENTIFIER.welcomeWindowController) {

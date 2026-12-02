@@ -313,12 +313,62 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = artwork
         artwork.layoutSubtreeIfNeeded()
+        XCTAssertTrue(artwork.isVectorArtworkVisible)
         artwork.updatePlayback()
-        artwork.playHeroEntrance(fromCenterOffsetY: -200, heroScale: 2.05, flightDelay: 1.46)
+        artwork.playHeroEntrance(
+            fromCenterOffsetY: -200,
+            heroScale: 2.05,
+            flightDelay: 1.46,
+            stageBounds: NSRect(origin: .zero, size: WelcomeWindowController.windowSize)
+        )
+        XCTAssertTrue(artwork.isVectorArtworkVisible)
+        let baselineSpeed = WelcomeMotion.speedMultiplier
+        WelcomeMotion.withSlowFactor(WelcomeMotion.slowMotionFactor) {
+            XCTAssertEqual(WelcomeMotion.speedMultiplier, Float(WelcomeMotion.slowMotionFactor), accuracy: 0.001)
+            artwork.playHeroEntrance(
+                fromCenterOffsetY: -200,
+                heroScale: 2.05,
+                flightDelay: 1.46,
+                stageBounds: NSRect(origin: .zero, size: WelcomeWindowController.windowSize),
+                force: true
+            )
+        }
+        XCTAssertEqual(WelcomeMotion.speedMultiplier, baselineSpeed, accuracy: 0.001)
+        XCTAssertTrue(artwork.isVectorArtworkVisible)
         artwork.triggerSuccessPulse()
+        XCTAssertTrue(artwork.isVectorArtworkVisible)
         artwork.setReducedMotion(true)
+        XCTAssertTrue(artwork.isVectorArtworkVisible)
         artwork.stop()
         window.close()
+
+        // Verify stage-to-vector rect mapping round-trips exactly back to full window bounds under Act 1 hero transform.
+        let stageRect = CGRect(origin: .zero, size: WelcomeWindowController.windowSize)
+        let artworkFrame = CGRect(x: 108, y: 456, width: 176, height: 106)
+        let vectorOrigin = CGPoint(x: 40, y: 5)
+        let heroScale: CGFloat = 2.65
+        let dy: CGFloat = -203
+        let mapped = WelcomeArtworkView.vectorRect(
+            forStageRect: stageRect,
+            artworkFrame: artworkFrame,
+            vectorHostOrigin: vectorOrigin,
+            centerOffsetY: dy,
+            heroScale: heroScale
+        )
+        let pivotStageX = artworkFrame.midX
+        let pivotStageY = artworkFrame.midY + dy
+        let pivotVecX = artworkFrame.width * 0.5 - vectorOrigin.x
+        let pivotVecY = artworkFrame.height * 0.5 - vectorOrigin.y
+        let reconstructed = CGRect(
+            x: pivotStageX + (mapped.minX - pivotVecX) * heroScale,
+            y: pivotStageY + (mapped.minY - pivotVecY) * heroScale,
+            width: mapped.width * heroScale,
+            height: mapped.height * heroScale
+        )
+        XCTAssertEqual(reconstructed.minX, stageRect.minX, accuracy: 0.001)
+        XCTAssertEqual(reconstructed.minY, stageRect.minY, accuracy: 0.001)
+        XCTAssertEqual(reconstructed.width, stageRect.width, accuracy: 0.001)
+        XCTAssertEqual(reconstructed.height, stageRect.height, accuracy: 0.001)
 
         // Verify anchor-aware scaling introduces zero drift on standalone CALayers (anchorPoint = 0.5, 0.5).
         let standalone = CALayer()
@@ -336,6 +386,88 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
         XCTAssertEqual(tViewBacked.m42, 24, accuracy: 0.001)
     }
 
+    func testWelcomeSimulatedOSFallbacksAcrossLegacyVersions() {
+        let parsedLegacy = WelcomeCapabilities.parse(arguments: [
+            "Mos", "--mos-onboarding-preview", "--mos-simulate-macos=10.13", "--mos-preview-reduce-motion"
+        ])
+        XCTAssertEqual(parsedLegacy, WelcomeCapabilities.simulated(macOS: 10, 13, reduceMotion: true))
+        XCTAssertFalse(parsedLegacy.supports(macOS: 10, 14))
+        XCTAssertFalse(parsedLegacy.supports(macOS: 10, 15))
+        XCTAssertFalse(parsedLegacy.supports(macOS: 11, 0))
+        XCTAssertFalse(parsedLegacy.supports(macOS: 13, 0))
+        XCTAssertFalse(parsedLegacy.isLiquidGlassOS)
+        XCTAssertTrue(parsedLegacy.shouldReduceMotion)
+
+        let parsedMonterey = WelcomeCapabilities.parse(arguments: ["--mos-simulate-macos=12.0"])
+        XCTAssertTrue(parsedMonterey.supports(macOS: 11, 0))
+        XCTAssertFalse(parsedMonterey.supports(macOS: 13, 0))
+        XCTAssertFalse(parsedMonterey.isLiquidGlassOS)
+
+        let parsedSequoia = WelcomeCapabilities.parse(arguments: ["--mos-simulate-macos=15"])
+        XCTAssertTrue(parsedSequoia.supports(macOS: 13, 0))
+        XCTAssertFalse(parsedSequoia.isLiquidGlassOS)
+
+        let parsedTahoe = WelcomeCapabilities.parse(arguments: ["--mos-simulate-macos=26.0"])
+        XCTAssertTrue(parsedTahoe.supports(macOS: 13, 0))
+        XCTAssertTrue(parsedTahoe.isLiquidGlassOS)
+
+        let presets: [(String, WelcomeCapabilities)] = [
+            ("10.13", .simulated(macOS: 10, 13)),
+            ("10.14", .simulated(macOS: 10, 14)),
+            ("10.15", .simulated(macOS: 10, 15)),
+            ("12.0", .simulated(macOS: 12, 0)),
+            ("15.0", .simulated(macOS: 15, 0)),
+            ("10.13-reduced-motion", .simulated(macOS: 10, 13, reduceMotion: true))
+        ]
+
+        let renderDir = ProcessInfo.processInfo.environment["MOS_UI_RENDER_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if let renderDir {
+            try? FileManager.default.createDirectory(at: renderDir, withIntermediateDirectories: true)
+        }
+
+        for (tag, caps) in presets {
+            WelcomeCapabilities.withCurrent(caps) {
+                let controller = WelcomeViewController(initialAuthorized: false)
+                let window = NSWindow(
+                    contentRect: NSRect(origin: .zero, size: WelcomeWindowController.windowSize),
+                    styleMask: [.titled, .closable, .fullSizeContentView],
+                    backing: .buffered,
+                    defer: false
+                )
+                window.isReleasedWhenClosed = false
+                if !caps.supports(macOS: 10, 14) {
+                    window.appearance = NSAppearance(named: .aqua)
+                }
+                window.contentViewController = controller
+                defer {
+                    controller.finish()
+                    window.close()
+                }
+
+                controller.view.layoutSubtreeIfNeeded()
+                assertNoLayoutIssues(in: controller.view, path: "sim-\(tag)-unauth")
+                let featureRows = collectViews(of: WelcomeFeatureRowView.self, in: controller.view)
+                XCTAssertEqual(featureRows.count, 3)
+                let expectsSymbols = caps.supports(macOS: 11, 0)
+                for row in featureRows {
+                    XCTAssertEqual(row.isShowingIcon, expectsSymbols, "Unexpected feature icon state for \(tag)")
+                }
+                if let renderDir {
+                    let isDark = WelcomeAppearance.isDark(in: controller.view)
+                    writeWelcomeSnapshot(
+                        controller.view,
+                        dark: isDark,
+                        to: renderDir.appendingPathComponent("welcome-sim-\(tag).png")
+                    )
+                }
+
+                controller.updateAuthorization(true)
+                controller.view.layoutSubtreeIfNeeded()
+                assertNoLayoutIssues(in: controller.view, path: "sim-\(tag)-auth")
+            }
+        }
+    }
+
     private func assertNoLayoutIssues(in view: NSView, path: String = "root",
                                       file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(view.hasAmbiguousLayout, "Ambiguous layout at \(path)", file: file, line: line)
@@ -348,6 +480,17 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
         for (index, subview) in view.subviews.enumerated() {
             assertNoLayoutIssues(in: subview, path: "\(path)/\(index):\(type(of: subview))", file: file, line: line)
         }
+    }
+
+    private func collectViews<T: NSView>(of type: T.Type, in root: NSView) -> [T] {
+        var result: [T] = []
+        if let match = root as? T {
+            result.append(match)
+        }
+        for subview in root.subviews {
+            result.append(contentsOf: collectViews(of: type, in: subview))
+        }
+        return result
     }
 }
 

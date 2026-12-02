@@ -1,17 +1,121 @@
 import Cocoa
 import QuartzCore
 
-// MARK: - Appearance & Motion Helpers
+// MARK: - OS Capability Policy (Compile-Time Zero-Overhead in Release)
 
-enum WelcomeAppearance {
-    static var isLiquidGlassOS: Bool {
-        ProcessInfo.processInfo.isOperatingSystemAtLeast(
+struct WelcomeCapabilities: Equatable {
+    let simulatedOSVersion: OperatingSystemVersion?
+    let forcedReduceMotion: Bool?
+
+    static let live = WelcomeCapabilities(simulatedOSVersion: nil, forcedReduceMotion: nil)
+
+    static func simulated(
+        macOS major: Int,
+        _ minor: Int = 0,
+        patch: Int = 0,
+        reduceMotion: Bool? = nil
+    ) -> WelcomeCapabilities {
+        WelcomeCapabilities(
+            simulatedOSVersion: OperatingSystemVersion(
+                majorVersion: major,
+                minorVersion: minor,
+                patchVersion: patch
+            ),
+            forcedReduceMotion: reduceMotion
+        )
+    }
+
+    static func == (lhs: WelcomeCapabilities, rhs: WelcomeCapabilities) -> Bool {
+        lhs.forcedReduceMotion == rhs.forcedReduceMotion
+            && lhs.simulatedOSVersion?.majorVersion == rhs.simulatedOSVersion?.majorVersion
+            && lhs.simulatedOSVersion?.minorVersion == rhs.simulatedOSVersion?.minorVersion
+            && lhs.simulatedOSVersion?.patchVersion == rhs.simulatedOSVersion?.patchVersion
+    }
+
+    #if DEBUG
+    private static let processDefault: WelcomeCapabilities = parse(arguments: ProcessInfo.processInfo.arguments)
+    private static var overrideCapabilities: WelcomeCapabilities?
+    #endif
+
+    @inline(__always)
+    static var current: WelcomeCapabilities {
+        #if DEBUG
+        return overrideCapabilities ?? processDefault
+        #else
+        return .live
+        #endif
+    }
+
+    static func parse(arguments: [String]) -> WelcomeCapabilities {
+        var version: OperatingSystemVersion?
+        for arg in arguments {
+            let prefix = "--mos-simulate-macos="
+            guard arg.hasPrefix(prefix) else { continue }
+            let raw = String(arg.dropFirst(prefix.count))
+            let parts = raw.split(separator: ".").compactMap { Int($0) }
+            if let major = parts.first {
+                let minor = parts.count > 1 ? parts[1] : 0
+                let patch = parts.count > 2 ? parts[2] : 0
+                version = OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: patch)
+            }
+        }
+        let reduceMotion: Bool? = arguments.contains("--mos-preview-reduce-motion") ? true : nil
+        return WelcomeCapabilities(simulatedOSVersion: version, forcedReduceMotion: reduceMotion)
+    }
+
+    #if DEBUG
+    static func withCurrent(_ capabilities: WelcomeCapabilities, _ body: () -> Void) {
+        let previous = overrideCapabilities
+        overrideCapabilities = capabilities
+        defer { overrideCapabilities = previous }
+        body()
+    }
+    #endif
+
+    @inline(__always)
+    func supports(macOS major: Int, _ minor: Int = 0) -> Bool {
+        #if DEBUG
+        if let version = simulatedOSVersion {
+            return version.majorVersion > major
+                || (version.majorVersion == major && version.minorVersion >= minor)
+        }
+        #endif
+        return true
+    }
+
+    @inline(__always)
+    var isLiquidGlassOS: Bool {
+        #if DEBUG
+        if let version = simulatedOSVersion {
+            return version.majorVersion >= 26
+        }
+        #endif
+        return ProcessInfo.processInfo.isOperatingSystemAtLeast(
             OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0)
         )
     }
 
+    @inline(__always)
+    var shouldReduceMotion: Bool {
+        #if DEBUG
+        if let forcedReduceMotion {
+            return forcedReduceMotion
+        }
+        #endif
+        return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+}
+
+// MARK: - Appearance & Motion Helpers
+
+enum WelcomeAppearance {
+    @inline(__always)
+    static var isLiquidGlassOS: Bool {
+        WelcomeCapabilities.current.isLiquidGlassOS
+    }
+
     static func isDark(in view: NSView) -> Bool {
-        if #available(macOS 10.14, *) {
+        if WelcomeCapabilities.current.supports(macOS: 10, 14), #available(macOS 10.14, *) {
             return view.effectiveAppearance.bestMatch(from: [
                 .darkAqua,
                 .vibrantDark,
@@ -25,13 +129,18 @@ enum WelcomeAppearance {
                 $0 == .accessibilityHighContrastVibrantDark
             } ?? false
         }
+        #if DEBUG
+        if WelcomeCapabilities.current.simulatedOSVersion != nil {
+            return false
+        }
+        #endif
         return Utils.isDarkMode(for: view)
     }
 
     static func withCurrentAppearance(of view: NSView, _ body: () -> Void) {
-        if #available(macOS 11.0, *) {
+        if WelcomeCapabilities.current.supports(macOS: 11, 0), #available(macOS 11.0, *) {
             view.effectiveAppearance.performAsCurrentDrawingAppearance(body)
-        } else if #available(macOS 10.14, *) {
+        } else if WelcomeCapabilities.current.supports(macOS: 10, 14), #available(macOS 10.14, *) {
             let previous = NSAppearance.current
             NSAppearance.current = view.effectiveAppearance
             body()
@@ -42,7 +151,7 @@ enum WelcomeAppearance {
     }
 
     static func accentColor(in view: NSView) -> NSColor {
-        if #available(macOS 10.14, *) {
+        if WelcomeCapabilities.current.supports(macOS: 10, 14), #available(macOS 10.14, *) {
             var resolved = NSColor(srgbRed: 0.0, green: 0.478, blue: 1.0, alpha: 1.0)
             withCurrentAppearance(of: view) {
                 resolved = NSColor.controlAccentColor
@@ -74,17 +183,23 @@ enum WelcomeAppearance {
         guard let layer else { return }
         layer.cornerRadius = radius
         if #available(macOS 10.15, *) {
-            layer.cornerCurve = .continuous
+            layer.cornerCurve = WelcomeCapabilities.current.supports(macOS: 10, 15) ? .continuous : .circular
         }
     }
 }
 
 enum WelcomeMotion {
+    static let slowMotionFactor: Double = 0.2
+    private static var slowFactorOverride: Double?
+
     static var previewSlowFactor: Double {
+        if let override = slowFactorOverride {
+            return override
+        }
         #if DEBUG
         if AppRuntime.isOnboardingPreview,
            ProcessInfo.processInfo.arguments.contains("--mos-preview-slow-animation") {
-            return 0.2
+            return slowMotionFactor
         }
         #endif
         return 1.0
@@ -92,6 +207,13 @@ enum WelcomeMotion {
 
     static var speedMultiplier: Float {
         Float(previewSlowFactor)
+    }
+
+    static func withSlowFactor(_ factor: Double?, _ body: () -> Void) {
+        let previous = slowFactorOverride
+        slowFactorOverride = factor
+        defer { slowFactorOverride = previous }
+        body()
     }
 
     static func centeredTransform(scale: CGFloat, dy: CGFloat, in bounds: CGRect) -> CATransform3D {
@@ -160,6 +282,8 @@ enum WelcomeMotion {
         rise.beginTime = startTime
         rise.fillMode = .backwards
 
+        layer.removeAnimation(forKey: "welcome.staggerOpacity")
+        layer.removeAnimation(forKey: "welcome.staggerTransform")
         layer.add(opacity, forKey: "welcome.staggerOpacity")
         layer.add(rise, forKey: "welcome.staggerTransform")
     }
@@ -168,12 +292,25 @@ enum WelcomeMotion {
 // MARK: - Frosted Backdrop & Atmospheric Glow
 
 final class WelcomeBackdropView: NSView {
+    private struct SurgeTile {
+        let layer: CALayer
+        let col: Int
+        let row: Int
+        let colorMix: CGFloat
+        let wavePhase: CFTimeInterval
+    }
+
     private let visualEffect = NSVisualEffectView()
     private let surfaceVeilLayer = CALayer()
     private let glowLayer = CAGradientLayer()
     private let secondaryGlowLayer = CAGradientLayer()
+    private let tileGridContainer = CALayer()
+    private let tileGridMaskLayer = CAGradientLayer()
     private let topHighlightLayer = CALayer()
+    private var surgeTiles: [SurgeTile] = []
+    private var lastTileGridSize: CGSize = .zero
     private var isAuthorized = false
+    private var stopped = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -183,10 +320,14 @@ final class WelcomeBackdropView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
+    deinit {
+        stopAnimations()
+    }
+
     private func setup() {
         visualEffect.blendingMode = .behindWindow
         visualEffect.state = .active
-        if #available(macOS 10.14, *) {
+        if WelcomeCapabilities.current.supports(macOS: 10, 14), #available(macOS 10.14, *) {
             visualEffect.material = .popover
         } else {
             visualEffect.material = .appearanceBased
@@ -221,15 +362,40 @@ final class WelcomeBackdropView: NSView {
         secondaryGlowLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
         secondaryGlowLayer.locations = [0.0, 0.55, 1.0]
 
+        // Radial vignette mask keeps the shifting square monolith surge vivid around the hero
+        // icon & upper canvas while feathering cleanly before the lower text and CTA dock.
+        tileGridMaskLayer.type = .radial
+        tileGridMaskLayer.startPoint = CGPoint(x: 0.5, y: 0.5)
+        tileGridMaskLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        tileGridMaskLayer.colors = [
+            NSColor.white.withAlphaComponent(1.0).cgColor,
+            NSColor.white.withAlphaComponent(0.76).cgColor,
+            NSColor.white.withAlphaComponent(0.24).cgColor,
+            NSColor.white.withAlphaComponent(0.0).cgColor
+        ]
+        tileGridMaskLayer.locations = [0.0, 0.44, 0.76, 1.0]
+        tileGridContainer.mask = tileGridMaskLayer
+
         overlay.layer?.addSublayer(surfaceVeilLayer)
         overlay.layer?.addSublayer(glowLayer)
         overlay.layer?.addSublayer(secondaryGlowLayer)
+        overlay.layer?.addSublayer(tileGridContainer)
         overlay.layer?.addSublayer(topHighlightLayer)
 
         refreshPalette(animated: false)
     }
 
     override var wantsUpdateLayer: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateTileBackingScale()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateTileBackingScale()
+    }
 
     override func updateLayer() {
         super.updateLayer()
@@ -243,28 +409,54 @@ final class WelcomeBackdropView: NSView {
         let w = bounds.width
         let h = bounds.height
         surfaceVeilLayer.frame = bounds
-        glowLayer.frame = CGRect(x: w * 0.5 - 195, y: h - 265, width: 390, height: 290)
-        secondaryGlowLayer.frame = CGRect(x: w * 0.5 - 135, y: h - 210, width: 270, height: 200)
+        glowLayer.frame = CGRect(x: w * 0.5 - 212, y: h - 305, width: 424, height: 320)
+        secondaryGlowLayer.frame = CGRect(x: w * 0.5 - 150, y: h - 242, width: 300, height: 225)
+        tileGridContainer.frame = bounds
+
+        let maskWidth = w * 1.24
+        let maskHeight = min(490, h * 0.78)
+        tileGridMaskLayer.frame = CGRect(
+            x: (w - maskWidth) * 0.5,
+            y: h - maskHeight + 52,
+            width: maskWidth,
+            height: maskHeight
+        )
+
+        if lastTileGridSize != bounds.size, w > 0, h > 0 {
+            lastTileGridSize = bounds.size
+            rebuildSurgeTiles(in: bounds)
+            refreshPalette(animated: false)
+            updateMotion()
+        }
+
         topHighlightLayer.frame = CGRect(x: 0, y: h - 1, width: w, height: 1)
         CATransaction.commit()
     }
 
-    func playHeroGlowTransition(delay: CFTimeInterval, duration: CFTimeInterval = 1.06) {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, bounds.height > 0 else { return }
+    func playHeroGlowTransition(
+        delay: CFTimeInterval,
+        duration: CFTimeInterval = 1.06,
+        fadeInDelay: CFTimeInterval = 0
+    ) {
+        guard !WelcomeCapabilities.current.shouldReduceMotion, bounds.height > 0 else { return }
         let now = CACurrentMediaTime()
         let slowScale = 1.0 / max(WelcomeMotion.previewSlowFactor, 0.05)
         let speed = WelcomeMotion.speedMultiplier
         let centerY = bounds.midY + 14
         let flightCurve = CAMediaTimingFunction(controlPoints: 0.42, 0.0, 0.18, 1.0)
+        let smoothCurve = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
 
         for target in [glowLayer, secondaryGlowLayer] {
+            target.removeAnimation(forKey: "welcome.glowFadeIn")
+            target.removeAnimation(forKey: "welcome.glowRise")
+
             let fadeIn = CABasicAnimation(keyPath: "opacity")
             fadeIn.fromValue = 0.0
             fadeIn.toValue = 1.0
-            fadeIn.duration = 0.55
-            fadeIn.beginTime = now
+            fadeIn.duration = 0.72
+            fadeIn.beginTime = now + fadeInDelay * slowScale
             fadeIn.fillMode = .backwards
-            fadeIn.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+            fadeIn.timingFunction = smoothCurve
             fadeIn.speed = speed
             target.add(fadeIn, forKey: "welcome.glowFadeIn")
 
@@ -278,12 +470,155 @@ final class WelcomeBackdropView: NSView {
             rise.speed = speed
             target.add(rise, forKey: "welcome.glowRise")
         }
+
+        tileGridContainer.removeAnimation(forKey: "welcome.tilesFadeIn")
+        let tilesFade = CABasicAnimation(keyPath: "opacity")
+        tilesFade.fromValue = 0.0
+        tilesFade.toValue = 1.0
+        tilesFade.duration = 0.90
+        tilesFade.beginTime = now + (fadeInDelay + 0.06) * slowScale
+        tilesFade.fillMode = .backwards
+        tilesFade.timingFunction = smoothCurve
+        tilesFade.speed = speed
+        tileGridContainer.add(tilesFade, forKey: "welcome.tilesFadeIn")
+
+        updateMotion()
+    }
+
+    func updateMotion() {
+        glowLayer.removeAnimation(forKey: "welcome.glowBreathPrimary")
+        secondaryGlowLayer.removeAnimation(forKey: "welcome.glowBreathSecondary")
+
+        let reduceMotion = WelcomeCapabilities.current.shouldReduceMotion
+        if stopped || reduceMotion || bounds.width <= 0 || bounds.height <= 0 {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for tile in surgeTiles {
+                tile.layer.removeAnimation(forKey: "welcome.tileSurge")
+                tile.layer.opacity = reduceMotion ? 0.36 : 0.24
+                tile.layer.transform = CATransform3DMakeScale(0.92, 0.92, 1.0)
+            }
+            CATransaction.commit()
+            return
+        }
+
+        let surgeCycle: CFTimeInterval = 5.4
+        let surgeEase = CAMediaTimingFunction(controlPoints: 0.36, 0.0, 0.24, 1.0)
+
+        for tile in surgeTiles {
+            tile.layer.removeAnimation(forKey: "welcome.tileSurge")
+
+            let scaleAnim = CAKeyframeAnimation(keyPath: "transform.scale")
+            scaleAnim.values = [0.80, 0.80, 1.05, 0.92, 0.80, 0.80]
+            scaleAnim.keyTimes = [0.0, 0.10, 0.26, 0.42, 0.56, 1.0]
+            scaleAnim.duration = surgeCycle
+            scaleAnim.timingFunction = surgeEase
+
+            let opacityAnim = CAKeyframeAnimation(keyPath: "opacity")
+            opacityAnim.values = [0.16, 0.16, 0.96, 0.46, 0.16, 0.16]
+            opacityAnim.keyTimes = [0.0, 0.10, 0.26, 0.42, 0.56, 1.0]
+            opacityAnim.duration = surgeCycle
+            opacityAnim.timingFunction = surgeEase
+
+            let group = CAAnimationGroup()
+            group.animations = [scaleAnim, opacityAnim]
+            group.duration = surgeCycle
+            group.repeatCount = .infinity
+            // Negative-equivalent phase shift via timeOffset puts every monolith tile cleanly
+            // into a continuous travelling Control-style architectural wave from frame 0.
+            group.timeOffset = surgeCycle - tile.wavePhase.truncatingRemainder(dividingBy: surgeCycle)
+            tile.layer.add(group, forKey: "welcome.tileSurge")
+        }
+
+        let primaryBreath = CABasicAnimation(keyPath: "transform.scale")
+        primaryBreath.fromValue = 0.96
+        primaryBreath.toValue = 1.07
+        primaryBreath.duration = 5.6
+        primaryBreath.autoreverses = true
+        primaryBreath.repeatCount = .infinity
+        primaryBreath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        glowLayer.add(primaryBreath, forKey: "welcome.glowBreathPrimary")
+
+        let secondaryBreath = CABasicAnimation(keyPath: "transform.scale")
+        secondaryBreath.fromValue = 1.05
+        secondaryBreath.toValue = 0.94
+        secondaryBreath.duration = 7.4
+        secondaryBreath.autoreverses = true
+        secondaryBreath.repeatCount = .infinity
+        secondaryBreath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        secondaryGlowLayer.add(secondaryBreath, forKey: "welcome.glowBreathSecondary")
+    }
+
+    func stopAnimations() {
+        stopped = true
+        glowLayer.removeAllAnimations()
+        secondaryGlowLayer.removeAllAnimations()
+        tileGridContainer.removeAllAnimations()
+        for tile in surgeTiles {
+            tile.layer.removeAllAnimations()
+        }
     }
 
     func setAuthorized(_ authorized: Bool, animated: Bool) {
         guard isAuthorized != authorized else { return }
         isAuthorized = authorized
         refreshPalette(animated: animated)
+    }
+
+    private func rebuildSurgeTiles(in bounds: CGRect) {
+        for tile in surgeTiles {
+            tile.layer.removeFromSuperlayer()
+        }
+        surgeTiles.removeAll(keepingCapacity: true)
+
+        let tileSize: CGFloat = 25
+        let gap: CGFloat = 4
+        let pitch = tileSize + gap
+        let cols = Int(ceil(bounds.width / pitch)) + 1
+        let coveredHeight = min(440, bounds.height * 0.72)
+        let rows = Int(ceil(coveredHeight / pitch))
+        let totalGridWidth = CGFloat(cols) * pitch - gap
+        let originX = (bounds.width - totalGridWidth) * 0.5
+        let topY = bounds.maxY - 6
+        let backingScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        let centerCol = Double(cols - 1) * 0.5
+
+        for row in 0..<rows {
+            let y = topY - CGFloat(row + 1) * tileSize - CGFloat(row) * gap
+            for col in 0..<cols {
+                let x = originX + CGFloat(col) * pitch
+                let layer = CALayer()
+                layer.frame = CGRect(x: x, y: y, width: tileSize, height: tileSize)
+                layer.borderWidth = 0.9
+                layer.contentsScale = backingScale
+                layer.opacity = 0.24
+                WelcomeAppearance.applyContinuousCorners(to: layer, radius: 3.5)
+                tileGridContainer.addSublayer(layer)
+
+                // Diagonal wave modulated by subtle radial curvature from the top icon center,
+                // evoking shifting brutalist monolith blocks rippling across the panel.
+                let dx = Double(col) - centerCol
+                let dy = Double(row) - 2.6
+                let radial = sqrt(dx * dx + dy * dy)
+                let wavePhase = Double(col) * 0.16 + Double(row) * 0.22 + radial * 0.11
+                // Normalize diagonal progression across the visibly unmasked top-left -> bottom-right zone
+                // so all 3 Mos brand hues remain unmistakably distinct across the grid.
+                let nx = min(1.0, max(0.0, CGFloat(col - 1) / max(1.0, CGFloat(cols - 3))))
+                let ny = min(1.0, max(0.0, CGFloat(row) / max(1.0, CGFloat(min(rows - 1, 10)))))
+                let colorMix = min(1.0, max(0.0, nx * 0.55 + ny * 0.45))
+
+                surgeTiles.append(
+                    SurgeTile(layer: layer, col: col, row: row, colorMix: colorMix, wavePhase: wavePhase)
+                )
+            }
+        }
+    }
+
+    private func updateTileBackingScale() {
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        for tile in surgeTiles {
+            tile.layer.contentsScale = scale
+        }
     }
 
     private func refreshPalette(animated: Bool) {
@@ -316,6 +651,36 @@ final class WelcomeBackdropView: NSView {
             ? NSColor(srgbRed: 0.08, green: 0.09, blue: 0.11, alpha: 0.44).cgColor
             : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.52).cgColor
 
+        let tileFillAlpha: CGFloat = dark ? 0.19 : 0.12
+        let tileBorderAlpha: CGFloat = dark ? 0.50 : 0.32
+        let tileStops: [NSColor]
+        if isAuthorized {
+            tileStops = dark
+                ? [
+                    NSColor(srgbRed: 0.30, green: 0.96, blue: 0.74, alpha: 1.0),
+                    NSColor(srgbRed: 0.18, green: 0.85, blue: 0.52, alpha: 1.0),
+                    NSColor(srgbRed: 0.24, green: 0.66, blue: 1.00, alpha: 1.0)
+                ]
+                : [
+                    NSColor(srgbRed: 0.06, green: 0.74, blue: 0.54, alpha: 1.0),
+                    NSColor(srgbRed: 0.08, green: 0.64, blue: 0.38, alpha: 1.0),
+                    NSColor(srgbRed: 0.04, green: 0.48, blue: 0.96, alpha: 1.0)
+                ]
+        } else {
+            // Top-left -> bottom-right Mos 3-color icon spectrum: Electric Cyan-Blue -> Orchid Violet -> Luminous Mint.
+            tileStops = dark
+                ? [
+                    NSColor(srgbRed: 0.20, green: 0.78, blue: 1.00, alpha: 1.0),
+                    NSColor(srgbRed: 0.74, green: 0.34, blue: 1.00, alpha: 1.0),
+                    NSColor(srgbRed: 0.28, green: 0.95, blue: 0.74, alpha: 1.0)
+                ]
+                : [
+                    NSColor(srgbRed: 0.02, green: 0.54, blue: 0.98, alpha: 1.0),
+                    NSColor(srgbRed: 0.56, green: 0.22, blue: 0.94, alpha: 1.0),
+                    NSColor(srgbRed: 0.06, green: 0.72, blue: 0.52, alpha: 1.0)
+                ]
+        }
+
         CATransaction.begin()
         CATransaction.setDisableActions(!animated)
         if animated {
@@ -324,8 +689,23 @@ final class WelcomeBackdropView: NSView {
         surfaceVeilLayer.backgroundColor = veilColor
         glowLayer.colors = primaryColors
         secondaryGlowLayer.colors = secondaryColors
+        for tile in surgeTiles {
+            let tint = Self.sampleGradient(stops: tileStops, at: tile.colorMix)
+            let rimTint = dark ? (tint.blended(withFraction: 0.18, of: .white) ?? tint) : tint
+            tile.layer.backgroundColor = tint.withAlphaComponent(tileFillAlpha).cgColor
+            tile.layer.borderColor = rimTint.withAlphaComponent(tileBorderAlpha).cgColor
+        }
         topHighlightLayer.backgroundColor = NSColor.white.withAlphaComponent(dark ? 0.12 : 0.65).cgColor
         CATransaction.commit()
+    }
+
+    private static func sampleGradient(stops: [NSColor], at progress: CGFloat) -> NSColor {
+        guard stops.count >= 2 else { return stops.first ?? .white }
+        let clamped = min(1.0, max(0.0, progress))
+        let scaled = clamped * CGFloat(stops.count - 1)
+        let index = min(stops.count - 2, Int(floor(scaled)))
+        let fraction = scaled - CGFloat(index)
+        return stops[index].blended(withFraction: fraction, of: stops[index + 1]) ?? stops[index]
     }
 }
 
@@ -356,6 +736,14 @@ final class WelcomeFeatureRowView: NSView {
     private let iconView = NSImageView()
     private let titleLabel = WelcomeStaticLabel(staticText: "")
     private let descriptionLabel = WelcomeStaticLabel(staticText: "", wrapping: true)
+    private var iconWidthConstraint: NSLayoutConstraint?
+    private var iconHeightConstraint: NSLayoutConstraint?
+    private var titleLeadingConstraint: NSLayoutConstraint?
+
+    /// Exposed for tests verifying legacy macOS (< 11.0) collapses the icon cleanly.
+    var isShowingIcon: Bool {
+        !iconView.isHidden && iconView.image != nil
+    }
 
     init(symbols: [String], title: String, description: String) {
         self.symbolNames = symbols
@@ -393,15 +781,22 @@ final class WelcomeFeatureRowView: NSView {
         addSubview(titleLabel)
         addSubview(descriptionLabel)
 
+        let iconWidth = iconView.widthAnchor.constraint(equalToConstant: 30)
+        let iconHeight = iconView.heightAnchor.constraint(equalToConstant: 30)
+        let titleLeading = titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 15)
+        iconWidthConstraint = iconWidth
+        iconHeightConstraint = iconHeight
+        titleLeadingConstraint = titleLeading
+
         NSLayoutConstraint.activate([
             iconView.leadingAnchor.constraint(equalTo: leadingAnchor),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 30),
-            iconView.heightAnchor.constraint(equalToConstant: 30),
+            iconWidth,
+            iconHeight,
             iconView.topAnchor.constraint(greaterThanOrEqualTo: topAnchor),
             bottomAnchor.constraint(greaterThanOrEqualTo: iconView.bottomAnchor),
 
-            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 15),
+            titleLeading,
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
             titleLabel.topAnchor.constraint(equalTo: topAnchor),
 
@@ -425,7 +820,7 @@ final class WelcomeFeatureRowView: NSView {
 
     private func renderSymbol() {
         let tint = WelcomeAppearance.accentColor(in: self)
-        if #available(macOS 11.0, *) {
+        if WelcomeCapabilities.current.supports(macOS: 11, 0), #available(macOS 11.0, *) {
             let config = NSImage.SymbolConfiguration(pointSize: 24, weight: .regular)
             for name in symbolNames {
                 if let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
@@ -433,17 +828,25 @@ final class WelcomeFeatureRowView: NSView {
                     symbol.isTemplate = true
                     iconView.image = symbol
                     iconView.contentTintColor = tint
+                    setIconVisible(true)
                     return
                 }
             }
         }
-        // Minimal system fallback for macOS 10.13–10.15 where SF Symbols are unavailable.
-        let fallback = NSImage(named: NSImage.actionTemplateName)
-        fallback?.isTemplate = true
-        iconView.image = fallback
+        // On macOS 10.13–10.15 where SF Symbols are unavailable, omit the icon cleanly
+        // instead of repeating an unrelated placeholder glyph on every row.
+        iconView.image = nil
         if #available(macOS 10.14, *) {
-            iconView.contentTintColor = tint
+            iconView.contentTintColor = nil
         }
+        setIconVisible(false)
+    }
+
+    private func setIconVisible(_ visible: Bool) {
+        iconView.isHidden = !visible
+        iconWidthConstraint?.constant = visible ? 30 : 0
+        iconHeightConstraint?.constant = visible ? 30 : 0
+        titleLeadingConstraint?.constant = visible ? 15 : 0
     }
 
     private func setDescriptionText(_ text: String) {
@@ -621,7 +1024,7 @@ final class WelcomeActionButton: NSButton {
     }
 
     func playSheenSweep(delay: CFTimeInterval = 0) {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, bounds.width > 0 else { return }
+        guard !WelcomeCapabilities.current.shouldReduceMotion, bounds.width > 0 else { return }
         sheenLayer.removeAllAnimations()
         let start = CACurrentMediaTime() + delay / max(WelcomeMotion.previewSlowFactor, 0.05)
 
@@ -645,7 +1048,7 @@ final class WelcomeActionButton: NSButton {
     }
 
     func animateStateTransition() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        guard !WelcomeCapabilities.current.shouldReduceMotion else { return }
         if let layer {
             let bounce = WelcomeMotion.spring(keyPath: "transform", mass: 0.75, stiffness: 300, damping: 18)
             bounce.fromValue = NSValue(caTransform3D: WelcomeMotion.centeredTransform(scale: 0.96, dy: 0, in: bounds))
@@ -656,7 +1059,7 @@ final class WelcomeActionButton: NSButton {
     }
 
     private func setPressedScale(_ pressed: Bool) {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer else { return }
+        guard !WelcomeCapabilities.current.shouldReduceMotion, let layer else { return }
         let targetTransform = pressed
             ? WelcomeMotion.centeredTransform(scale: 0.975, dy: 0, in: bounds)
             : CATransform3DIdentity
@@ -792,7 +1195,7 @@ final class WelcomeFooterStatusView: NSView {
         renderColors()
         updatePulse()
 
-        if animated && changed, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer {
+        if animated && changed, !WelcomeCapabilities.current.shouldReduceMotion, let layer {
             let pop = WelcomeMotion.spring(keyPath: "transform", mass: 0.7, stiffness: 320, damping: 18)
             pop.fromValue = NSValue(caTransform3D: WelcomeMotion.centeredTransform(scale: 0.90, dy: 0, in: bounds))
             pop.toValue = NSValue(caTransform3D: CATransform3DIdentity)
@@ -802,7 +1205,7 @@ final class WelcomeFooterStatusView: NSView {
 
     func updatePulse() {
         indicatorDot.layer?.removeAnimation(forKey: "welcome.footerPulse")
-        guard currentState == .waiting, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+        guard currentState == .waiting, !WelcomeCapabilities.current.shouldReduceMotion else {
             indicatorDot.layer?.opacity = 1
             return
         }
@@ -822,13 +1225,14 @@ final class WelcomeFooterStatusView: NSView {
 
     private func renderColors() {
         let dark = WelcomeAppearance.isDark(in: self)
+        let supportsTint = WelcomeCapabilities.current.supports(macOS: 10, 14)
         switch currentState {
         case .required:
             let tint = NSColor.secondaryLabelColor
             label.textColor = .secondaryLabelColor
             glyphView.image = makeSymbol("lock.shield", color: tint)
             if #available(macOS 10.14, *) {
-                glyphView.contentTintColor = tint
+                glyphView.contentTintColor = supportsTint ? tint : nil
             }
         case .waiting:
             let amber = dark
@@ -842,13 +1246,13 @@ final class WelcomeFooterStatusView: NSView {
             label.textColor = emerald
             glyphView.image = makeSymbol("checkmark.circle", color: emerald)
             if #available(macOS 10.14, *) {
-                glyphView.contentTintColor = emerald
+                glyphView.contentTintColor = supportsTint ? emerald : nil
             }
         }
     }
 
     private func makeSymbol(_ name: String, color: NSColor) -> NSImage? {
-        if #available(macOS 11.0, *) {
+        if WelcomeCapabilities.current.supports(macOS: 11, 0), #available(macOS 11.0, *) {
             let config = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .medium)
             if let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                 .withSymbolConfiguration(config) {

@@ -156,7 +156,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // 运行后启动滚动处理
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         if AppRuntime.isOnboardingPreview {
-            if #available(macOS 10.14, *), ProcessInfo.processInfo.arguments.contains("--mos-preview-light") {
+            if #available(macOS 10.14, *),
+               ProcessInfo.processInfo.arguments.contains("--mos-preview-light")
+                || !WelcomeCapabilities.current.supports(macOS: 10, 14) {
                 NSApp.appearance = NSAppearance(named: .aqua)
             }
             WindowManager.shared.showWindow(withIdentifier: WINDOW_IDENTIFIER.introductionWindowController)
