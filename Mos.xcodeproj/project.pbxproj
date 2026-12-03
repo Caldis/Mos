@@ -17,6 +17,7 @@
 		A1B2C3D4E5F6A7B8C9D0E1F2 /* MosTests/ButtonBindingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E1F3 /* MosTests/ButtonBindingTests.swift */; };
 		AA1011FB00000000000000B2 /* MosTests/ScrollTargetApplicationRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1011FA00000000000000B1 /* MosTests/ScrollTargetApplicationRulesTests.swift */; };
 		AACC00000000000000000001 /* MosTests/InputPermissionGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AACC00000000000000000002 /* MosTests/InputPermissionGateTests.swift */; };
+		E8AC55A2014BE50C2566F101 /* MosTests/PreferencesWindowTransitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8AC55A2014BE50C2566F102 /* MosTests/PreferencesWindowTransitionTests.swift */; };
 		AADD00000000000000000004 /* MosOnboardingExtras/OnboardingExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = AADD00000000000000000003 /* MosOnboardingExtras/OnboardingExtras.swift */; };
 		AADD0000000000000000000C /* PermissionFlow in Frameworks */ = {isa = PBXBuildFile; productRef = AADD0000000000000000000B /* PermissionFlow */; };
 		AADD0000000000000000000F /* Vortex in Frameworks */ = {isa = PBXBuildFile; productRef = AADD0000000000000000000E /* Vortex */; };
@@ -112,6 +113,7 @@
 		A1B2C3D4E5F6A7B8C9D0E1F3 /* MosTests/ButtonBindingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MosTests/ButtonBindingTests.swift; sourceTree = SOURCE_ROOT; };
 		AA1011FA00000000000000B1 /* MosTests/ScrollTargetApplicationRulesTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MosTests/ScrollTargetApplicationRulesTests.swift; sourceTree = SOURCE_ROOT; };
 		AACC00000000000000000002 /* MosTests/InputPermissionGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MosTests/InputPermissionGateTests.swift; sourceTree = SOURCE_ROOT; };
+		E8AC55A2014BE50C2566F102 /* MosTests/PreferencesWindowTransitionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MosTests/PreferencesWindowTransitionTests.swift; sourceTree = SOURCE_ROOT; };
 		AADD00000000000000000002 /* MosOnboardingExtras.bundle */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MosOnboardingExtras.bundle; sourceTree = BUILT_PRODUCTS_DIR; };
 		AADD00000000000000000003 /* MosOnboardingExtras/OnboardingExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MosOnboardingExtras/OnboardingExtras.swift; sourceTree = SOURCE_ROOT; };
 		AB10C0DE00000000000000A2 /* MosTests/PhasedTrackpadOutputTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MosTests/PhasedTrackpadOutputTests.swift; sourceTree = SOURCE_ROOT; };
@@ -209,6 +211,7 @@
 			isa = PBXGroup;
 			children = (
 				AACC00000000000000000002 /* MosTests/InputPermissionGateTests.swift */,
+				E8AC55A2014BE50C2566F102 /* MosTests/PreferencesWindowTransitionTests.swift */,
 				0B2C591D2F7ADB79003D88C9 /* Debug.xctestplan */,
 				D1A2B3C4E5F6A7B8C9D01214 /* DebugWithDevice.xctestplan */,
 				F00A00000000000000000002 /* MosTests/OpenTargetPayloadTests.swift */,
@@ -473,6 +476,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AACC00000000000000000001 /* MosTests/InputPermissionGateTests.swift in Sources */,
+				E8AC55A2014BE50C2566F101 /* MosTests/PreferencesWindowTransitionTests.swift in Sources */,
 				F00A00000000000000000001 /* MosTests/OpenTargetPayloadTests.swift in Sources */,
 				AA1011FB00000000000000B2 /* MosTests/ScrollTargetApplicationRulesTests.swift in Sources */,
 				F00A00000000000000000003 /* MosTests/OptionsButtonsLoaderTests.swift in Sources */,
