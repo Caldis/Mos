@@ -15,6 +15,7 @@
 
 约束：
 
+- **仅限维护者（`@Caldis` / Team `N7Z52F27XK`）**：正式发布、Developer ID 云端签名、Sparkle appcast 签名与 GitHub Release 均需维护者私密凭据；外部贡献者或普通 clone 用户不应触发本 skill，本地开发仅需默认 `Debug` 构建。
 - 不要跳过 skill 自带验证步骤。
 - 不要在用户确认前发布 GitHub release。
 - 不要在用户确认前推送发布分支。

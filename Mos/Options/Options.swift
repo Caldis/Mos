@@ -7,7 +7,6 @@
 //
 
 import Cocoa
-import LoginServiceKit
 import ServiceManagement
 
 struct OptionItem {
@@ -36,6 +35,15 @@ struct OptionItem {
         static let SmoothSimTrackpad = "smoothSimTrackpad"
         static let SmoothVertical = "smoothVertical"
         static let SmoothHorizontal = "smoothHorizontal"
+        // Keep the key used by the earlier refresh-rate experiment.
+        static let NormalizeTiming = "scrollFrameSync"
+        static let TimeNormalization = "scrollTimeNormalization"
+        static let ScreenFrameClock = "scrollScreenFrameClock"
+
+        static func readNormalizeTiming(from defaults: UserDefaults) -> Bool {
+            if let saved = defaults.object(forKey: NormalizeTiming) as? Bool { return saved }
+            return defaults.bool(forKey: TimeNormalization) || defaults.bool(forKey: ScreenFrameClock)
+        }
     }
 
     struct Button {
@@ -73,6 +81,9 @@ class Options {
     // 滚动
     var scroll = OPTIONS_SCROLL_DEFAULT() {
         didSet { markChanged(.scroll) }
+    }
+    var scrollNormalizeTiming = false {
+        didSet { if scrollNormalizeTiming != oldValue { markChanged(.scroll) } }
     }
     // 按钮绑定
     var buttons = OPTIONS_BUTTONS_DEFAULT() {
@@ -171,6 +182,8 @@ extension Options {
         readingOptionsLock = true
         // 按 schema 表逐条读入
         for entry in OptionsSchema.all { read(entry) }
+        // Outside the schema: the read falls back to two legacy experiment keys.
+        scrollNormalizeTiming = OptionItem.Scroll.readNormalizeTiming(from: .standard)
         ButtonUtils.shared.invalidateCache()
         // 解锁
         readingOptionsLock = false
@@ -209,6 +222,9 @@ extension Options {
     // 按组写入 UserDefaults (键与全量写入逐一对应, 零增减)
     private func save(group: OptionsGroup) {
         for entry in OptionsSchema.all where entry.group == group { write(entry) }
+        if group == .scroll {
+            UserDefaults.standard.set(scrollNormalizeTiming, forKey: OptionItem.Scroll.NormalizeTiming)
+        }
     }
 
     // 按表写出单个条目
@@ -297,11 +313,15 @@ extension Options {
 
         // 尝试解析
         do {
-            return try EnhanceArray<Application>(
+            let applications = try EnhanceArray<Application>(
                 withData: data,
                 matchKey: "path",
                 forObserver: { Options.shared.markChanged(.application) }
             )
+            for index in 0..<applications.count {
+                applications.get(by: index)?.scroll.restoreLegacyTrackpadDuration()
+            }
+            return applications
         } catch {
             NSLog("Failed to decode applications data: \(error), resetting to defaults")
             UserDefaults.standard.removeObject(forKey: OptionItem.Application.Applications)
