@@ -21,17 +21,16 @@ class PreferencesTabViewController: NSTabViewController {
                 $0.firstItem === tabView || $0.secondItem === tabView
             }
             NSLayoutConstraint.deactivate(tabConstraints)
-            backdrop.translatesAutoresizingMaskIntoConstraints = false
             backdrop.blendingMode = .behindWindow
             if #available(macOS 10.14, *) { backdrop.material = .toolTip }
             view.addSubview(backdrop, positioned: .below, relativeTo: tabView)
+            // Keep the existing material behind the transparent toolbar, including during a resize.
+            backdrop.frame.size = NSSize(width: 1000, height: 1000)
             NSLayoutConstraint.activate([
                 tabView.topAnchor.constraint(equalTo: view.topAnchor),
                 tabView.leftAnchor.constraint(equalTo: view.leftAnchor),
-                backdrop.topAnchor.constraint(equalTo: view.topAnchor),
                 backdrop.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                backdrop.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                backdrop.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+                backdrop.leftAnchor.constraint(equalTo: view.leftAnchor)
             ])
         }
         requestedContentSize = nil

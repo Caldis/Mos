@@ -54,6 +54,19 @@ final class PreferencesWindowTransitionTests: XCTestCase {
         }
     }
 
+    func testBackdropExtendsBehindTheTransparentToolbarDuringAResize() throws {
+        let backdrop = try XCTUnwrap(tabs.view.subviews.compactMap { $0 as? NSVisualEffectView }.first)
+        for index in [0, 1, 0] {
+            tabs.selectedTabViewItemIndex = index
+            for interval in [0.08, 0.42] {
+                settle(interval)
+                let coverage = backdrop.convert(backdrop.bounds, to: nil)
+                XCTAssertGreaterThanOrEqual(coverage.maxY, window.frame.height)
+                XCTAssertLessThanOrEqual(coverage.minY, window.contentLayoutRect.minY)
+            }
+        }
+    }
+
     func testReversingAResizeFinishesWithoutBouncingPastTheShortPane() throws {
         let shortHeight = window.frame.height
         let top = window.frame.maxY
