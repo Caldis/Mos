@@ -91,8 +91,16 @@ final class LogiCenter {
     }
 
     // MARK: - Recording
+    static func isPrimaryMouseButton(_ code: UInt16) -> Bool {
+        guard let cid = LogiCIDDirectory.toCID(code) else { return false }
+        return LogiCIDDirectory.primaryMouseButtonCIDs.contains(cid)
+    }
+
     var isRecording: Bool { manager.isRecording }
-    func beginKeyRecording() { manager.temporarilyDivertAll() }
+    var recordingIncludesPrimaryButtons: Bool? { manager.recordingIncludesPrimaryButtons }
+    func beginKeyRecording(includingPrimaryButtons: Bool) {
+        manager.temporarilyDivertAll(includingPrimaryButtons: includingPrimaryButtons)
+    }
     func endKeyRecording() { manager.restoreDivertToBindings() }
 
     // MARK: - Feature actions

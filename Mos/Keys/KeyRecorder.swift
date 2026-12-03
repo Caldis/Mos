@@ -57,7 +57,7 @@ struct KeyRecorderEnvironment {
         try Interceptor(event: mask, handleBy: handler, listenOn: .cgSessionEventTap,
                         placeAt: .headInsertEventTap, for: .defaultTap)
     }
-    var beginHardwareRecording: () -> Void = { LogiCenter.shared.beginKeyRecording() }
+    var beginHardwareRecording: (_ includingPrimaryButtons: Bool) -> Void = { LogiCenter.shared.beginKeyRecording(includingPrimaryButtons: $0) }
     var endHardwareRecording: () -> Void = { LogiCenter.shared.endKeyRecording() }
 }
 
@@ -135,7 +135,8 @@ class KeyRecorder: NSObject {
         let otherDown = CGEventMask(1 << CGEventType.otherMouseDown.rawValue)
         let keyDown = CGEventMask(1 << CGEventType.keyDown.rawValue)
         let flagsChanged = CGEventMask(1 << CGEventType.flagsChanged.rawValue)
-        return leftDown | rightDown | otherDown | keyDown | flagsChanged
+        let bindingEvents = otherDown | keyDown | flagsChanged
+        return recordingMode == .combination ? bindingEvents : bindingEvents | leftDown | rightDown
     }
     
     // MARK: - Recording Manager
@@ -159,11 +160,17 @@ class KeyRecorder: NSObject {
         keyPopover = nil
         // 立即显示 Popover (不等待 HID++ divert)
         keyPopover = KeyPopover()
-        keyPopover?.show(at: sourceView)
-        // 异步 divert 所有 Logitech 按键 (BLE 通信有延迟)
+        if mode == .combination {
+            keyPopover?.onDismiss = { [weak self] in
+                guard let self = self, self.recordingGeneration == generation else { return }
+                self.stopRecording()
+            }
+        }
+        keyPopover?.show(at: sourceView, excludingPrimaryButtons: mode == .combination)
+        // BLE 通信有延迟，显示面板后再接管可录制的 Logitech 按键
         DispatchQueue.main.async { [weak self] in
             guard let self = self, self.isRecording, self.recordingGeneration == generation else { return }
-            self.environment.beginHardwareRecording()
+            self.environment.beginHardwareRecording(mode != .combination)
         }
         // 监听事件
         do {

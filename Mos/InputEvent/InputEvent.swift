@@ -149,9 +149,7 @@ struct InputEvent {
             if !hasModifiers { return false }
             return true
         case .mouse:
-            if LogiCenter.shared.isLogiCode(code) { return true }
-            if KeyCode.mouseMainKeys.contains(code) { return hasModifiers }
-            return true
+            return !KeyCode.mouseMainKeys.contains(code) && !LogiCenter.isPrimaryMouseButton(code)
         }
     }
 

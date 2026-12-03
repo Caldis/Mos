@@ -671,7 +671,7 @@ final class KeyRecorderPermissionTests: XCTestCase {
         var handler: Interceptor.Handler?
         let recorder = KeyRecorder(environment: KeyRecorderEnvironment(
             isAuthorized: { true }, createCapture: { _, callback in handler = callback; return capture },
-            beginHardwareRecording: {}, endHardwareRecording: {}
+            beginHardwareRecording: { _ in }, endHardwareRecording: {}
         ))
         recorder.startRecording(from: host.contentView!)
         let callback = try XCTUnwrap(handler)
@@ -688,13 +688,91 @@ final class KeyRecorderPermissionTests: XCTestCase {
         XCTAssertEqual(capture.stops, 1)
     }
 
+    func testBindingRecorderIgnoresPrimaryClicksAndCanStillRecordMiddleClick() throws {
+        final class Delegate: KeyRecorderDelegate {
+            var events: [InputEvent] = []
+            func onEventRecorded(_ recorder: KeyRecorder, didRecordEvent event: InputEvent, isDuplicate: Bool) {
+                events.append(event)
+            }
+        }
+        var mask: CGEventMask = 0
+        let recorder = KeyRecorder(environment: KeyRecorderEnvironment(
+            isAuthorized: { true }, createCapture: { requested, _ in mask = requested; return Capture() },
+            beginHardwareRecording: { _ in }, endHardwareRecording: {}
+        ))
+        let delegate = Delegate()
+        recorder.delegate = delegate
+        recorder.startRecording(from: host.contentView!)
+        defer { recorder.stopRecording() }
+
+        let primaryMask = UInt64(1) << CGEventType.leftMouseDown.rawValue | UInt64(1) << CGEventType.rightMouseDown.rawValue
+        XCTAssertEqual(mask & primaryMask, 0)
+        XCTAssertNotEqual(mask & (UInt64(1) << CGEventType.otherMouseDown.rawValue), 0)
+        for flags: CGEventFlags in [[], .maskShift, .maskCommand, .maskAlternate, .maskControl, [.maskCommand, .maskShift]] {
+            for (code, type) in [(0, CGEventType.leftMouseDown), (1, .rightMouseDown)] {
+                let click = try XCTUnwrap(CGEvent(source: nil))
+                click.type = type
+                click.flags = flags
+                click.setIntegerValueField(.mouseEventButtonNumber, value: Int64(code))
+                XCTAssertFalse(click.isRecordable)
+                NotificationCenter.default.post(name: KeyRecorder.FINISH_NOTI_NAME, object: click)
+            }
+            for code: UInt16 in [1003, 1004] {
+                let click = InputEvent(type: .mouse, code: code, modifiers: flags, phase: .down, source: .hidPP, device: nil)
+                NotificationCenter.default.post(name: LogiCenter.buttonEventRelay, object: nil, userInfo: ["event": click])
+            }
+        }
+        XCTAssertTrue(delegate.events.isEmpty)
+        XCTAssertTrue(recorder.isRecording)
+        let middle = try XCTUnwrap(CGEvent(source: nil))
+        middle.type = .otherMouseDown
+        middle.flags = .maskCommand
+        middle.setIntegerValueField(.mouseEventButtonNumber, value: 2)
+        NotificationCenter.default.post(name: KeyRecorder.FINISH_NOTI_NAME, object: middle)
+        XCTAssertEqual(delegate.events.map(\.code), [2])
+        XCTAssertTrue(delegate.events.first?.modifiers.contains(.maskCommand) == true)
+    }
+
+    func testHardwareRecordingScopeAndCustomRightClickOutput() throws {
+        final class Delegate: KeyRecorderDelegate {
+            var codes: [UInt16] = []
+            func onEventRecorded(_ recorder: KeyRecorder, didRecordEvent event: InputEvent, isDuplicate: Bool) {
+                codes.append(event.code)
+            }
+        }
+        for mode: KeyRecordingMode in [.combination, .adaptive] {
+            let started = expectation(description: "Hardware recorder started")
+            var mask: CGEventMask = 0
+            let recorder = KeyRecorder(environment: KeyRecorderEnvironment(
+                isAuthorized: { true }, createCapture: { requested, _ in mask = requested; return Capture() },
+                beginHardwareRecording: { includesPrimary in
+                    XCTAssertEqual(includesPrimary, mode == .adaptive)
+                    started.fulfill()
+                }, endHardwareRecording: {}
+            ))
+            let delegate = Delegate()
+            recorder.delegate = delegate
+            recorder.startRecording(from: host.contentView!, mode: mode)
+            defer { recorder.stopRecording() }
+            wait(for: [started], timeout: 1)
+            let rightMask = UInt64(1) << CGEventType.rightMouseDown.rawValue
+            XCTAssertEqual(mask & rightMask != 0, mode == .adaptive)
+            let event = try XCTUnwrap(CGEvent(source: nil))
+            event.type = .rightMouseDown
+            event.flags = .maskShift
+            event.setIntegerValueField(.mouseEventButtonNumber, value: 1)
+            NotificationCenter.default.post(name: KeyRecorder.FINISH_NOTI_NAME, object: event)
+            XCTAssertEqual(delegate.codes, mode == .adaptive ? [1] : [])
+        }
+    }
+
     func testRevocationCancelsCaptureAndQueuedHardwareStart() {
         let capture = Capture()
         var starts = 0
         var ends = 0
         let recorder = KeyRecorder(environment: KeyRecorderEnvironment(
             isAuthorized: { true }, createCapture: { _, _ in capture },
-            beginHardwareRecording: { starts += 1 }, endHardwareRecording: { ends += 1 }
+            beginHardwareRecording: { _ in starts += 1 }, endHardwareRecording: { ends += 1 }
         ))
         recorder.startRecording(from: host.contentView!)
         XCTAssertTrue(recorder.isRecording)
@@ -716,7 +794,7 @@ final class KeyRecorderPermissionTests: XCTestCase {
         var ends = 0
         let recorder = KeyRecorder(environment: KeyRecorderEnvironment(
             isAuthorized: { true }, createCapture: { _, _ in throw Interceptor.InterceptorError.eventTapCreationFailed },
-            beginHardwareRecording: {}, endHardwareRecording: { ends += 1 }
+            beginHardwareRecording: { _ in }, endHardwareRecording: { ends += 1 }
         ))
         recorder.startRecording(from: host.contentView!)
         XCTAssertFalse(recorder.isRecording)
@@ -727,7 +805,7 @@ final class KeyRecorderPermissionTests: XCTestCase {
         var creations = 0
         let recorder = KeyRecorder(environment: KeyRecorderEnvironment(
             isAuthorized: { false }, createCapture: { _, _ in creations += 1; return Capture() },
-            beginHardwareRecording: {}, endHardwareRecording: {}
+            beginHardwareRecording: { _ in }, endHardwareRecording: {}
         ))
         recorder.startRecording(from: host.contentView!)
         XCTAssertFalse(recorder.isRecording)

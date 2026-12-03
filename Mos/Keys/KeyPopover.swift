@@ -8,15 +8,18 @@
 
 import Cocoa
 
-class KeyPopover: NSObject {
+class KeyPopover: NSObject, NSPopoverDelegate {
     private enum RecordingHint {
         case escape
+        case primaryButtons
         case duplicate
 
         var localizedText: String {
             switch self {
             case .escape:
                 return NSLocalizedString("Press ESC to cancel recording", comment: "ESC hint in key recording popover")
+            case .primaryButtons:
+                return NSLocalizedString("monitor-button-capture-note", comment: "Primary clicks are reserved")
             case .duplicate:
                 return NSLocalizedString("button-recording-duplicate-hint", comment: "Duplicate key hint in key recording popover")
             }
@@ -25,6 +28,7 @@ class KeyPopover: NSObject {
 
     // MARK: - Properties
     private var popover: NSPopover?
+    var onDismiss: (() -> Void)?
     var keyPreview: KeyPreview!
     private var hintLabel: NSTextField?
     private var hintHeightConstraint: NSLayoutConstraint?
@@ -39,16 +43,24 @@ class KeyPopover: NSObject {
 
     // MARK: - Visibility
     /// 显示录制 popover
-    func show(at sourceView: NSView) {
+    func show(at sourceView: NSView, excludingPrimaryButtons: Bool = false) {
         hide() // 确保之前的 popover 被关闭
         setupPopover()
+        if excludingPrimaryButtons { showHint(.primaryButtons) }
         popover?.show(relativeTo: sourceView.bounds, of: sourceView, preferredEdge: .maxY)
     }
 
     /// 隐藏 popover
     func hide() {
+        popover?.delegate = nil
         popover?.close()
         popover = nil
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        guard let closed = notification.object as? NSPopover, closed === popover else { return }
+        popover = nil
+        onDismiss?()
     }
 
     // MARK: - Public Methods
@@ -68,7 +80,10 @@ class KeyPopover: NSObject {
 
         label.stringValue = hint.localizedText
         hintBottomConstraint?.constant = -visibleHintBottomPadding
-        guard heightConstraint.constant == 0 else { return }
+        guard heightConstraint.constant == 0 else {
+            updatePopoverContentSize()
+            return
+        }
 
         guard popover?.isShown == true else {
             label.alphaValue = 1
@@ -157,6 +172,7 @@ class KeyPopover: NSObject {
             keyPreview.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
 
             // 录制提示约束
+            hintLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 8),
             hintLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             hintLabel.topAnchor.constraint(equalTo: keyPreview.bottomAnchor, constant: 4),
             bottomConstraint,
@@ -174,6 +190,7 @@ class KeyPopover: NSObject {
         newPopover.contentViewController = NSViewController()
         newPopover.contentViewController?.view = getContentView()
         newPopover.behavior = .transient
+        newPopover.delegate = self
         popover = newPopover
     }
 }
