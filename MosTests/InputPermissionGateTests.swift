@@ -706,13 +706,22 @@ final class KeyRecorderPermissionTests: XCTestCase {
         wait(for: [delivered], timeout: 1)
     }
 
-    private func click(_ type: NSEvent.EventType, in window: NSWindow, flags: NSEvent.ModifierFlags = []) throws {
+    private func click(_ type: NSEvent.EventType, in window: NSWindow, flags: NSEvent.ModifierFlags = [],
+                       generatedByMos: Bool = false) throws {
         let event = try XCTUnwrap(NSEvent.mouseEvent(
             with: type, location: NSPoint(x: 20, y: 20), modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
             context: nil, eventNumber: 1, clickCount: 1, pressure: 1
         ))
-        NSApp.sendEvent(event)
+        if generatedByMos {
+            let raw = try XCTUnwrap(event.cgEvent)
+            raw.setIntegerValueField(.eventSourceUserData, value: MosEventMarker.syntheticCustom)
+            let marked = try XCTUnwrap(NSEvent(cgEvent: raw))
+            XCTAssertTrue(marked.window === window)
+            NSApp.sendEvent(marked)
+        } else {
+            NSApp.sendEvent(event)
+        }
     }
 
     private func expectedHint(at count: Int, reason: KeyPopover.RecordingHint) -> String? {
@@ -765,7 +774,19 @@ final class KeyRecorderPermissionTests: XCTestCase {
         let popover = try XCTUnwrap(recorder.testingPopover)
         XCTAssertTrue(popover.testingIsShown)
         XCTAssertNil(popover.testingHintText)
-        var inputs: [NSEvent.EventType] = [.leftMouseDown]
+        XCTAssertEqual(target.received, [.leftMouseDown])
+        var generatedEventsSeen = 0
+        let monitor = try XCTUnwrap(NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { event in
+            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == MosEventMarker.syntheticCustom {
+                generatedEventsSeen += 1
+            }
+            return event
+        })
+        defer { NSEvent.removeMonitor(monitor) }
+        for _ in 0..<5 { try click(.rightMouseDown, in: host, generatedByMos: true) }
+        XCTAssertEqual(generatedEventsSeen, 5)
+        XCTAssertNil(popover.testingHintText)
+        var inputs = target.received
         for n in 1...11 {
             if n == 4 { try sendKey(KeyCode.shiftL, flags: .maskShift, type: .flagsChanged) }
             if n == 6 { try sendKey(KeyCode.shiftL, type: .flagsChanged) }

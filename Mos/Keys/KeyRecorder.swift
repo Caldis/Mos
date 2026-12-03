@@ -301,7 +301,8 @@ class KeyRecorder: NSObject {
         // Primary buttons stay outside the Quartz tap and Logitech diversion.
         // Observe clicks already delivered to Mos and preserve their normal AppKit action.
         primaryClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak window] event in
-            guard let self, self.isRecording, !self.isRecorded, let clicked = event.window else { return event }
+            guard let self, self.isRecording, !self.isRecorded, let clicked = event.window,
+                  event.cgEvent?.getIntegerValueField(.eventSourceUserData) != MosEventMarker.syntheticCustom else { return event }
             if clicked === window || clicked === self.keyPopover?.keyPreview.window {
                 self.rejectInput(.primaryButtons)
             } else {
