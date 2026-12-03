@@ -1246,7 +1246,7 @@ final class ButtonBindingTests: XCTestCase {
         let popover = KeyPopover()
         popover.testingPrepareContent()
 
-        popover.showDuplicateHint()
+        popover.showHint(.duplicate)
 
         XCTAssertEqual(
             popover.testingHintText,

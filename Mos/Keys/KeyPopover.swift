@@ -9,8 +9,9 @@
 import Cocoa
 
 class KeyPopover: NSObject, NSPopoverDelegate {
-    private enum RecordingHint {
+    enum RecordingHint {
         case escape
+        case modifierFirst
         case primaryButtons
         case duplicate
 
@@ -18,6 +19,8 @@ class KeyPopover: NSObject, NSPopoverDelegate {
             switch self {
             case .escape:
                 return NSLocalizedString("Press ESC to cancel recording", comment: "ESC hint in key recording popover")
+            case .modifierFirst:
+                return NSLocalizedString("button-recording-modifier-first", comment: "Prompt to press a modifier before an ordinary key when recording a button binding")
             case .primaryButtons:
                 return NSLocalizedString("monitor-button-capture-note", comment: "Primary clicks are reserved")
             case .duplicate:
@@ -36,17 +39,15 @@ class KeyPopover: NSObject, NSPopoverDelegate {
     private var contentView: NSView?
 
     // MARK: - Constants
-    private let baseHeight: CGFloat = 45
     private let hintHeight: CGFloat = 18
     private let hiddenHintBottomPadding: CGFloat = 10
     private let visibleHintBottomPadding: CGFloat = 5
 
     // MARK: - Visibility
     /// 显示录制 popover
-    func show(at sourceView: NSView, excludingPrimaryButtons: Bool = false) {
+    func show(at sourceView: NSView, behavior: NSPopover.Behavior = .transient) {
         hide() // 确保之前的 popover 被关闭
-        setupPopover()
-        if excludingPrimaryButtons { showHint(.primaryButtons) }
+        setupPopover(behavior: behavior)
         popover?.show(relativeTo: sourceView.bounds, of: sourceView, preferredEdge: .maxY)
     }
 
@@ -64,43 +65,26 @@ class KeyPopover: NSObject, NSPopoverDelegate {
     }
 
     // MARK: - Public Methods
-    /// 显示 ESC 退出提示
-    func showEscHint() {
-        showHint(.escape)
-    }
+    func showHint(_ hint: RecordingHint?) {
+        guard let label = hintLabel, let height = hintHeightConstraint else { return }
+        let text = hint?.localizedText ?? ""
+        guard label.stringValue != text else { return }
 
-    /// 显示重复录制提示
-    func showDuplicateHint() {
-        showHint(.duplicate)
-    }
-
-    private func showHint(_ hint: RecordingHint) {
-        guard let label = hintLabel,
-              let heightConstraint = hintHeightConstraint else { return }
-
-        label.stringValue = hint.localizedText
-        hintBottomConstraint?.constant = -visibleHintBottomPadding
-        guard heightConstraint.constant == 0 else {
-            updatePopoverContentSize()
-            return
-        }
-
-        guard popover?.isShown == true else {
+        let wasHidden = label.isHidden
+        label.stringValue = text
+        label.isHidden = hint == nil
+        height.constant = hint == nil ? 0 : hintHeight
+        hintBottomConstraint?.constant = -(hint == nil ? hiddenHintBottomPadding : visibleHintBottomPadding)
+        updatePopoverContentSize()
+        if wasHidden, hint != nil, popover?.isShown == true {
+            label.alphaValue = 0
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = ANIMATION.duration
+                label.animator().alphaValue = 1
+            }
+        } else {
             label.alphaValue = 1
-            heightConstraint.constant = hintHeight
-            updatePopoverContentSize()
-            return
         }
-
-        // 动画展开提示
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = ANIMATION.duration
-            context.allowsImplicitAnimation = true
-            label.animator().alphaValue = 1
-            heightConstraint.animator().constant = hintHeight
-        }, completionHandler: { [weak self] in
-            self?.updatePopoverContentSize()
-        })
     }
 
 #if DEBUG
@@ -109,8 +93,11 @@ class KeyPopover: NSObject, NSPopoverDelegate {
         setupPopover()
     }
 
+    var testingIsShown: Bool { popover?.isShown == true }
+
     var testingHintText: String? {
-        hintLabel?.stringValue
+        guard let label = hintLabel, !label.isHidden, hintHeightConstraint?.constant == hintHeight else { return nil }
+        return label.stringValue
     }
 
     var testingHintFontPointSize: CGFloat? {
@@ -143,12 +130,12 @@ class KeyPopover: NSObject, NSPopoverDelegate {
         keyPreview = KeyPreview()
         keyPreview.translatesAutoresizingMaskIntoConstraints = false
         // 创建录制提示标签
-        let hintLabel = NSTextField(labelWithString: RecordingHint.escape.localizedText)
+        let hintLabel = NSTextField(labelWithString: "")
         hintLabel.font = NSFont.systemFont(ofSize: 10)
         hintLabel.textColor = NSColor.secondaryLabelColor
         hintLabel.alignment = .center
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
-        hintLabel.alphaValue = 0
+        hintLabel.isHidden = true
         hintLabel.setContentHuggingPriority(.required, for: .vertical)
         self.hintLabel = hintLabel
 
@@ -185,11 +172,11 @@ class KeyPopover: NSObject, NSPopoverDelegate {
         return view
     }
 
-    private func setupPopover() {
+    private func setupPopover(behavior: NSPopover.Behavior = .transient) {
         let newPopover = NSPopover()
         newPopover.contentViewController = NSViewController()
         newPopover.contentViewController?.view = getContentView()
-        newPopover.behavior = .transient
+        newPopover.behavior = behavior
         newPopover.delegate = self
         popover = newPopover
     }

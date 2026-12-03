@@ -681,6 +681,176 @@ final class KeyRecorderPermissionTests: XCTestCase {
         func stop() { stops += 1 }
     }
 
+    private var captureHandler: Interceptor.Handler?
+
+    private func makeRecorder() -> KeyRecorder {
+        KeyRecorder(environment: KeyRecorderEnvironment(
+            isAuthorized: { true },
+            createCapture: { [weak self] _, callback in self?.captureHandler = callback; return Capture() },
+            beginHardwareRecording: { _ in }, endHardwareRecording: {}
+        ))
+    }
+
+    // Feed only the test recorder. No events enter the system input stream.
+    private func sendKey(_ code: UInt16, flags: CGEventFlags = [], repeatKey: Bool = false,
+                         type: CGEventType = .keyDown) throws {
+        let handler = try XCTUnwrap(captureHandler)
+        let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true))
+        event.type = type
+        event.flags = flags
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: repeatKey ? 1 : 0)
+        let proxy = OpaquePointer(Unmanaged.passUnretained(self).toOpaque())
+        _ = handler(proxy, type, event, nil)
+        let delivered = expectation(description: "Recorder processed its queued event")
+        DispatchQueue.main.async { delivered.fulfill() }
+        wait(for: [delivered], timeout: 1)
+    }
+
+    private func click(_ type: NSEvent.EventType, in window: NSWindow, flags: NSEvent.ModifierFlags = []) throws {
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: type, location: NSPoint(x: 20, y: 20), modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+        ))
+        NSApp.sendEvent(event)
+    }
+
+    private func expectedHint(at count: Int, reason: KeyPopover.RecordingHint) -> String? {
+        switch count {
+        case 1...4: return nil
+        case 5...9: return reason.localizedText
+        default: return KeyPopover.RecordingHint.escape.localizedText
+        }
+    }
+
+    func testPlainKeysGiveTheModifierHintOnFiveAndEscapeOnTen() throws {
+        host.ignoresMouseEvents = true
+        host.orderBack(nil)
+        let recorder = makeRecorder()
+        recorder.startRecording(from: host.contentView!)
+        defer { recorder.stopRecording() }
+        let popover = try XCTUnwrap(recorder.testingPopover)
+        XCTAssertNil(popover.testingHintText)
+        for n in 1...11 {
+            try sendKey(0)
+            for _ in 0..<2 { try sendKey(0, repeatKey: true) }
+            XCTAssertEqual(popover.testingHintText, expectedHint(at: n, reason: .modifierFirst), "press \(n)")
+            XCTAssertNotNil(popover.keyPreview.arrangedSubviews.last?.layer?.animation(forKey: "shakeWarning"))
+            XCTAssertTrue(recorder.isRecording)
+        }
+        try sendKey(KeyCode.escape)
+        XCTAssertFalse(recorder.isRecording)
+    }
+
+    func testPrimaryClicksKeepThePopoverOpenAndReachTheOriginatingWindow() throws {
+        final class ClickView: NSView {
+            var received: [NSEvent.EventType] = []
+            var startOnMouseDown: ((NSView) -> Void)?
+            override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+            override func mouseDown(with event: NSEvent) {
+                received.append(event.type)
+                startOnMouseDown?(self)
+                startOnMouseDown = nil
+            }
+            override func rightMouseDown(with event: NSEvent) { received.append(event.type) }
+        }
+        let target = ClickView(frame: try XCTUnwrap(host.contentView).bounds)
+        host.contentView = target
+        host.ignoresMouseEvents = true
+        host.orderBack(nil)
+        let recorder = makeRecorder()
+        target.startOnMouseDown = { recorder.startRecording(from: $0) }
+        try click(.leftMouseDown, in: host)
+        defer { recorder.stopRecording() }
+        let popover = try XCTUnwrap(recorder.testingPopover)
+        XCTAssertTrue(popover.testingIsShown)
+        XCTAssertNil(popover.testingHintText)
+        var inputs: [NSEvent.EventType] = [.leftMouseDown]
+        for n in 1...11 {
+            if n == 4 { try sendKey(KeyCode.shiftL, flags: .maskShift, type: .flagsChanged) }
+            if n == 6 { try sendKey(KeyCode.shiftL, type: .flagsChanged) }
+            let type: NSEvent.EventType = n.isMultiple(of: 2) ? .rightMouseDown : .leftMouseDown
+            let modifiers: NSEvent.ModifierFlags = n.isMultiple(of: 3) ? [.shift, .command] : []
+            try click(type, in: host, flags: modifiers)
+            inputs.append(type)
+            XCTAssertEqual(popover.testingHintText, expectedHint(at: n, reason: .primaryButtons), "click \(n)")
+            XCTAssertNotNil(popover.keyPreview.arrangedSubviews.last?.layer?.animation(forKey: "shakeWarning"))
+            XCTAssertTrue(popover.testingIsShown)
+            XCTAssertTrue(recorder.isRecording)
+        }
+        XCTAssertEqual(target.received, inputs)
+        recorder.stopRecording()
+        XCTAssertFalse(popover.testingIsShown)
+        try click(.leftMouseDown, in: host)
+        XCTAssertEqual(target.received.count, inputs.count + 1)
+    }
+
+    func testPrimaryClicksInsideTheBubbleCanBeFollowedByAFunctionKey() throws {
+        final class Delegate: KeyRecorderDelegate {
+            var codes: [UInt16] = []
+            func onEventRecorded(_ recorder: KeyRecorder, didRecordEvent event: InputEvent, isDuplicate: Bool) {
+                codes.append(event.code)
+            }
+        }
+        host.ignoresMouseEvents = true
+        host.orderBack(nil)
+        let recorder = makeRecorder()
+        let delegate = Delegate()
+        recorder.delegate = delegate
+        recorder.startRecording(from: host.contentView!)
+        defer { recorder.stopRecording() }
+        let popover = try XCTUnwrap(recorder.testingPopover)
+        let bubbleWindow = try XCTUnwrap(popover.keyPreview.window)
+        for _ in 0..<10 { try click(.rightMouseDown, in: bubbleWindow, flags: .option) }
+        XCTAssertTrue(popover.testingIsShown)
+        XCTAssertEqual(popover.testingHintText, KeyPopover.RecordingHint.escape.localizedText)
+        XCTAssertTrue(delegate.codes.isEmpty)
+        try sendKey(KeyCode.F1)
+        XCTAssertEqual(delegate.codes, [KeyCode.F1])
+        XCTAssertNil(popover.testingHintText)
+    }
+
+    func testChangingInputOrPressingAModifierStartsANewKeyboardStreak() throws {
+        let recorder = makeRecorder()
+        host.ignoresMouseEvents = true
+        host.orderBack(nil)
+        recorder.startRecording(from: host.contentView!)
+        defer { recorder.stopRecording() }
+        let popover = try XCTUnwrap(recorder.testingPopover)
+        for _ in 0..<5 { try sendKey(0) }
+        XCTAssertEqual(popover.testingHintText, KeyPopover.RecordingHint.modifierFirst.localizedText)
+        try click(.rightMouseDown, in: host)
+        XCTAssertNil(popover.testingHintText)
+        for n in 1...5 {
+            try sendKey(0)
+            XCTAssertEqual(popover.testingHintText, expectedHint(at: n, reason: .modifierFirst))
+        }
+        try sendKey(KeyCode.shiftL, flags: .maskShift, type: .flagsChanged)
+        XCTAssertNil(popover.testingHintText)
+        try sendKey(KeyCode.shiftL, type: .flagsChanged)
+        for _ in 0..<4 { try sendKey(0) }
+        XCTAssertNil(popover.testingHintText)
+        try sendKey(0, flags: .maskShift)
+        XCTAssertNil(popover.keyPreview.arrangedSubviews.last?.layer?.animation(forKey: "shakeWarning"))
+        XCTAssertNil(popover.testingHintText)
+    }
+
+    func testEndingTheBindingContextReleasesCaptureAndResetsHints() throws {
+        let recorder = makeRecorder()
+        for (name, object): (Notification.Name, AnyObject) in [
+            (NSApplication.didResignActiveNotification, NSApp), (NSWindow.willMiniaturizeNotification, host),
+            (NSWindow.willCloseNotification, host)
+        ] {
+            recorder.startRecording(from: host.contentView!)
+            let popover = try XCTUnwrap(recorder.testingPopover)
+            XCTAssertNil(popover.testingHintText)
+            for _ in 0..<5 { try sendKey(0) }
+            XCTAssertEqual(popover.testingHintText, KeyPopover.RecordingHint.modifierFirst.localizedText)
+            NotificationCenter.default.post(name: name, object: object)
+            XCTAssertFalse(recorder.isRecording)
+        }
+    }
+
     func testDelayedDisableNoticeKeepsEnabledCaptureUntilItActuallyStops() throws {
         let capture = Capture()
         var handler: Interceptor.Handler?

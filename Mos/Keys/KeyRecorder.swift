@@ -80,8 +80,9 @@ class KeyRecorder: NSObject {
     private var recordingGeneration = UUID()
     private var isRecorded = false // 是否已经记录过 (每次启动只记录一个按键
     private var recordTimeoutTimer: Timer? // 超时保护定时器
-    private var invalidKeyPressCount = 0 // 无效按键计数
-    private let invalidKeyThreshold = 5 // 显示 ESC 提示的阈值
+    private var previousRejection: KeyPopover.RecordingHint?
+    private var consecutiveRejections = 0
+    private var primaryClickMonitor: Any?
     private var recordingMode: KeyRecordingMode = .combination // 当前录制模式
     private var hidEventObserver: NSObjectProtocol?  // HID++ 事件监听 (录制期间)
     // Adaptive mode state
@@ -116,6 +117,9 @@ class KeyRecorder: NSObject {
 
     // UI 组件
     private var keyPopover: KeyPopover?
+    #if DEBUG
+    var testingPopover: KeyPopover? { keyPopover }
+    #endif
     
     // MARK: - Life Cycle
     init(environment: KeyRecorderEnvironment = KeyRecorderEnvironment()) {
@@ -166,7 +170,11 @@ class KeyRecorder: NSObject {
                 self.stopRecording()
             }
         }
-        keyPopover?.show(at: sourceView, excludingPrimaryButtons: mode == .combination)
+        keyPopover?.show(at: sourceView, behavior: mode == .combination ? .applicationDefined : .transient)
+        guard isRecording, recordingGeneration == generation else { return }
+        if mode == .combination, let window = sourceView.window {
+            observeBindingWindow(window)
+        }
         // BLE 通信有延迟，显示面板后再接管可录制的 Logitech 按键
         DispatchQueue.main.async { [weak self] in
             guard let self = self, self.isRecording, self.recordingGeneration == generation else { return }
@@ -195,9 +203,9 @@ class KeyRecorder: NSObject {
                 name: KeyRecorder.CANCEL_NOTI_NAME,
                 object: nil
             )
-            NotificationCenter.default.addObserver(self, selector: #selector(permissionChanged),
+            NotificationCenter.default.addObserver(self, selector: #selector(recordingContextEnded(_:)),
                                                    name: .mosInputPermissionChanged, object: nil)
-            NotificationCenter.default.addObserver(self, selector: #selector(permissionChanged),
+            NotificationCenter.default.addObserver(self, selector: #selector(recordingContextEnded(_:)),
                                                    name: .mosAccessibilityPermissionLost, object: nil)
             // 启动拦截器
             interceptor = try environment.createCapture(eventMask, { [weak self] (proxy, type, event, refcon) in
@@ -237,6 +245,9 @@ class KeyRecorder: NSObject {
                             )
                         }
                     case .keyDown:
+                        if self.recordingMode == .combination && event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
+                            return nil
+                        }
                         // ESC键特殊处理：取消录制
                         if recordedEvent.keyCode == KeyCode.escape {
                             DispatchQueue.main.async { [weak self] in
@@ -285,6 +296,39 @@ class KeyRecorder: NSObject {
             stopRecording()
         }
     }
+
+    private func observeBindingWindow(_ window: NSWindow) {
+        // Primary buttons stay outside the Quartz tap and Logitech diversion.
+        // Observe clicks already delivered to Mos and preserve their normal AppKit action.
+        primaryClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak window] event in
+            guard let self, self.isRecording, !self.isRecorded, let clicked = event.window else { return event }
+            if clicked === window || clicked === self.keyPopover?.keyPreview.window {
+                self.rejectInput(.primaryButtons)
+            } else {
+                self.stopRecording()
+            }
+            return event
+        }
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(recordingContextEnded(_:)), name: NSApplication.didResignActiveNotification, object: NSApp)
+        center.addObserver(self, selector: #selector(recordingContextEnded(_:)), name: NSWindow.willCloseNotification, object: window)
+        center.addObserver(self, selector: #selector(recordingContextEnded(_:)), name: NSWindow.willMiniaturizeNotification, object: window)
+    }
+
+    private func rejectInput(_ reason: KeyPopover.RecordingHint) {
+        if previousRejection != reason {
+            consecutiveRejections = 0
+            previousRejection = reason
+        }
+        consecutiveRejections += 1
+        keyPopover?.keyPreview.shakeWarning()
+        switch consecutiveRejections {
+        case 1..<5: keyPopover?.showHint(nil)
+        case 5..<10: keyPopover?.showHint(reason)
+        default: keyPopover?.showHint(.escape)
+        }
+    }
+
     // 修饰键变化处理
     @objc private func handleModifierFlagsChanged(_ notification: NSNotification) {
         guard isRecording && !isRecorded else { return }
@@ -309,6 +353,11 @@ class KeyRecorder: NSObject {
         // 组合键模式：如果有修饰键被按下，刷新超时定时器给用户更多时间
         let hasActiveModifiers = event.hasModifiers
         if hasActiveModifiers {
+            if previousRejection == .modifierFirst {
+                previousRejection = nil
+                consecutiveRejections = 0
+                keyPopover?.showHint(nil)
+            }
             startTimeoutTimer()
             NSLog("[EventRecorder] Modifier key pressed, timeout timer refreshed")
         }
@@ -486,7 +535,7 @@ class KeyRecorder: NSObject {
         stopRecording()
     }
     @objc private func handleRecordedEvent(_ notification: NSNotification) {
-        guard isRecording else { return }
+        guard isRecording && !isRecorded else { return }
 
         // 统一转换为 InputEvent
         // 注意: 先检查 InputEvent (value type), 再检查 CGEvent (CoreFoundation type)
@@ -517,16 +566,16 @@ class KeyRecorder: NSObject {
             isValid = mosEvent.isRecordableAsAdaptive
         }
         guard isValid else {
-            NSLog("[EventRecorder] Invalid event ignored")
-            keyPopover?.keyPreview.shakeWarning()
-            invalidKeyPressCount += 1
-            if invalidKeyPressCount >= invalidKeyThreshold {
-                keyPopover?.showEscHint()
+            if recordingMode == .combination && mosEvent.isKeyboardEvent {
+                rejectInput(.modifierFirst)
+            } else if recordingMode != .adaptive && mosEvent.isMouseEvent {
+                rejectInput(.primaryButtons)
+            } else {
+                rejectInput(.escape)
             }
             return
         }
 
-        guard !isRecorded else { return }
         isRecorded = true
 
         let isNew = self.delegate?.validateRecordedEvent(self, event: mosEvent) ?? true
@@ -535,9 +584,7 @@ class KeyRecorder: NSObject {
 
         keyPopover?.keyPreview
             .update(from: mosEvent.displayComponents, status: status)
-        if isDuplicate {
-            keyPopover?.showDuplicateHint()
-        }
+        keyPopover?.showHint(isDuplicate ? .duplicate : nil)
         self.delegate?.onEventRecorded(self, didRecordEvent: mosEvent, isDuplicate: isDuplicate)
 
         let generation = recordingGeneration
@@ -547,7 +594,7 @@ class KeyRecorder: NSObject {
         }
     }
 
-    @objc private func permissionChanged() { stopRecording() }
+    @objc private func recordingContextEnded(_ notification: Notification) { stopRecording() }
 
     // 停止记录
     func stopRecording() {
@@ -556,7 +603,8 @@ class KeyRecorder: NSObject {
         let didRecord = isRecorded
         isRecording = false
         isRecorded = false
-        invalidKeyPressCount = 0
+        previousRejection = nil
+        consecutiveRejections = 0
         recordingGeneration = UUID()
         // Release the filtering tap before animations or delegate callbacks.
         interceptor?.stop()
@@ -575,14 +623,11 @@ class KeyRecorder: NSObject {
         adaptiveState = .idle
         previousAdaptiveFlags = []
         modifierReleaseTimestamps.removeAll()
-        // 取消通知和监听
-        interceptor?.stop()
-        interceptor = nil
-        NotificationCenter.default.removeObserver(self, name: KeyRecorder.FINISH_NOTI_NAME, object: nil)
-        NotificationCenter.default.removeObserver(self, name: KeyRecorder.FLAG_CHANGE_NOTI_NAME, object: nil)
-        NotificationCenter.default.removeObserver(self, name: KeyRecorder.CANCEL_NOTI_NAME, object: nil)
-        NotificationCenter.default.removeObserver(self, name: .mosInputPermissionChanged, object: nil)
-        NotificationCenter.default.removeObserver(self, name: .mosAccessibilityPermissionLost, object: nil)
+        if let monitor = primaryClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            primaryClickMonitor = nil
+        }
+        NotificationCenter.default.removeObserver(self)
         if let observer = hidEventObserver {
             NotificationCenter.default.removeObserver(observer)
             hidEventObserver = nil
