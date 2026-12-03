@@ -193,12 +193,13 @@ final class InputPermissionMonitorTests: XCTestCase {
     func testFailedRetryCannotExtendLeaseAndNextSuccessRecovers() throws {
         let retry = expectation(description: "Failure gets one retry")
         let release = expectation(description: "Resource released at the original deadline")
-        let recover = DispatchSemaphore(value: 0)
+        let restored = DispatchGroup()
+        restored.enter()
         var calls = 0
         let monitor = InputPermissionMonitor(probeInterval: 0.18, leaseDuration: 0.75, sample: {
             calls += 1
             if calls == 3 { retry.fulfill() }
-            return calls == 1 || recover.wait(timeout: .now()) == .success
+            return calls == 1 || restored.wait(timeout: .now()) == .success
         }, notificationCenter: center)
         let grant = expectState(.available, in: monitor)
         defer { monitor.stop() }
@@ -215,7 +216,7 @@ final class InputPermissionMonitorTests: XCTestCase {
         wait(for: [release], timeout: 2)
         XCTAssertEqual(monitor.gate.state, .unavailable)
         let recovered = expectState(.available, in: monitor)
-        recover.signal()
+        restored.leave()
         monitor.requestCheck()
         wait(for: [recovered], timeout: 2)
     }
