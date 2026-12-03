@@ -10,8 +10,6 @@ import Cocoa
 
 class IntroductionViewController: NSViewController {
 
-    // 辅助功能权限检查器
-    var accessibilityPermissionsCheckerTimer: Timer?
     // 帮助弹窗
     var isViewFirstActive = true
     var isHelpPopoverShowed = false
@@ -21,18 +19,12 @@ class IntroductionViewController: NSViewController {
     // 设置手动打开标识的方法
     func setManuallyOpened(_ manually: Bool) {
         isManuallyOpened = manually
-        // 如果是手动打开，停止现有的定时器
-        if manually {
-            accessibilityPermissionsCheckerTimer?.invalidate()
-            accessibilityPermissionsCheckerTimer = nil
-        }
-        // 更新按钮状态
-        updateButtonState()
+        if isViewLoaded { updateButtonState() }
     }
     
     // 更新按钮状态
     func updateButtonState() {
-        if AXIsProcessTrusted() {
+        if InputPermissionMonitor.shared.isAuthorized {
             // 如果有权限
             authButton.title = NSLocalizedString("Authorized", comment: "")
             authButton.isEnabled = false
@@ -49,19 +41,14 @@ class IntroductionViewController: NSViewController {
     // UI Elements
     @IBOutlet weak var authButton: NSButton!
     
-    override func viewDidLoad() {
-        // 初始化按钮状态
+    override func viewWillAppear() {
+        super.viewWillAppear()
         updateButtonState()
-        // 只有在非手动打开的情况下才启动权限检测定时器
-        if !isManuallyOpened {
-            accessibilityPermissionsCheckerTimer = Timer.scheduledTimer(
-                timeInterval: 1.0,
-                target: self,
-                selector: #selector(accessibilityPermissionsChecker(_:)),
-                userInfo: nil,
-                repeats: true
-            )
-        }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(permissionChanged),
+            name: .mosInputPermissionChanged, object: nil
+        )
+        InputPermissionMonitor.shared.requestCheck()
         // 检查获得焦点
         NotificationCenter.default.addObserver(
             self,
@@ -72,8 +59,8 @@ class IntroductionViewController: NSViewController {
     }
     
     override func viewWillDisappear() {
+        super.viewWillDisappear()
         NotificationCenter.default.removeObserver(self)
-        accessibilityPermissionsCheckerTimer?.invalidate()
     }
     
     @IBAction func handleHelpButtonClick(_ sender: Any) {
@@ -109,17 +96,10 @@ extension IntroductionViewController {
  */
 extension IntroductionViewController {
     // 检查是否有访问 accessibility 权限, 并设置对应按钮
-    @objc func accessibilityPermissionsChecker(_ timer: Timer) {
-        // 更新按钮状态
+    @objc private func permissionChanged() {
         updateButtonState()
-        // 如果有权限
-        if AXIsProcessTrusted() {
-            // 关闭检测
-            accessibilityPermissionsCheckerTimer?.invalidate()
-            // 只有在非手动打开的情况下才关闭窗口
-            if !isManuallyOpened {
-                view.window?.close()
-            }
+        if InputPermissionMonitor.shared.isAuthorized && !isManuallyOpened {
+            view.window?.close()
         }
     }
     // 请求获取权限

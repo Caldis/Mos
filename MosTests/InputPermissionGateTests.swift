@@ -3,66 +3,92 @@ import Cocoa
 @testable import Mos_Debug
 
 final class InputPermissionProbeTests: XCTestCase {
-    func testFreshChildExitStatusControlsAuthorization() {
-        func shell(_ script: String) -> InputPermissionProbe.Result {
-            InputPermissionProbe.run(executable: URL(fileURLWithPath: "/bin/sh"),
-                                     arguments: ["-c", script], timeout: .seconds(1))
-        }
-        for access in [InputPermissionProbe.Access.granted, .denied, .notDetermined] {
-            XCTAssertEqual(shell("exit \(access.rawValue)"), .access(access))
-        }
-        for outcome in [shell("exit 1"), shell("kill -TERM $$"),
-                        InputPermissionProbe.run(executable: URL(fileURLWithPath: "/usr/bin/MosMissingProbe"),
-                                                 arguments: [], timeout: .seconds(1))] {
-            guard case .unavailable = outcome else { return XCTFail("Unexpected decision: \(outcome)") }
-        }
+    func testTemporaryTapMatchesOnlyTheNullEvent() {
+        XCTAssertEqual(InputPermissionProbe.eventMask, CGEventMask(1) << CGEventType.null.rawValue)
+        XCTAssertEqual(InputPermissionProbe.eventMask, 1)
     }
 
-    func testSuccessfulChildIsRecognizedWhenItsExitNotificationIsLate() {
-        let queue = DispatchQueue(label: "MosTests.delayed-exit-notification")
-        queue.suspend()
-        defer { queue.resume() }
-        let result = InputPermissionProbe.run(executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["0.05"],
-                                              timeout: .milliseconds(350), exitNotificationQueue: queue)
-        XCTAssertEqual(result, .access(.granted))
+    func testAuthorizedHostCanCheckRepeatedlyWithoutLeavingEventTaps() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MOS_TEST_NULL_PERMISSION"] == "1",
+                          "Requires a signed test host with existing Accessibility access")
+        func ownTaps() -> Set<UInt32> {
+            var count: UInt32 = 0
+            XCTAssertEqual(CGGetEventTapList(0, nil, &count), .success)
+            var taps = Array(repeating: CGEventTapInformation(), count: Int(count) + 16)
+            XCTAssertEqual(CGGetEventTapList(UInt32(taps.count), &taps, &count), .success)
+            return Set(taps.prefix(Int(count)).filter { $0.tappingProcess == getpid() }.map(\.eventTapID))
+        }
+        let before = ownTaps()
+        for _ in 0..<100 { XCTAssertTrue(InputPermissionProbe.sample()) }
+        XCTAssertEqual(ownTaps(), before)
     }
 
-    func testTimedOutChildIsReapedBeforeTheNextProbe() throws {
-        let pidFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: pidFile) }
-
-        let started = ProcessInfo.processInfo.systemUptime
-        let script = "printf '%s' \"$$\" > \"$1\"; exec /bin/sleep 30"
-        let result = InputPermissionProbe.run(executable: URL(fileURLWithPath: "/bin/sh"),
-                                              arguments: ["-c", script, "probe-test", pidFile.path],
-                                              timeout: .milliseconds(250))
-        XCTAssertEqual(result, .unavailable("helper timed out"))
-        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 3)
-        let pid = try XCTUnwrap(pid_t(String(contentsOf: pidFile, encoding: .utf8)))
-        XCTAssertEqual(kill(pid, 0), -1)
-        XCTAssertEqual(errno, ESRCH)
-        XCTAssertEqual(InputPermissionProbe.run(executable: URL(fileURLWithPath: "/usr/bin/true"),
-                                                arguments: [], timeout: .seconds(1)), .access(.granted))
+    func testRealNullTapSurvivesOneMissAndIsInvalidatedWhileRenewalIsBlocked() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MOS_TEST_NULL_PERMISSION"] == "1",
+                          "Requires a signed test host with existing Accessibility access")
+        let center = NotificationCenter()
+        let renewed = expectation(description: "Real check recovers on retry")
+        let blocked = expectation(description: "Next renewal blocks")
+        let released = expectation(description: "Actual registered tap is invalidated")
+        let unblock = DispatchSemaphore(value: 0)
+        var samples = 0
+        let monitor = InputPermissionMonitor(probeInterval: 0.25, leaseDuration: 1.0, sample: {
+            samples += 1
+            switch samples {
+            case 2: return false
+            case 3:
+                let available = InputPermissionProbe.sample()
+                XCTAssertTrue(available)
+                renewed.fulfill()
+                return available
+            case 4:
+                blocked.fulfill()
+                _ = unblock.wait(timeout: .now() + 5)
+            default: break
+            }
+            return InputPermissionProbe.sample()
+        }, notificationCenter: center)
+        let grant = XCTNSNotificationExpectation(name: .mosInputPermissionChanged, object: nil, notificationCenter: center)
+        grant.handler = { _ in monitor.isAuthorized }
+        defer { monitor.stop(); unblock.signal() }
+        monitor.start()
+        wait(for: [grant], timeout: 3)
+        let tap = try XCTUnwrap(CGEvent.tapCreate(
+            tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .defaultTap,
+            eventsOfInterest: InputPermissionProbe.eventMask,
+            callback: { _, _, event, _ in Unmanaged.passUnretained(event) }, userInfo: nil
+        ))
+        defer { CFMachPortInvalidate(tap) }
+        XCTAssertNotNil(monitor.gate.register(activate: {}, release: {
+            CFMachPortInvalidate(tap)
+            released.fulfill()
+        }))
+        wait(for: [renewed, blocked], timeout: 3, enforceOrder: true)
+        XCTAssertTrue(CFMachPortIsValid(tap))
+        wait(for: [released], timeout: 3)
+        XCTAssertFalse(CFMachPortIsValid(tap))
+        XCTAssertFalse(monitor.isAuthorized)
     }
+
 }
 
 final class InputPermissionGateTests: XCTestCase {
     func testRevocationReleasesEveryInputResourceBeforeReturning() {
         let gate = InputPermissionGate(leaseDuration: 2)
-        gate.update(access: .granted, at: 0)
+        gate.update(.available, at: 0)
         var active = 0
         for _ in 0..<4 {
             XCTAssertNotNil(gate.register(activate: { active += 1 }, release: { active -= 1 }))
         }
-        XCTAssertTrue(gate.update(access: .denied, at: 1))
+        XCTAssertTrue(gate.update(.unavailable, at: 1))
         XCTAssertEqual(active, 0)
-        XCTAssertFalse(gate.update(access: .denied, at: 2))
+        XCTAssertFalse(gate.update(.unavailable, at: 2))
         XCTAssertEqual(active, 0)
     }
 
     func testBlockedPermissionProbeExpiresLease() {
         let gate = InputPermissionGate(leaseDuration: 2)
-        gate.update(access: .granted, at: 10)
+        gate.update(.available, at: 10)
         XCTAssertEqual(gate.expiresAt, 12)
         var released = false
         _ = gate.register(activate: {}, release: { released = true })
@@ -77,10 +103,10 @@ final class InputPermissionGateTests: XCTestCase {
         let gate = InputPermissionGate(leaseDuration: 2)
         var activations = 0
         XCTAssertNil(gate.register(activate: { activations += 1 }, release: {}))
-        gate.update(access: .granted, at: 0)
+        gate.update(.available, at: 0)
         _ = gate.register(activate: { activations += 1 }, release: {})
-        gate.update(access: .denied, at: 1)
-        gate.update(access: .granted, at: 2)
+        gate.update(.unavailable, at: 1)
+        gate.update(.available, at: 2)
         XCTAssertEqual(activations, 1)
         XCTAssertNotNil(gate.register(activate: { activations += 1 }, release: {}))
         XCTAssertEqual(activations, 2)
@@ -88,14 +114,14 @@ final class InputPermissionGateTests: XCTestCase {
 
     func testRevocationAllowsPassthroughWhileResourceTeardownIsStillRunning() {
         let gate = InputPermissionGate(leaseDuration: 2)
-        gate.update(access: .granted, at: 0)
+        gate.update(.available, at: 0)
         let releaseStarted = DispatchSemaphore(value: 0)
         let finishRelease = DispatchSemaphore(value: 0)
         _ = gate.register(activate: {}, release: {
             releaseStarted.signal()
             _ = finishRelease.wait(timeout: .now() + 2)
         })
-        DispatchQueue.global().async { gate.update(access: .denied, at: 1) }
+        DispatchQueue.global().async { gate.update(.unavailable, at: 1) }
         XCTAssertEqual(releaseStarted.wait(timeout: .now() + 1), .success)
         let checked = expectation(description: "Input callback can read revoked authorization")
         DispatchQueue.global().async {
@@ -108,266 +134,254 @@ final class InputPermissionGateTests: XCTestCase {
 
     func testRemovedResourceIsNotReleasedAgain() {
         let gate = InputPermissionGate(leaseDuration: 2)
-        gate.update(access: .granted, at: 0)
+        gate.update(.available, at: 0)
         var releases = 0
         let id = gate.register(activate: {}, release: { releases += 1 })!
         gate.remove(id)
-        gate.update(access: .denied, at: 1)
+        gate.update(.unavailable, at: 1)
         XCTAssertEqual(releases, 0)
     }
 }
 
 final class InputPermissionMonitorTests: XCTestCase {
-    func testTimedOutProbeFollowedByGrantKeepsTheSameResource() throws {
-        let notifications = NotificationCenter()
-        let firstGrant = expectation(description: "Initial grant published")
-        let checkedAgain = expectation(description: "Checked again after child timeout")
-        let released = DispatchSemaphore(value: 0)
-        var calls = 0
-        let monitor = InputPermissionMonitor(probeInterval: 0.35, sample: { timeout in
-            calls += 1
-            if calls == 2 {
-                return InputPermissionProbe.run(executable: URL(fileURLWithPath: "/bin/sleep"),
-                                               arguments: ["3"], timeout: .milliseconds(Int(timeout * 1000)))
-            }
-            if calls == 3 { checkedAgain.fulfill() }
-            return .access(.granted)
-        }, notificationCenter: notifications)
-        let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
-            if monitor.isAuthorized { firstGrant.fulfill() }
-        }
-        defer { monitor.stop() }
-        monitor.start()
-        wait(for: [firstGrant], timeout: 2)
-        notifications.removeObserver(observer)
-        let firstExpiry = try XCTUnwrap(monitor.gate.expiresAt)
-        XCTAssertNotNil(monitor.gate.register(activate: {}, release: { released.signal() }))
-        wait(for: [checkedAgain], timeout: 3)
-        let pastFirstExpiry = max(0, firstExpiry - ProcessInfo.processInfo.systemUptime) + 0.1
-        XCTAssertEqual(released.wait(timeout: .now() + pastFirstExpiry), .timedOut)
-        XCTAssertGreaterThan(try XCTUnwrap(monitor.gate.expiresAt), firstExpiry)
+    private let center = NotificationCenter()
+
+    private func expectState(_ state: InputPermissionGate.State, in monitor: InputPermissionMonitor) -> XCTestExpectation {
+        let changed = XCTNSNotificationExpectation(name: .mosInputPermissionChanged, object: nil, notificationCenter: center)
+        changed.handler = { _ in monitor.gate.state == state }
+        return changed
     }
 
-    func testSlowSuccessfulChildrenCanRenewWithoutDroppingInput() throws {
-        let notifications = NotificationCenter()
-        let initial = expectation(description: "Cold helper grants access")
-        let second = expectation(description: "Next slow helper also exits successfully")
-        let released = DispatchSemaphore(value: 0)
-        var calls = 0
-        let monitor = InputPermissionMonitor(probeInterval: 2, sample: { timeout in
-            calls += 1
-            let reading = InputPermissionProbe.run(executable: URL(fileURLWithPath: "/bin/sleep"),
-                                                  arguments: ["1.1"], timeout: .milliseconds(Int(timeout * 1000)))
-            if calls == 2 {
-                XCTAssertEqual(reading, .access(.granted))
+    func testDefaultCadenceAndLeaseAreIndependent() {
+        let second = expectation(description: "Fallback runs after three seconds without a hint")
+        var first: TimeInterval?
+        let monitor = InputPermissionMonitor(sample: {
+            let now = ProcessInfo.processInfo.systemUptime
+            if let first {
+                XCTAssertGreaterThanOrEqual(now - first, 2.98)
+                XCTAssertLessThan(now - first, 4.25)
                 second.fulfill()
-            }
-            return reading
-        }, notificationCenter: notifications)
-        let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
-            if monitor.isAuthorized { initial.fulfill() }
-        }
+            } else { first = now }
+            return true
+        }, notificationCenter: center)
+        XCTAssertEqual(monitor.gate.leaseDuration, 4.25)
         defer { monitor.stop() }
         monitor.start()
-        wait(for: [initial], timeout: 3)
-        notifications.removeObserver(observer)
-        let firstExpiry = try XCTUnwrap(monitor.gate.expiresAt)
-        XCTAssertNotNil(monitor.gate.register(activate: {}, release: { released.signal() }))
-        wait(for: [second], timeout: 4)
-        let pastFirstExpiry = max(0, firstExpiry - ProcessInfo.processInfo.systemUptime) + 0.1
-        XCTAssertEqual(released.wait(timeout: .now() + pastFirstExpiry), .timedOut)
-        XCTAssertGreaterThan(try XCTUnwrap(monitor.gate.expiresAt), firstExpiry)
+        wait(for: [second], timeout: 6)
+        XCTAssertTrue(monitor.isAuthorized)
     }
 
-    func testIndeterminateReadingsCannotExtendTheLeaseOrReportRevocation() {
-        let notifications = NotificationCenter()
-        let initial = expectation(description: "Granted")
-        let expired = expectation(description: "Last grant expires")
-        let recovered = expectation(description: "A fresh grant restores access")
-        let allowRecovery = DispatchSemaphore(value: 0)
+    func testRepeatedTransientFailuresKeepTheOriginalResource() {
+        let retries = expectation(description: "Ten transient failures recover on retry")
+        let released = DispatchSemaphore(value: 0)
         var calls = 0
-        var grants = 0
-        let monitor = InputPermissionMonitor(probeInterval: 0.2, sample: { _ in
+        let monitor = InputPermissionMonitor(probeInterval: 0.05, leaseDuration: 0.6, sample: {
             calls += 1
-            if calls == 1 || allowRecovery.wait(timeout: .now()) == .success { return .access(.granted) }
-            return calls.isMultiple(of: 2) ? .access(.notDetermined) : .unavailable("helper timed out")
-        }, notificationCenter: notifications)
-        let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
-            XCTAssertNotEqual(monitor.access, .denied)
-            if monitor.isAuthorized {
-                grants += 1
-                (grants == 1 ? initial : recovered).fulfill()
-            }
-        }
-        defer {
-            notifications.removeObserver(observer)
-            monitor.stop()
-        }
+            if calls == 21 { retries.fulfill() }
+            return !calls.isMultiple(of: 2)
+        }, notificationCenter: center)
+        let grant = expectState(.available, in: monitor)
+        defer { monitor.stop() }
         monitor.start()
-        wait(for: [initial], timeout: 2)
+        wait(for: [grant], timeout: 2)
+        XCTAssertNotNil(monitor.gate.register(activate: {}, release: { released.signal() }))
+        wait(for: [retries], timeout: 3)
+        XCTAssertTrue(monitor.isAuthorized)
+        XCTAssertEqual(released.wait(timeout: .now()), .timedOut)
+    }
+
+    func testFailedRetryCannotExtendLeaseAndNextSuccessRecovers() throws {
+        let retry = expectation(description: "Failure gets one retry")
+        let release = expectation(description: "Resource released at the original deadline")
+        let recover = DispatchSemaphore(value: 0)
+        var calls = 0
+        let monitor = InputPermissionMonitor(probeInterval: 0.18, leaseDuration: 0.75, sample: {
+            calls += 1
+            if calls == 3 { retry.fulfill() }
+            return calls == 1 || recover.wait(timeout: .now()) == .success
+        }, notificationCenter: center)
+        let grant = expectState(.available, in: monitor)
+        defer { monitor.stop() }
+        monitor.start()
+        wait(for: [grant], timeout: 2)
+        let deadline = try XCTUnwrap(monitor.gate.expiresAt)
         XCTAssertNotNil(monitor.gate.register(activate: {}, release: {
-            XCTAssertNil(monitor.access)
-            expired.fulfill()
+            XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime, deadline)
+            XCTAssertEqual(calls, 3)
+            release.fulfill()
         }))
-        wait(for: [expired], timeout: 3)
-        XCTAssertFalse(monitor.isAuthorized)
-        allowRecovery.signal()
+        wait(for: [retry], timeout: 2)
+        XCTAssertEqual(monitor.gate.expiresAt, deadline)
+        wait(for: [release], timeout: 2)
+        XCTAssertEqual(monitor.gate.state, .unavailable)
+        let recovered = expectState(.available, in: monitor)
+        recover.signal()
+        monitor.requestCheck()
         wait(for: [recovered], timeout: 2)
     }
 
-    func testExplicitDenialReleasesInputBeforeLeaseExpiry() throws {
-        let notifications = NotificationCenter()
-        let initial = expectation(description: "Initial grant")
-        let denied = expectation(description: "Explicit denial published")
+    func testPermissionChangeAfterFailedRetryCanRecoverBeforeExpiry() {
+        let retry = expectation(description: "Periodic check and its retry both fail")
+        let freshCheck = expectation(description: "Permission change starts a fresh check")
         let released = DispatchSemaphore(value: 0)
-        var first = true
-        let monitor = InputPermissionMonitor(probeInterval: 0.25, sample: { _ in
-            defer { first = false }
-            return .access(first ? .granted : .denied)
-        }, notificationCenter: notifications)
-        let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
-            if monitor.isAuthorized { initial.fulfill() }
-            if monitor.access == .denied { denied.fulfill() }
-        }
-        defer {
-            notifications.removeObserver(observer)
-            monitor.stop()
-        }
+        var calls = 0
+        let monitor = InputPermissionMonitor(probeInterval: 0.15, leaseDuration: 2, sample: {
+            calls += 1
+            if calls == 3 { retry.fulfill() }
+            if calls == 4 { freshCheck.fulfill() }
+            return calls == 1 || calls >= 4
+        }, notificationCenter: center)
+        defer { monitor.stop() }
+        let grant = expectState(.available, in: monitor)
         monitor.start()
-        wait(for: [initial], timeout: 2)
-        let firstExpiry = try XCTUnwrap(monitor.gate.expiresAt)
+        wait(for: [grant], timeout: 2)
         XCTAssertNotNil(monitor.gate.register(activate: {}, release: { released.signal() }))
-        wait(for: [denied], timeout: 2)
-        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime, firstExpiry)
-        XCTAssertEqual(released.wait(timeout: .now()), .success)
-    }
-
-    func testAuthorizedMonitorStartsProbesThreeSecondsApart() {
-        let notifications = NotificationCenter()
-        let authorized = expectation(description: "First probe authorizes input")
-        let probesStarted = expectation(description: "Two probes start")
-        probesStarted.expectedFulfillmentCount = 2
-        let lock = NSLock()
-        var startTimes: [TimeInterval] = []
-        let monitor = InputPermissionMonitor(sample: { _ in
-            lock.lock()
-            startTimes.append(ProcessInfo.processInfo.systemUptime)
-            lock.unlock()
-            probesStarted.fulfill()
-            return .access(.granted)
-        }, notificationCenter: notifications)
-        let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
-            XCTAssertTrue(monitor.isAuthorized)
-            authorized.fulfill()
-        }
-        defer { notifications.removeObserver(observer) }
-
-        monitor.start()
-        wait(for: [authorized, probesStarted], timeout: 6)
+        wait(for: [retry], timeout: 2)
+        monitor.requestCheck()
+        wait(for: [freshCheck], timeout: 1)
         XCTAssertTrue(monitor.isAuthorized)
-        monitor.stop()
-
-        lock.lock()
-        let times = startTimes
-        lock.unlock()
-        XCTAssertEqual(times.count, 2)
-        if times.count == 2 {
-            XCTAssertGreaterThanOrEqual(times[1] - times[0], 2.99)
-        }
-        XCTAssertEqual(monitor.gate.leaseDuration, 4.25, accuracy: 0.001)
+        XCTAssertEqual(released.wait(timeout: .now()), .timedOut)
     }
 
-    func testBlockedProbeReleasesTapAtLeaseExpiry() {
-        let notifications = NotificationCenter()
-        let authorized = expectation(description: "First probe authorizes input")
-        let blocked = expectation(description: "Second probe blocks")
-        let released = expectation(description: "Lease releases tap before the probe returns")
+    func testBlockedRenewalExpiresAndLateSuccessRequiresAnotherSample() {
+        let blocked = expectation(description: "Quartz blocks on the second check")
+        let release = expectation(description: "Gate expires while Quartz is still blocked")
+        let fresh = expectation(description: "New check after the stale grant")
         let unblock = DispatchSemaphore(value: 0)
-        var firstProbe = true
-        let monitor = InputPermissionMonitor(probeInterval: 0.25, sample: { _ in
-            if firstProbe {
-                firstProbe = false
-                return .access(.granted)
+        let finishFresh = DispatchSemaphore(value: 0)
+        var calls = 0
+        let monitor = InputPermissionMonitor(probeInterval: 0.12, leaseDuration: 0.6, sample: {
+            calls += 1
+            switch calls {
+            case 2:
+                blocked.fulfill()
+                _ = unblock.wait(timeout: .now() + 5)
+            case 3:
+                fresh.fulfill()
+                _ = finishFresh.wait(timeout: .now() + 5)
+            default: break
             }
-            blocked.fulfill()
-            _ = unblock.wait(timeout: .now() + 5)
-            return .access(.denied)
-        }, notificationCenter: notifications)
-        let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
-            if monitor.isAuthorized { authorized.fulfill() }
-        }
-        defer {
-            monitor.stop()
-            unblock.signal()
-            notifications.removeObserver(observer)
-        }
-
+            return true
+        }, notificationCenter: center)
+        defer { monitor.stop(); unblock.signal(); finishFresh.signal() }
+        let grant = expectState(.available, in: monitor)
         monitor.start()
-        wait(for: [authorized], timeout: 2)
-        XCTAssertNotNil(monitor.gate.register(activate: {}, release: { released.fulfill() }))
-        wait(for: [blocked, released], timeout: 3, enforceOrder: true)
-        XCTAssertFalse(monitor.isAuthorized)
+        wait(for: [grant], timeout: 2)
+        XCTAssertNotNil(monitor.gate.register(activate: {}, release: { release.fulfill() }))
+        wait(for: [blocked, release], timeout: 2, enforceOrder: true)
+        let recovered = expectState(.available, in: monitor)
+        unblock.signal()
+        wait(for: [fresh], timeout: 2)
+        XCTAssertEqual(monitor.gate.state, .unavailable)
+        finishFresh.signal()
+        wait(for: [recovered], timeout: 2)
     }
 
-    func testStoppedMonitorDiscardsAnInFlightGrant() {
-        let notifications = NotificationCenter()
-        let started = expectation(description: "Probe starts")
-        let returning = expectation(description: "Probe returns a grant")
-        let published = expectation(description: "Stopped monitor publishes a change")
-        published.isInverted = true
+    func testHintsDuringAProbeCoalesceAndSupersedeItsGrant() {
+        let started = expectation(description: "First check started")
+        let followUp = expectation(description: "One follow-up for the whole burst")
         let unblock = DispatchSemaphore(value: 0)
-        let monitor = InputPermissionMonitor(sample: { _ in
-            started.fulfill()
-            _ = unblock.wait(timeout: .now() + 5)
-            returning.fulfill()
-            return .access(.granted)
-        }, notificationCenter: notifications)
-        let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
-            published.fulfill()
-        }
-        defer {
-            monitor.stop()
-            unblock.signal()
-            notifications.removeObserver(observer)
-        }
-
+        let finish = DispatchSemaphore(value: 0)
+        var calls = 0
+        let monitor = InputPermissionMonitor(sample: {
+            calls += 1
+            if calls == 1 {
+                started.fulfill()
+                _ = unblock.wait(timeout: .now() + 5)
+            } else {
+                XCTAssertEqual(calls, 2)
+                followUp.fulfill()
+                _ = finish.wait(timeout: .now() + 5)
+            }
+            return true
+        }, notificationCenter: center)
+        defer { monitor.stop(); unblock.signal(); finish.signal() }
+        let grant = expectState(.available, in: monitor)
         monitor.start()
         wait(for: [started], timeout: 2)
-        monitor.stop()
+        for _ in 0..<100 { monitor.requestCheck() }
         unblock.signal()
-        wait(for: [returning], timeout: 2)
-        wait(for: [published], timeout: 0.25)
+        wait(for: [followUp], timeout: 2)
+        XCTAssertEqual(monitor.gate.state, .unchecked)
+        finish.signal()
+        wait(for: [grant], timeout: 2)
+    }
+
+    func testStopAndRepeatedRestartCannotQueueOldChecksOrReuseOldGrant() {
+        let started = expectation(description: "Old session is checking")
+        let next = expectation(description: "Only the current session gets another check")
+        let unblock = DispatchSemaphore(value: 0)
+        let finish = DispatchSemaphore(value: 0)
+        var calls = 0
+        let monitor = InputPermissionMonitor(sample: {
+            calls += 1
+            if calls == 1 {
+                started.fulfill()
+                _ = unblock.wait(timeout: .now() + 5)
+            } else {
+                XCTAssertEqual(calls, 2)
+                next.fulfill()
+                _ = finish.wait(timeout: .now() + 5)
+            }
+            return true
+        }, notificationCenter: center)
+        defer { monitor.stop(); unblock.signal(); finish.signal() }
+        monitor.start()
+        wait(for: [started], timeout: 2)
+        for _ in 0..<10 { monitor.stop(); monitor.start() }
+        let grant = expectState(.available, in: monitor)
+        unblock.signal()
+        wait(for: [next], timeout: 2)
+        XCTAssertEqual(monitor.gate.state, .unchecked)
+        finish.signal()
+        wait(for: [grant], timeout: 2)
+    }
+
+    func testColdFailureRetriesThenRecoversWithoutANotification() {
+        var samples = 0
+        let monitor = InputPermissionMonitor(probeInterval: 0.15, leaseDuration: 1, sample: {
+            samples += 1
+            return samples >= 3
+        }, notificationCenter: center)
+        let missing = expectState(.unavailable, in: monitor)
+        let grant = expectState(.available, in: monitor)
+        defer { monitor.stop() }
+        monitor.start()
+        wait(for: [missing, grant], timeout: 2, enforceOrder: true)
+    }
+
+    func testColdBlockedCheckCannotLeaveOnboardingWaitingIndefinitely() {
+        let unblock = DispatchSemaphore(value: 0)
+        let monitor = InputPermissionMonitor(probeInterval: 0.2, leaseDuration: 0.5, sample: {
+            _ = unblock.wait(timeout: .now() + 5)
+            return true
+        }, notificationCenter: center)
+        let missing = expectState(.unavailable, in: monitor)
+        defer { monitor.stop(); unblock.signal() }
+        monitor.start()
+        wait(for: [missing], timeout: 2)
         XCTAssertFalse(monitor.isAuthorized)
     }
 }
 
 final class InputPermissionFeedbackTests: XCTestCase {
-    func testInterruptedChecksNeverAnnounceRevocationAndInitialSetupStillOpens() {
+    func testInitialUnavailableShowsOnboardingOnce() {
         var feedback = InputPermissionFeedback()
-        XCTAssertNil(feedback.update(access: nil))
-        XCTAssertEqual(feedback.update(access: .notDetermined), .welcome)
-        XCTAssertNil(feedback.update(access: .notDetermined))
-        XCTAssertNil(feedback.update(access: .granted))
-        XCTAssertNil(feedback.update(access: nil))
-        XCTAssertNil(feedback.update(access: .notDetermined))
-        XCTAssertEqual(feedback.update(access: .denied), .pausedToast)
+        XCTAssertNil(feedback.update(.unchecked))
+        XCTAssertEqual(feedback.update(.unavailable), .welcome)
+        XCTAssertNil(feedback.update(.unavailable))
+        XCTAssertNil(feedback.update(.available))
     }
 
-    func testFirstDeniedSampleShowsWelcomeOnce() {
+    func testOnlyAnExpiredGrantShowsThePauseMessage() {
         var feedback = InputPermissionFeedback()
-        XCTAssertEqual(feedback.update(access: .denied), .welcome)
-        XCTAssertNil(feedback.update(access: .denied))
-        XCTAssertNil(feedback.update(access: .granted))
-        XCTAssertEqual(feedback.update(access: .denied), .pausedToast)
-    }
-
-    func testRevocationShowsToastOnceUntilPermissionRecovers() {
-        var feedback = InputPermissionFeedback()
-        XCTAssertNil(feedback.update(access: .granted))
-        XCTAssertEqual(feedback.update(access: .denied), .pausedToast)
-        XCTAssertNil(feedback.update(access: .denied))
-        XCTAssertNil(feedback.update(access: .granted))
-        XCTAssertEqual(feedback.update(access: .denied), .pausedToast)
+        XCTAssertNil(feedback.update(.available))
+        XCTAssertNil(feedback.update(.unchecked))
+        XCTAssertNil(feedback.update(.available))
+        XCTAssertEqual(feedback.update(.unavailable), .pausedToast)
+        XCTAssertNil(feedback.update(.unavailable))
+        XCTAssertNil(feedback.update(.available))
+        XCTAssertEqual(feedback.update(.unavailable), .pausedToast)
     }
 }
 

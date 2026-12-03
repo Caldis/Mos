@@ -57,10 +57,9 @@ struct InputPermissionFeedback {
 
     private var previousAuthorization: Bool?
 
-    mutating func update(access: InputPermissionProbe.Access?) -> Prompt? {
-        guard let access = access else { return nil }
-        if access == .notDetermined && previousAuthorization != nil { return nil }
-        let authorized = access == .granted
+    mutating func update(_ state: InputPermissionGate.State) -> Prompt? {
+        guard state != .unchecked else { return nil }
+        let authorized = state == .available
         let previous = previousAuthorization
         previousAuthorization = authorized
         guard !authorized else { return nil }
@@ -70,11 +69,12 @@ struct InputPermissionFeedback {
     }
 }
 
+@main
 class AppDelegate: NSObject, NSApplicationDelegate {
     // 防抖定时器: 显示器参数变化通知
     private var screenChangeTimer: Timer?
     private var sessionIsActive = true
-    private var hasObservedInputPermission = false
+    private let tccChange = CFNotificationName("com.apple.tcc.access.changed" as CFString)
     private var inputPermissionFeedback = InputPermissionFeedback()
 
     // 运行前预处理
@@ -155,6 +155,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             name: .mosInputPermissionChanged,
             object: nil
         )
+        // These optional hints vary by macOS version. The periodic tap check also runs independently.
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(requestInputPermissionCheck),
+            name: Notification.Name("com.apple.accessibility.api"), object: nil
+        )
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque(),
+            { _, _, _, _, _ in InputPermissionMonitor.shared.requestCheck() },
+            tccChange.rawValue, nil, .deliverImmediately
+        )
     }
     // 运行后启动滚动处理
     func applicationDidFinishLaunching(_ aNotification: Notification) {
@@ -179,10 +189,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // 用户双击打开应用程序
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        InputPermissionMonitor.shared.requestCheck()
         guard !flag else {
             return true
         }
-        let identifier = Utils.isHadAccessibilityPermissions()
+        let identifier = InputPermissionMonitor.shared.isAuthorized
             ? WINDOW_IDENTIFIER.preferencesWindowController : WINDOW_IDENTIFIER.introductionWindowController
         WindowManager.shared.showWindow(withIdentifier: identifier)
         return true
@@ -191,6 +202,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // 关闭前停止滚动处理
     func applicationWillTerminate(_ aNotification: Notification) {
         guard AppRuntime.shouldRunAppStartupSideEffects, !AppRuntime.isOnboardingPreview else { return }
+        DistributedNotificationCenter.default().removeObserver(self)
+        CFNotificationCenterRemoveObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque(), tccChange, nil
+        )
         InputPermissionMonitor.shared.stop()
         LogiCenter.shared.stop()
         ScrollCore.shared.disable()
@@ -200,10 +215,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     private func refreshInputServices() {
-        guard sessionIsActive, hasObservedInputPermission else { return }
-        let access = InputPermissionMonitor.shared.access
-        let prompt = inputPermissionFeedback.update(access: access)
-        if access == .granted {
+        guard sessionIsActive else { return }
+        let state = InputPermissionMonitor.shared.gate.state
+        let prompt = inputPermissionFeedback.update(state)
+        if state == .available {
             ScrollCore.shared.enable()
             ButtonCore.shared.enable()
             LogiCenter.shared.start()
@@ -213,7 +228,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             WindowManager.shared.showWindow(withIdentifier: WINDOW_IDENTIFIER.introductionWindowController)
         case .pausedToast:
             Toast.show(
-                NSLocalizedString("Accessibility permission lost, Mos has been paused", comment: ""),
+                NSLocalizedString("Input access is unavailable. Mos is paused.", comment: "Shown when Mos cannot confirm input access before the last successful check expires."),
                 style: .warning,
                 duration: 5.0
             )
@@ -223,12 +238,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func sessionDidActive(notification: NSNotification) {
-        sessionIsActive = true
-        refreshInputServices()
+        if sessionIsActive {
+            InputPermissionMonitor.shared.requestCheck()
+        } else {
+            sessionIsActive = true
+            InputPermissionMonitor.shared.start()
+        }
     }
 
     @objc func sessionDidResign(notification: NSNotification) {
         sessionIsActive = false
+        InputPermissionMonitor.shared.stop()
         stopInputServices()
     }
 
@@ -241,8 +261,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         LogiCenter.shared.stop()
     }
 
+    @objc private func requestInputPermissionCheck(_ notification: Notification) {
+        InputPermissionMonitor.shared.requestCheck()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        InputPermissionMonitor.shared.requestCheck()
+    }
+
     @objc private func handleInputPermissionChanged() {
-        hasObservedInputPermission = true
         // Every lease transition discards old resources, including a quick revoke/regrant.
         stopInputServices()
         refreshInputServices()

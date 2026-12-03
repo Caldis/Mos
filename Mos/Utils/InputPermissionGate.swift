@@ -2,8 +2,12 @@ import Foundation
 
 /// Owns the authorization lease and the resources that must end with it.
 final class InputPermissionGate {
+    enum State {
+        case unchecked, available, unavailable
+    }
+
     private let lock = NSLock()
-    private var currentAccess: InputPermissionProbe.Access?
+    private var currentState: State = .unchecked
     private var checkedAt: TimeInterval = 0
     private var releases: [UUID: () -> Void] = [:]
     let leaseDuration: TimeInterval
@@ -14,23 +18,23 @@ final class InputPermissionGate {
 
     var expiresAt: TimeInterval? {
         lock.lock(); defer { lock.unlock() }
-        return currentAccess == .granted ? checkedAt + leaseDuration : nil
+        return currentState == .available ? checkedAt + leaseDuration : nil
     }
 
-    var access: InputPermissionProbe.Access? {
+    var state: State {
         lock.lock(); defer { lock.unlock() }
-        return currentAccess
+        return currentState
     }
 
-    var isAuthorized: Bool { access == .granted }
+    var isAuthorized: Bool { state == .available }
 
     @discardableResult
-    func update(access value: InputPermissionProbe.Access?, at time: TimeInterval) -> Bool {
+    func update(_ value: State, at time: TimeInterval) -> Bool {
         lock.lock()
-        let changed = currentAccess != value
-        currentAccess = value
+        let changed = currentState != value
+        currentState = value
         checkedAt = time
-        let callbacks = value == .granted ? [] : takeReleases()
+        let callbacks = value == .available ? [] : takeReleases()
         lock.unlock()
         // WindowServer teardown must not block event callbacks reading the revoked state.
         callbacks.forEach { $0() }
@@ -39,11 +43,11 @@ final class InputPermissionGate {
 
     func expire(at time: TimeInterval) -> Bool {
         lock.lock()
-        guard currentAccess == .granted, time >= checkedAt + leaseDuration else {
+        guard currentState == .available, time >= checkedAt + leaseDuration else {
             lock.unlock()
             return false
         }
-        currentAccess = nil
+        currentState = .unavailable
         let callbacks = takeReleases()
         lock.unlock()
         callbacks.forEach { $0() }
@@ -58,7 +62,7 @@ final class InputPermissionGate {
 
     func register(activate: () -> Void, release: @escaping () -> Void) -> UUID? {
         lock.lock()
-        guard currentAccess == .granted else {
+        guard currentState == .available else {
             lock.unlock()
             release()
             return nil
