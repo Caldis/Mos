@@ -939,6 +939,25 @@ final class KeyRecorderPermissionTests: XCTestCase {
         XCTAssertTrue(delegate.events.first?.modifiers.contains(.maskCommand) == true)
     }
 
+    func testScrollHotkeyAndCustomActionKeepTheirOriginalFifthPressEscapeHint() throws {
+        for mode: KeyRecordingMode in [.singleKey, .adaptive] {
+            let recorder = makeRecorder()
+            recorder.startRecording(from: host.contentView!, mode: mode)
+            defer { recorder.stopRecording() }
+            let popover = try XCTUnwrap(recorder.testingPopover)
+            let click = try XCTUnwrap(CGEvent(source: nil))
+            click.type = .leftMouseDown
+            click.setIntegerValueField(.mouseEventButtonNumber, value: 0)
+            for n in 1...5 {
+                NotificationCenter.default.post(name: KeyRecorder.FINISH_NOTI_NAME, object: click)
+                XCTAssertEqual(popover.testingHintText, n < 5 ? nil : KeyPopover.RecordingHint.escape.localizedText)
+            }
+            let key = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true))
+            NotificationCenter.default.post(name: KeyRecorder.FINISH_NOTI_NAME, object: key)
+            XCTAssertEqual(popover.testingHintText, KeyPopover.RecordingHint.escape.localizedText)
+        }
+    }
+
     func testHardwareRecordingScopeAndCustomRightClickOutput() throws {
         final class Delegate: KeyRecorderDelegate {
             var codes: [UInt16] = []

@@ -567,13 +567,8 @@ class KeyRecorder: NSObject {
             isValid = mosEvent.isRecordableAsAdaptive
         }
         guard isValid else {
-            if recordingMode == .combination && mosEvent.isKeyboardEvent {
-                rejectInput(.modifierFirst)
-            } else if recordingMode != .adaptive && mosEvent.isMouseEvent {
-                rejectInput(.primaryButtons)
-            } else {
-                rejectInput(.escape)
-            }
+            let reason: KeyPopover.RecordingHint = mosEvent.isKeyboardEvent ? .modifierFirst : .primaryButtons
+            rejectInput(recordingMode == .combination ? reason : .escape)
             return
         }
 
@@ -585,7 +580,11 @@ class KeyRecorder: NSObject {
 
         keyPopover?.keyPreview
             .update(from: mosEvent.displayComponents, status: status)
-        keyPopover?.showHint(isDuplicate ? .duplicate : nil)
+        if isDuplicate {
+            keyPopover?.showHint(.duplicate)
+        } else if recordingMode == .combination {
+            keyPopover?.showHint(nil)
+        }
         self.delegate?.onEventRecorded(self, didRecordEvent: mosEvent, isDuplicate: isDuplicate)
 
         let generation = recordingGeneration
