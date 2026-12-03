@@ -9,6 +9,21 @@
 import Cocoa
 
 class KeyPopover: NSObject, NSPopoverDelegate {
+    private final class ContentView: NSView {
+        // AppKit grows to fit the animated constraints. When shrinking, also release
+        // the window's previous content size on each layout pass.
+        weak var shrinkingPopover: NSPopover?
+
+        override func layout() {
+            super.layout()
+            guard let popover = shrinkingPopover, popover.isShown else { return }
+            let size = fittingSize
+            if popover.contentSize != size {
+                popover.contentSize = size
+            }
+        }
+    }
+
     enum RecordingHint {
         case escape
         case modifierFirst
@@ -34,9 +49,10 @@ class KeyPopover: NSObject, NSPopoverDelegate {
     var onDismiss: (() -> Void)?
     var keyPreview: KeyPreview!
     private var hintLabel: NSTextField?
+    private var currentHint: RecordingHint?
     private var hintHeightConstraint: NSLayoutConstraint?
     private var hintBottomConstraint: NSLayoutConstraint?
-    private var contentView: NSView?
+    private var contentView: ContentView?
 
     // MARK: - Constants
     private let hintHeight: CGFloat = 18
@@ -66,25 +82,46 @@ class KeyPopover: NSObject, NSPopoverDelegate {
 
     // MARK: - Public Methods
     func showHint(_ hint: RecordingHint?) {
-        guard let label = hintLabel, let height = hintHeightConstraint else { return }
-        let text = hint?.localizedText ?? ""
-        guard label.stringValue != text else { return }
-
-        let wasHidden = label.isHidden
-        label.stringValue = text
-        label.isHidden = hint == nil
-        height.constant = hint == nil ? 0 : hintHeight
-        hintBottomConstraint?.constant = -(hint == nil ? hiddenHintBottomPadding : visibleHintBottomPadding)
-        updatePopoverContentSize()
-        if wasHidden, hint != nil, popover?.isShown == true {
-            label.alphaValue = 0
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = ANIMATION.duration
-                label.animator().alphaValue = 1
-            }
-        } else {
-            label.alphaValue = 1
+        guard hint != currentHint, let label = hintLabel, let height = hintHeightConstraint,
+              let bottom = hintBottomConstraint else { return }
+        let wasVisible = currentHint != nil
+        let visible = hint != nil
+        currentHint = hint
+        if let hint {
+            label.stringValue = hint.localizedText
+            label.isHidden = false
         }
+        // Replacing one line of text should not interrupt an expansion in progress.
+        guard visible != wasVisible else {
+            if height.constant == hintHeight { updatePopoverContentSize() }
+            return
+        }
+
+        let targetHeight = visible ? hintHeight : 0
+        let targetBottom = -(visible ? visibleHintBottomPadding : hiddenHintBottomPadding)
+        let targetAlpha: CGFloat = visible ? 1 : 0
+        guard let popover, popover.isShown else {
+            height.constant = targetHeight
+            bottom.constant = targetBottom
+            label.alphaValue = targetAlpha
+            label.isHidden = !visible
+            updatePopoverContentSize()
+            return
+        }
+
+        contentView?.shrinkingPopover = visible ? nil : popover
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = ANIMATION.duration
+            context.allowsImplicitAnimation = true
+            height.animator().constant = targetHeight
+            bottom.animator().constant = targetBottom
+            label.animator().alphaValue = targetAlpha
+        }, completionHandler: { [weak self, weak label] in
+            guard let self, let label, self.hintLabel === label, (self.currentHint != nil) == visible else { return }
+            label.isHidden = !visible
+            self.updatePopoverContentSize()
+            if !visible { self.contentView?.shrinkingPopover = nil }
+        })
     }
 
 #if DEBUG
@@ -96,8 +133,7 @@ class KeyPopover: NSObject, NSPopoverDelegate {
     var testingIsShown: Bool { popover?.isShown == true }
 
     var testingHintText: String? {
-        guard let label = hintLabel, !label.isHidden, hintHeightConstraint?.constant == hintHeight else { return nil }
-        return label.stringValue
+        currentHint == nil ? nil : hintLabel?.stringValue
     }
 
     var testingHintFontPointSize: CGFloat? {
@@ -122,7 +158,8 @@ class KeyPopover: NSObject, NSPopoverDelegate {
     }
 
     private func getContentView() -> NSView {
-        let view = NSView()
+        currentHint = nil
+        let view = ContentView()
         view.wantsLayer = true
         contentView = view
 
@@ -136,6 +173,7 @@ class KeyPopover: NSObject, NSPopoverDelegate {
         hintLabel.alignment = .center
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
         hintLabel.isHidden = true
+        hintLabel.alphaValue = 0
         hintLabel.setContentHuggingPriority(.required, for: .vertical)
         self.hintLabel = hintLabel
 
