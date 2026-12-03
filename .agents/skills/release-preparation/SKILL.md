@@ -308,22 +308,21 @@ Confirm asset URL matches appcast `<enclosure url="...">`.
 
 Stop here and ask the user to review the draft on GitHub. Do not publish the release, run `gh release edit --draft=false`, or run `git push` as part of the autonomous release command sequence.
 
-**How `release/appcast.xml` goes live (`.github/workflows/pages.yml`)**:
-- Mos checks updates from `https://mos.caldis.me/appcast.xml` (`SUFeedURL` in `Mos/Info.plist`), which is published by `.github/workflows/pages.yml` (`Deploy Pages`) whenever commits touching `release/**` are pushed to `master`.
-- `Deploy Pages` also fetches the latest **published** GitHub Release at build time to bake the current version into the website homepage.
-- Therefore, the cleanest publish sequence is:
-  1. Ensure the version-bump commit is on `origin/master` so the release tag points to the exact commit that built the binary.
-  2. Have the user review and manually click **Publish release** on GitHub (so the release asset URL returns HTTP 200 and becomes the latest published release).
-  3. After user confirmation, push `release/appcast.xml` to `origin/master` (`git push origin master`) to trigger `Deploy Pages` — updating both `https://mos.caldis.me/appcast.xml` and the website homepage in a single deploy without any transient 404 window.
-- If the user has already published first, immediately verify remote branch/tag/release alignment and fix/push only with explicit user confirmation.
+**Atomic Draft-to-Publish pipeline (`.github/workflows/pages.yml` + `website/scripts/filter-appcast.mjs`)**:
+- `Mos` checks updates from `https://mos.caldis.me/appcast.xml` (`SUFeedURL` in `Mos/Info.plist`), built and deployed by `.github/workflows/pages.yml` (`Deploy Pages`).
+- `website/scripts/prepare-pages-artifact.mjs` filters `release/appcast.xml` against **published** (`draft == false`) GitHub Releases. While a release is still a GitHub Draft, its `<item>` is automatically hidden from the live `https://mos.caldis.me/appcast.xml` (zero premature updates, zero 404 enclosures).
+- `.github/workflows/pages.yml` triggers on both `push` to `master` AND `release: [published, edited, deleted]` (always checking out `ref: master`, with `github-pages` environment allowing tag pattern `*.*.*`).
+- Clean zero-split release sequence:
+  1. After the user reviews the draft and confirms in the same session, push `master` (containing the version bump and `release/appcast.xml`):
+     ```bash
+     git push origin master
+     ```
+     (`Deploy Pages` runs safely while hiding the still-draft release from live `appcast.xml`.)
+  2. Whenever the user clicks **Publish release** on GitHub (now or later from any device), GitHub automatically triggers `Deploy Pages` (`release: published`), which exposes the new `<item>` on `https://mos.caldis.me/appcast.xml` and updates the website homepage version automatically — no second `git push` is required.
+- If the user already published before pushing `master`, verify remote branch/tag/release alignment and push `master` only with explicit user confirmation.
 
-Only after the user explicitly confirms synchronization:
-```bash
-git push origin master
-```
-
-**Post-push live verification (required before declaring Sparkle updates live)**:
-1. Wait for `.github/workflows/pages.yml` (`Deploy Pages`) to succeed:
+**Post-publish live verification**:
+1. Confirm `.github/workflows/pages.yml` (`Deploy Pages`) succeeded:
    ```bash
    gh run list --repo Caldis/Mos --workflow=pages.yml --limit 3
    gh run watch <run-id> --repo Caldis/Mos --exit-status
