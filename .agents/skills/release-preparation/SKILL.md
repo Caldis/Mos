@@ -304,21 +304,35 @@ gh release view <tag> --repo Caldis/Mos --json tagName,isDraft,assets \
 
 Confirm asset URL matches appcast `<enclosure url="...">`.
 
-### Step 8: User-Confirmed Push + Human Publish
+### Step 8: User-Confirmed Push + Human Publish + Live Appcast Verification
 
 Stop here and ask the user to review the draft on GitHub. Do not publish the release, run `gh release edit --draft=false`, or run `git push` as part of the autonomous release command sequence.
 
-Before the user publishes the draft, proactively remind them:
+**How `release/appcast.xml` goes live (`.github/workflows/pages.yml`)**:
+- Mos checks updates from `https://mos.caldis.me/appcast.xml` (`SUFeedURL` in `Mos/Info.plist`), which is published by `.github/workflows/pages.yml` (`Deploy Pages`) whenever commits touching `release/**` are pushed to `master`.
+- `Deploy Pages` also fetches the latest **published** GitHub Release at build time to bake the current version into the website homepage.
+- Therefore, the cleanest publish sequence is:
+  1. Ensure the version-bump commit is on `origin/master` so the release tag points to the exact commit that built the binary.
+  2. Have the user review and manually click **Publish release** on GitHub (so the release asset URL returns HTTP 200 and becomes the latest published release).
+  3. After user confirmation, push `release/appcast.xml` to `origin/master` (`git push origin master`) to trigger `Deploy Pages` — updating both `https://mos.caldis.me/appcast.xml` and the website homepage in a single deploy without any transient 404 window.
+- If the user has already published first, immediately verify remote branch/tag/release alignment and fix/push only with explicit user confirmation.
 
-- Do not click **Publish release** before the release/version/appcast commits are committed and pushed.
-- Push the final release branch and ensure the release tag points to the final release commit first; only then should the user manually publish the GitHub release.
-- If the user has already published first, immediately verify remote branch/tag/release alignment and fix only with explicit user confirmation.
-
-Only after the user explicitly confirms the draft has been reviewed and asks to synchronize code/tag before publishing:
+Only after the user explicitly confirms synchronization:
 ```bash
 git push origin master
 ```
-This pushes the appcast update so Sparkle auto-update can find it. Create or update the release tag only with explicit user confirmation, then hand off to the user for the formal GitHub release publish action.
+
+**Post-push live verification (required before declaring Sparkle updates live)**:
+1. Wait for `.github/workflows/pages.yml` (`Deploy Pages`) to succeed:
+   ```bash
+   gh run list --repo Caldis/Mos --workflow=pages.yml --limit 3
+   gh run watch <run-id> --repo Caldis/Mos --exit-status
+   ```
+2. Read back the live Sparkle feed and confirm the new version and enclosure URL are served and reachable:
+   ```bash
+   curl -sS -L "https://mos.caldis.me/appcast.xml" | head -n 95
+   curl -sI -L "https://github.com/Caldis/Mos/releases/download/<tag>/<zip_name>" | grep -iE "^HTTP/"
+   ```
 
 ## Naming Conventions
 
@@ -341,6 +355,6 @@ This pushes the appcast update so Sparkle auto-update can find it. Create or upd
 | Sparkle signing key missing | Place Mos EdDSA private key at `~/.config/mos/sparkle_private_key` (`chmod 600`), or import via `generate_keys -f <key_file>`. Verify it corresponds to `SUPublicEDKey` in `Mos/Info.plist` |
 | Appcast URL mismatch | Verify GH release tag matches appcast `<enclosure>` URL path |
 | Changelog out of sync | Always edit markdown first, then regenerate HTML before updating appcast |
-| Sparkle update not detected | Each release MUST have a unique `CURRENT_PROJECT_VERSION` (= `sparkle:version`). Sparkle compares this value, not `MARKETING_VERSION`. If two releases share the same build number, users will never see the update. |
+| Sparkle update not detected | 1) Confirm `release/appcast.xml` was pushed to `origin/master`, `.github/workflows/pages.yml` (`Deploy Pages`) succeeded, and `curl -sS https://mos.caldis.me/appcast.xml` serves the new `<item>`. 2) Each release MUST have a unique `CURRENT_PROJECT_VERSION` (= `sparkle:version`). Sparkle compares this value, not `MARKETING_VERSION`. If two releases share the same build number, users will never see the update. |
 | Gatekeeper rejects downloaded app ("Apple 无法验证") | Zip likely contains AppleDouble `._*` files. Verify with `zipinfo -1 <zip> \| grep '/\._'`. Fix: use `ditto -c -k --norsrc --noextattr --keepParent` (already in `prepare_zip.sh`). Note: `spctl --assess` on build machine won't catch this — only Finder extraction triggers failure. |
 | `COPYFILE_DISABLE=1` doesn't work with `ditto` | This env var only works with `cp`, `tar`, etc. For `ditto`, use `--norsrc --noextattr` flags instead. |
