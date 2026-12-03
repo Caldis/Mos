@@ -1256,32 +1256,44 @@ final class ButtonBindingTests: XCTestCase {
         defer { popover.hide(); host.close() }
         let window = try XCTUnwrap(popover.keyPreview.window)
 
-        func heights(after change: () -> Void) -> [CGFloat] {
-            var samples = [window.frame.height]
+        func sizes(after change: () -> Void) -> [NSSize] {
+            var samples = [window.frame.size]
             change()
             let until = Date(timeIntervalSinceNow: ANIMATION.duration + 0.18)
             repeat {
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.008))
-                samples.append(window.frame.height)
+                samples.append(window.frame.size)
             } while Date() < until
             return samples
         }
 
         RunLoop.main.run(until: Date(timeIntervalSinceNow: ANIMATION.duration + 0.18))
         let compact = window.frame.height
-        let expansion = heights { popover.showHint(.modifierFirst) }
+        let expansion = sizes { popover.showHint(.modifierFirst) }.map(\.height)
         let expanded = try XCTUnwrap(expansion.last)
         XCTAssertGreaterThan(expanded, compact + 3)
         func hasIntermediateHeight(_ samples: [CGFloat]) -> Bool {
             samples.contains { $0 > compact + 0.5 && $0 < expanded - 0.5 }
         }
         XCTAssertTrue(hasIntermediateHeight(expansion), "Hint appearance jumped between window heights: \(Set(expansion).sorted())")
-        let replacement = heights { popover.showHint(.escape) }
+        let replacement = sizes { popover.showHint(.escape) }.map(\.height)
         XCTAssertTrue(replacement.allSatisfy { abs($0 - expanded) <= 0.5 }, "Replacing a one-line hint changed window height")
-        let collapse = heights { popover.showHint(nil) }
+        let collapse = sizes { popover.showHint(nil) }.map(\.height)
         XCTAssertTrue(hasIntermediateHeight(collapse), "Hint dismissal jumped between window heights: \(Set(collapse).sorted())")
         XCTAssertEqual(try XCTUnwrap(collapse.last), compact, accuracy: 0.5)
         XCTAssertTrue((expansion + collapse).allSatisfy { $0 >= compact - 0.5 && $0 <= expanded + 0.5 })
+
+        let wideHint = sizes { popover.showHint(.primaryButtons) }
+        let shorterHint = sizes { popover.showHint(.escape) }
+        for widths in [wideHint, shorterHint].map({ $0.map(\.width) }) {
+            let first = try XCTUnwrap(widths.first)
+            let last = try XCTUnwrap(widths.last)
+            if abs(first - last) > 3 {
+                XCTAssertTrue(widths.contains { min(first, last) + 0.5 < $0 && $0 < max(first, last) - 0.5 },
+                              "Long localized hints should resize the window smoothly")
+            }
+        }
+        _ = sizes { popover.showHint(nil) }
 
         // Rapid presses can replace the hint before its expansion or collapse finishes.
         popover.showHint(.primaryButtons)
@@ -1289,7 +1301,7 @@ final class ButtonBindingTests: XCTestCase {
         popover.showHint(nil)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.04))
         popover.showHint(.modifierFirst)
-        let interrupted = heights { popover.showHint(.escape) }
+        let interrupted = sizes { popover.showHint(.escape) }.map(\.height)
         XCTAssertEqual(try XCTUnwrap(interrupted.last), expanded, accuracy: 0.5)
         let label = try XCTUnwrap(popover.keyPreview.superview?.subviews.compactMap { $0 as? NSTextField }.first)
         XCTAssertFalse(label.isHidden)

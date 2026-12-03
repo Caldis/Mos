@@ -10,13 +10,12 @@ import Cocoa
 
 class KeyPopover: NSObject, NSPopoverDelegate {
     private final class ContentView: NSView {
-        // AppKit grows to fit the animated constraints. When shrinking, also release
-        // the window's previous content size on each layout pass.
-        weak var shrinkingPopover: NSPopover?
+        // Keep the window at the constraints' current size while a hint changes.
+        weak var resizingPopover: NSPopover?
 
         override func layout() {
             super.layout()
-            guard let popover = shrinkingPopover, popover.isShown else { return }
+            guard let popover = resizingPopover, popover.isShown else { return }
             let size = fittingSize
             if popover.contentSize != size {
                 popover.contentSize = size
@@ -50,12 +49,16 @@ class KeyPopover: NSObject, NSPopoverDelegate {
     var keyPreview: KeyPreview!
     private var hintLabel: NSTextField?
     private var currentHint: RecordingHint?
+    private var hintTransition = 0
+    private var hintWidthConstraint: NSLayoutConstraint?
     private var hintHeightConstraint: NSLayoutConstraint?
     private var hintBottomConstraint: NSLayoutConstraint?
     private var contentView: ContentView?
 
     // MARK: - Constants
     private let hintHeight: CGFloat = 18
+    private let minimumWidth: CGFloat = 165
+    private let hintInset: CGFloat = 8
     private let hiddenHintBottomPadding: CGFloat = 10
     private let visibleHintBottomPadding: CGFloat = 5
 
@@ -82,20 +85,21 @@ class KeyPopover: NSObject, NSPopoverDelegate {
 
     // MARK: - Public Methods
     func showHint(_ hint: RecordingHint?) {
-        guard hint != currentHint, let label = hintLabel, let height = hintHeightConstraint,
-              let bottom = hintBottomConstraint else { return }
+        guard hint != currentHint, let label = hintLabel, let width = hintWidthConstraint,
+              let height = hintHeightConstraint, let bottom = hintBottomConstraint else { return }
+        func fittingWidth() -> CGFloat { max(minimumWidth, label.intrinsicContentSize.width + 2 * hintInset) }
         let wasVisible = currentHint != nil
         let visible = hint != nil
+        let previousWidth = fittingWidth()
+        let startingWidth = contentView?.bounds.width ?? minimumWidth
         currentHint = hint
         if let hint {
             label.stringValue = hint.localizedText
             label.isHidden = false
         }
-        // Replacing one line of text should not interrupt an expansion in progress.
-        guard visible != wasVisible else {
-            if height.constant == hintHeight { updatePopoverContentSize() }
-            return
-        }
+        let targetWidth = visible ? fittingWidth() : minimumWidth
+        let visibilityChanged = wasVisible != visible
+        guard visibilityChanged || previousWidth != targetWidth else { return }
 
         let targetHeight = visible ? hintHeight : 0
         let targetBottom = -(visible ? visibleHintBottomPadding : hiddenHintBottomPadding)
@@ -105,22 +109,35 @@ class KeyPopover: NSObject, NSPopoverDelegate {
             bottom.constant = targetBottom
             label.alphaValue = targetAlpha
             label.isHidden = !visible
+            if !visible { label.stringValue = "" }
             updatePopoverContentSize()
             return
         }
 
-        contentView?.shrinkingPopover = visible ? nil : popover
+        hintTransition += 1
+        let transition = hintTransition
+        // Keep the intrinsic text width from resizing the window ahead of its animation.
+        if !width.isActive {
+            width.constant = startingWidth
+            width.isActive = true
+        }
+        contentView?.resizingPopover = popover
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = ANIMATION.duration
             context.allowsImplicitAnimation = true
-            height.animator().constant = targetHeight
-            bottom.animator().constant = targetBottom
-            label.animator().alphaValue = targetAlpha
+            width.animator().constant = targetWidth
+            if visibilityChanged {
+                height.animator().constant = targetHeight
+                bottom.animator().constant = targetBottom
+                label.animator().alphaValue = targetAlpha
+            }
         }, completionHandler: { [weak self, weak label] in
-            guard let self, let label, self.hintLabel === label, (self.currentHint != nil) == visible else { return }
+            guard let self, let label, self.hintLabel === label, self.hintTransition == transition else { return }
             label.isHidden = !visible
+            if !visible { label.stringValue = "" }
+            width.isActive = false
             self.updatePopoverContentSize()
-            if !visible { self.contentView?.shrinkingPopover = nil }
+            self.contentView?.resizingPopover = nil
         })
     }
 
@@ -185,6 +202,9 @@ class KeyPopover: NSObject, NSPopoverDelegate {
             constant: -hiddenHintBottomPadding
         )
         hintBottomConstraint = bottomConstraint
+        let widthConstraint = view.widthAnchor.constraint(equalToConstant: minimumWidth)
+        widthConstraint.priority = NSLayoutConstraint.Priority(rawValue: 999)
+        hintWidthConstraint = widthConstraint
 
         // 添加到内容视图
         view.addSubview(keyPreview)
@@ -197,14 +217,14 @@ class KeyPopover: NSObject, NSPopoverDelegate {
             keyPreview.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
 
             // 录制提示约束
-            hintLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 8),
+            hintLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: hintInset),
             hintLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             hintLabel.topAnchor.constraint(equalTo: keyPreview.bottomAnchor, constant: 4),
             bottomConstraint,
             heightConstraint,
 
             // 内容视图宽度约束
-            view.widthAnchor.constraint(greaterThanOrEqualToConstant: 165),
+            view.widthAnchor.constraint(greaterThanOrEqualToConstant: minimumWidth),
         ])
 
         return view
