@@ -15,6 +15,8 @@
 <ul>
 <li>修复添加按钮绑定时，录制窗口可能在按下鼠标按钮前立即关闭的问题。 <a href="https://github.com/Caldis/Mos/issues/1082">#1082</a></li>
 <li>修复辅助功能权限仍然有效时，Mos 偶尔误报权限已撤销并短暂停止平滑滚动的问题。 <a href="https://github.com/Caldis/Mos/issues/1083">#1083</a></li>
+<li>添加按钮绑定时，录制器会排除左键和右键，包括带修饰键的点击。</li>
+<li>修复切换偏好设置标签页时窗口偶尔抖动的问题。</li>
 </ul>
 
 <hr/>
@@ -23,16 +25,18 @@
 <ul>
 <li>Fixed an issue where the button recording window could close before you pressed a mouse button. <a href="https://github.com/Caldis/Mos/issues/1082">#1082</a></li>
 <li>Fixed an issue where Mos could briefly pause smooth scrolling and report that Accessibility permission had been revoked while it was still granted. <a href="https://github.com/Caldis/Mos/issues/1083">#1083</a></li>
+<li>The button binding recorder now excludes left and right clicks, including clicks with modifier keys.</li>
+<li>Fixed an occasional window jitter when switching tabs in Preferences.</li>
 </ul>]]></description>
-      <pubDate>Thu, 03 Dec 2026 14:09:00 +0000</pubDate>
+      <pubDate>Thu, 03 Dec 2026 15:01:57 +0000</pubDate>
 
       <enclosure
-        url="https://github.com/Caldis/Mos/releases/download/4.4.1/Mos.Versions.4.4.1-20261203.1.zip"
-        length="12023332"
+        url="https://github.com/Caldis/Mos/releases/download/4.4.1/Mos.Versions.4.4.1-20261203.3.zip"
+        length="12026310"
         type="application/octet-stream"
         sparkle:shortVersionString="4.4.1"
-        sparkle:version="20261203.1"
-        sparkle:edSignature="ynwONoj2DyEvDifgXMtoEGY6pRg9xW8orhV+V3Pff0iIt1ydCDdb72/09SiOZx7B6U2mKeLlXh5Dc1ZTuGrCAw=="
+        sparkle:version="20261203.3"
+        sparkle:edSignature="xB6iJEgxwQVIs9n5Eq46ch6XWhR8aPLTrMldlY7Erz8PTw6vg+ygTk0N70MUF6I98pRRopJPeAzlvU4sLpnwCQ=="
       />
     </item>
 
