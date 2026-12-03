@@ -31,14 +31,16 @@ final class ScrollPosterConfigSnapshotTests: XCTestCase {
         Options.shared.scroll.deadZone = 7.0
         Options.shared.scrollNormalizeTiming = true
 
-        ScrollPoster.shared.captureConfigSnapshotForTests()
+        // 活跃手势会沿用开始时的计时设置。使用新实例验证首次快照。
+        let poster = ScrollPoster()
+        poster.captureConfigSnapshotForTests()
 
         // 改 live 值, 快照不应跟随
         Options.shared.scroll.smoothSimTrackpad = false
         Options.shared.scroll.deadZone = 1.0
         Options.shared.scrollNormalizeTiming = false
 
-        let snap = ScrollPoster.shared.configSnapshotForTests
+        let snap = poster.configSnapshotForTests
         XCTAssertTrue(snap.simTrackpadEnabled, "simTrackpadEnabled 应为捕获时的 true")
         XCTAssertEqual(snap.deadZone, 7.0, "deadZone 应为捕获时的 7.0")
         XCTAssertTrue(snap.normalizesTiming)
