@@ -28,15 +28,15 @@
 <li>The button binding recorder now excludes left and right clicks, including clicks with modifier keys.</li>
 <li>Fixed an occasional window jitter when switching tabs in Preferences.</li>
 </ul>]]></description>
-      <pubDate>Thu, 03 Dec 2026 16:20:48 +0000</pubDate>
+      <pubDate>Thu, 03 Dec 2026 16:47:40 +0000</pubDate>
 
       <enclosure
-        url="https://github.com/Caldis/Mos/releases/download/4.4.1/Mos.Versions.4.4.1-20261204.1.zip"
-        length="12019148"
+        url="https://github.com/Caldis/Mos/releases/download/4.4.1/Mos.Versions.4.4.1-20261204.2.zip"
+        length="12022130"
         type="application/octet-stream"
         sparkle:shortVersionString="4.4.1"
-        sparkle:version="20261204.1"
-        sparkle:edSignature="XA6h0m40Y+iE9+c7T6CfQGRDot3STXro7X91QJ1X+ikirU6N2rjTdhWGFMbtKqJH0IYTm7bNVCqUKPuZ2nEUDw=="
+        sparkle:version="20261204.2"
+        sparkle:edSignature="LEF1aYj1H0niQHUNXiM/vH6vcEdi5xz8hbinodHB8xHr0oSpJay4kki5ajCVUGvhWWoZF/LnMuLjh3ZC8hG6BA=="
       />
     </item>
 
