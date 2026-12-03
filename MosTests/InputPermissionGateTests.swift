@@ -510,7 +510,31 @@ final class KeyRecorderPermissionTests: XCTestCase {
 
     private final class Capture: RecordingEventCapture {
         var stops = 0
+        var enabled = true
+        func isRunning() -> Bool { enabled && stops == 0 }
         func stop() { stops += 1 }
+    }
+
+    func testDelayedDisableNoticeKeepsEnabledCaptureUntilItActuallyStops() throws {
+        let capture = Capture()
+        var handler: Interceptor.Handler?
+        let recorder = KeyRecorder(environment: KeyRecorderEnvironment(
+            isAuthorized: { true }, createCapture: { _, callback in handler = callback; return capture },
+            beginHardwareRecording: {}, endHardwareRecording: {}
+        ))
+        recorder.startRecording(from: host.contentView!)
+        let callback = try XCTUnwrap(handler)
+        let proxy = OpaquePointer(Unmanaged.passUnretained(capture).toOpaque())
+        let event = try XCTUnwrap(CGEvent(source: nil))
+
+        _ = callback(proxy, .tapDisabledByUserInput, event, nil)
+        XCTAssertTrue(recorder.isRecording)
+        XCTAssertEqual(capture.stops, 0)
+
+        capture.enabled = false
+        _ = callback(proxy, .tapDisabledByTimeout, event, nil)
+        XCTAssertFalse(recorder.isRecording)
+        XCTAssertEqual(capture.stops, 1)
     }
 
     func testRevocationCancelsCaptureAndQueuedHardwareStart() {

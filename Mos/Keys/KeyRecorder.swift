@@ -45,6 +45,7 @@ extension KeyRecorderDelegate {
 }
 
 protocol RecordingEventCapture: AnyObject {
+    func isRunning() -> Bool
     func stop()
 }
 
@@ -197,7 +198,11 @@ class KeyRecorder: NSObject {
                         return Unmanaged.passUnretained(event)
                     }
                     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                        self.stopRecording()
+                        // Quartz may deliver the setup-time disable after the tap is enabled.
+                        if let capture = self.interceptor, !capture.isRunning() {
+                            NSLog("[EventRecorder] Capture disabled (%u)", type.rawValue)
+                            self.stopRecording()
+                        }
                         return Unmanaged.passUnretained(event)
                     }
                     // 跳过 Mos 合成事件, 避免 executeCustom 的合成事件干扰录制
