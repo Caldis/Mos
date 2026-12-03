@@ -9,11 +9,12 @@ final class InputPermissionMonitor {
 
     // Probe results have a freshness limit independent of the check interval.
     private static let maximumProbeAge: TimeInterval = 2
+    private static let normalProbeTimeout: TimeInterval = 0.9
     private static let schedulingMargin: TimeInterval = 0.35
 
     let gate: InputPermissionGate
     private let probeInterval: TimeInterval
-    private let sample: () -> Bool
+    private let sample: (TimeInterval) -> InputPermissionProbe.Result
     private let notificationCenter: NotificationCenter
     private let schedulerQueue = DispatchQueue(label: "com.caldis.Mos.permission-scheduler", qos: .userInitiated)
     private let probeQueue = DispatchQueue(label: "com.caldis.Mos.permission-probe", qos: .utility)
@@ -22,7 +23,9 @@ final class InputPermissionMonitor {
     private final class Run {
         let timer: DispatchSourceTimer
         var nextProbeAt: TimeInterval?
-        var hasSampled = false
+        var lastResult: InputPermissionProbe.Result?
+        var lastGrantDuration: TimeInterval = 0
+        var isRetry = false
 
         init(timer: DispatchSourceTimer, now: TimeInterval) {
             self.timer = timer
@@ -31,16 +34,16 @@ final class InputPermissionMonitor {
     }
 
     init(probeInterval: TimeInterval = 3,
-         sample: @escaping () -> Bool = InputPermissionProbe.sample,
+         sample: @escaping (TimeInterval) -> InputPermissionProbe.Result = InputPermissionProbe.sample,
          notificationCenter: NotificationCenter = .default) {
         self.probeInterval = probeInterval
         self.sample = sample
         self.notificationCenter = notificationCenter
-        let probeTimeout = TimeInterval(InputPermissionProbe.timeoutMilliseconds) / 1000
-        gate = InputPermissionGate(leaseDuration: probeInterval + probeTimeout + Self.schedulingMargin)
+        gate = InputPermissionGate(leaseDuration: probeInterval + Self.normalProbeTimeout + Self.schedulingMargin)
     }
 
     var isAuthorized: Bool { gate.isAuthorized }
+    var access: InputPermissionProbe.Access? { gate.access }
 
     func start() {
         schedulerQueue.sync {
@@ -61,7 +64,7 @@ final class InputPermissionMonitor {
         schedulerQueue.sync {
             currentRun?.timer.cancel()
             currentRun = nil
-            gate.update(authorized: false, at: ProcessInfo.processInfo.systemUptime)
+            gate.update(access: nil, at: ProcessInfo.processInfo.systemUptime)
         }
     }
 
@@ -70,32 +73,52 @@ final class InputPermissionMonitor {
         expireAuthorization(at: now)
         if let nextProbeAt = run.nextProbeAt, now >= nextProbeAt {
             run.nextProbeAt = nil
+            // Fast healthy probes leave time for one retry. A cold start or a known
+            // slow helper gets the full freshness window, under the same lease deadline.
+            let useShortTimeout = gate.isAuthorized && !run.isRetry && run.lastGrantDuration < Self.normalProbeTimeout
+            let timeout = useShortTimeout ? Self.normalProbeTimeout : Self.maximumProbeAge
             // A blocked system probe must not delay tap release at lease expiry.
             probeQueue.async { [weak self, weak run] in
                 guard let self = self, let run = run else { return }
                 let started = ProcessInfo.processInfo.systemUptime
-                let granted = self.sample()
+                let result = self.sample(timeout)
                 self.schedulerQueue.async {
-                    self.completeProbe(granted: granted, started: started, for: run)
+                    self.completeProbe(result, started: started, for: run)
                 }
             }
         }
         scheduleNextDeadline(for: run)
     }
 
-    private func completeProbe(granted: Bool, started: TimeInterval, for run: Run) {
+    private func completeProbe(_ result: InputPermissionProbe.Result, started: TimeInterval, for run: Run) {
         guard currentRun === run else { return }
         let now = ProcessInfo.processInfo.systemUptime
         expireAuthorization(at: now)
-        let maximumAge = min(Self.maximumProbeAge, gate.leaseDuration)
-        let authorized = granted && now - started < maximumAge
-        let changed = gate.update(authorized: authorized, at: started)
-        if changed || !run.hasSampled {
-            NSLog("Input permission probe: %@", authorized ? "granted" : "unavailable")
-            publishChange()
+        let duration = now - started
+        let stale = result == .access(.granted) && duration >= min(Self.maximumProbeAge, gate.leaseDuration)
+        let reading = stale ? .unavailable("stale grant") : result
+        if run.lastResult != reading {
+            NSLog("Input permission probe: %@ (%.0f ms)", reading.description, duration * 1000)
+            run.lastResult = reading
         }
-        run.hasSampled = true
         run.nextProbeAt = started + probeInterval
+        switch reading {
+        case .access(.granted):
+            if gate.update(access: .granted, at: started) { publishChange() }
+            run.isRetry = false
+            run.lastGrantDuration = duration
+            // Start earlier when a successful helper needs more than its usual budget.
+            run.nextProbeAt = started + probeInterval - max(0, duration - Self.normalProbeTimeout)
+        case .access(.denied):
+            if gate.update(access: .denied, at: now) { publishChange() }
+            run.isRetry = false
+        case .access(.notDetermined), .unavailable:
+            if reading == .access(.notDetermined), !gate.isAuthorized,
+               gate.update(access: .notDetermined, at: now) { publishChange() }
+            // Retry once while the last grant is valid, without renewing its deadline.
+            run.isRetry = gate.isAuthorized && !run.isRetry
+            if run.isRetry { run.nextProbeAt = now }
+        }
         scheduleNextDeadline(for: run)
     }
 

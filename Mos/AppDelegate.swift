@@ -57,7 +57,10 @@ struct InputPermissionFeedback {
 
     private var previousAuthorization: Bool?
 
-    mutating func update(authorized: Bool) -> Prompt? {
+    mutating func update(access: InputPermissionProbe.Access?) -> Prompt? {
+        guard let access = access else { return nil }
+        if access == .notDetermined && previousAuthorization != nil { return nil }
+        let authorized = access == .granted
         let previous = previousAuthorization
         previousAuthorization = authorized
         guard !authorized else { return nil }
@@ -198,9 +201,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     private func refreshInputServices() {
         guard sessionIsActive, hasObservedInputPermission else { return }
-        let authorized = InputPermissionMonitor.shared.isAuthorized
-        let prompt = inputPermissionFeedback.update(authorized: authorized)
-        if authorized {
+        let access = InputPermissionMonitor.shared.access
+        let prompt = inputPermissionFeedback.update(access: access)
+        if access == .granted {
             ScrollCore.shared.enable()
             ButtonCore.shared.enable()
             LogiCenter.shared.start()

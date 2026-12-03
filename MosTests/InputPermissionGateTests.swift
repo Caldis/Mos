@@ -4,12 +4,27 @@ import Cocoa
 
 final class InputPermissionProbeTests: XCTestCase {
     func testFreshChildExitStatusControlsAuthorization() {
-        XCTAssertTrue(InputPermissionProbe.run(executable: URL(fileURLWithPath: "/usr/bin/true"),
-                                               arguments: [], timeout: .seconds(1)))
-        XCTAssertFalse(InputPermissionProbe.run(executable: URL(fileURLWithPath: "/usr/bin/false"),
-                                                arguments: [], timeout: .seconds(1)))
-        XCTAssertFalse(InputPermissionProbe.run(executable: URL(fileURLWithPath: "/usr/bin/MosMissingProbe"),
-                                                arguments: [], timeout: .seconds(1)))
+        func shell(_ script: String) -> InputPermissionProbe.Result {
+            InputPermissionProbe.run(executable: URL(fileURLWithPath: "/bin/sh"),
+                                     arguments: ["-c", script], timeout: .seconds(1))
+        }
+        for access in [InputPermissionProbe.Access.granted, .denied, .notDetermined] {
+            XCTAssertEqual(shell("exit \(access.rawValue)"), .access(access))
+        }
+        for outcome in [shell("exit 1"), shell("kill -TERM $$"),
+                        InputPermissionProbe.run(executable: URL(fileURLWithPath: "/usr/bin/MosMissingProbe"),
+                                                 arguments: [], timeout: .seconds(1))] {
+            guard case .unavailable = outcome else { return XCTFail("Unexpected decision: \(outcome)") }
+        }
+    }
+
+    func testSuccessfulChildIsRecognizedWhenItsExitNotificationIsLate() {
+        let queue = DispatchQueue(label: "MosTests.delayed-exit-notification")
+        queue.suspend()
+        defer { queue.resume() }
+        let result = InputPermissionProbe.run(executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["0.05"],
+                                              timeout: .milliseconds(350), exitNotificationQueue: queue)
+        XCTAssertEqual(result, .access(.granted))
     }
 
     func testTimedOutChildIsReapedBeforeTheNextProbe() throws {
@@ -18,35 +33,36 @@ final class InputPermissionProbeTests: XCTestCase {
 
         let started = ProcessInfo.processInfo.systemUptime
         let script = "printf '%s' \"$$\" > \"$1\"; exec /bin/sleep 30"
-        XCTAssertFalse(InputPermissionProbe.run(executable: URL(fileURLWithPath: "/bin/sh"),
-                                                arguments: ["-c", script, "probe-test", pidFile.path],
-                                                timeout: .milliseconds(250)))
+        let result = InputPermissionProbe.run(executable: URL(fileURLWithPath: "/bin/sh"),
+                                              arguments: ["-c", script, "probe-test", pidFile.path],
+                                              timeout: .milliseconds(250))
+        XCTAssertEqual(result, .unavailable("helper timed out"))
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 3)
         let pid = try XCTUnwrap(pid_t(String(contentsOf: pidFile, encoding: .utf8)))
         XCTAssertEqual(kill(pid, 0), -1)
         XCTAssertEqual(errno, ESRCH)
-        XCTAssertTrue(InputPermissionProbe.run(executable: URL(fileURLWithPath: "/usr/bin/true"),
-                                               arguments: [], timeout: .seconds(1)))
+        XCTAssertEqual(InputPermissionProbe.run(executable: URL(fileURLWithPath: "/usr/bin/true"),
+                                                arguments: [], timeout: .seconds(1)), .access(.granted))
     }
 }
 
 final class InputPermissionGateTests: XCTestCase {
     func testRevocationReleasesEveryInputResourceBeforeReturning() {
         let gate = InputPermissionGate(leaseDuration: 2)
-        gate.update(authorized: true, at: 0)
+        gate.update(access: .granted, at: 0)
         var active = 0
         for _ in 0..<4 {
             XCTAssertNotNil(gate.register(activate: { active += 1 }, release: { active -= 1 }))
         }
-        XCTAssertTrue(gate.update(authorized: false, at: 1))
+        XCTAssertTrue(gate.update(access: .denied, at: 1))
         XCTAssertEqual(active, 0)
-        XCTAssertFalse(gate.update(authorized: false, at: 2))
+        XCTAssertFalse(gate.update(access: .denied, at: 2))
         XCTAssertEqual(active, 0)
     }
 
     func testBlockedPermissionProbeExpiresLease() {
         let gate = InputPermissionGate(leaseDuration: 2)
-        gate.update(authorized: true, at: 10)
+        gate.update(access: .granted, at: 10)
         XCTAssertEqual(gate.expiresAt, 12)
         var released = false
         _ = gate.register(activate: {}, release: { released = true })
@@ -61,10 +77,10 @@ final class InputPermissionGateTests: XCTestCase {
         let gate = InputPermissionGate(leaseDuration: 2)
         var activations = 0
         XCTAssertNil(gate.register(activate: { activations += 1 }, release: {}))
-        gate.update(authorized: true, at: 0)
+        gate.update(access: .granted, at: 0)
         _ = gate.register(activate: { activations += 1 }, release: {})
-        gate.update(authorized: false, at: 1)
-        gate.update(authorized: true, at: 2)
+        gate.update(access: .denied, at: 1)
+        gate.update(access: .granted, at: 2)
         XCTAssertEqual(activations, 1)
         XCTAssertNotNil(gate.register(activate: { activations += 1 }, release: {}))
         XCTAssertEqual(activations, 2)
@@ -72,14 +88,14 @@ final class InputPermissionGateTests: XCTestCase {
 
     func testRevocationAllowsPassthroughWhileResourceTeardownIsStillRunning() {
         let gate = InputPermissionGate(leaseDuration: 2)
-        gate.update(authorized: true, at: 0)
+        gate.update(access: .granted, at: 0)
         let releaseStarted = DispatchSemaphore(value: 0)
         let finishRelease = DispatchSemaphore(value: 0)
         _ = gate.register(activate: {}, release: {
             releaseStarted.signal()
             _ = finishRelease.wait(timeout: .now() + 2)
         })
-        DispatchQueue.global().async { gate.update(authorized: false, at: 1) }
+        DispatchQueue.global().async { gate.update(access: .denied, at: 1) }
         XCTAssertEqual(releaseStarted.wait(timeout: .now() + 1), .success)
         let checked = expectation(description: "Input callback can read revoked authorization")
         DispatchQueue.global().async {
@@ -92,16 +108,140 @@ final class InputPermissionGateTests: XCTestCase {
 
     func testRemovedResourceIsNotReleasedAgain() {
         let gate = InputPermissionGate(leaseDuration: 2)
-        gate.update(authorized: true, at: 0)
+        gate.update(access: .granted, at: 0)
         var releases = 0
         let id = gate.register(activate: {}, release: { releases += 1 })!
         gate.remove(id)
-        gate.update(authorized: false, at: 1)
+        gate.update(access: .denied, at: 1)
         XCTAssertEqual(releases, 0)
     }
 }
 
 final class InputPermissionMonitorTests: XCTestCase {
+    func testTimedOutProbeFollowedByGrantKeepsTheSameResource() throws {
+        let notifications = NotificationCenter()
+        let firstGrant = expectation(description: "Initial grant published")
+        let checkedAgain = expectation(description: "Checked again after child timeout")
+        let released = DispatchSemaphore(value: 0)
+        var calls = 0
+        let monitor = InputPermissionMonitor(probeInterval: 0.35, sample: { timeout in
+            calls += 1
+            if calls == 2 {
+                return InputPermissionProbe.run(executable: URL(fileURLWithPath: "/bin/sleep"),
+                                               arguments: ["3"], timeout: .milliseconds(Int(timeout * 1000)))
+            }
+            if calls == 3 { checkedAgain.fulfill() }
+            return .access(.granted)
+        }, notificationCenter: notifications)
+        let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
+            if monitor.isAuthorized { firstGrant.fulfill() }
+        }
+        defer { monitor.stop() }
+        monitor.start()
+        wait(for: [firstGrant], timeout: 2)
+        notifications.removeObserver(observer)
+        let firstExpiry = try XCTUnwrap(monitor.gate.expiresAt)
+        XCTAssertNotNil(monitor.gate.register(activate: {}, release: { released.signal() }))
+        wait(for: [checkedAgain], timeout: 3)
+        let pastFirstExpiry = max(0, firstExpiry - ProcessInfo.processInfo.systemUptime) + 0.1
+        XCTAssertEqual(released.wait(timeout: .now() + pastFirstExpiry), .timedOut)
+        XCTAssertGreaterThan(try XCTUnwrap(monitor.gate.expiresAt), firstExpiry)
+    }
+
+    func testSlowSuccessfulChildrenCanRenewWithoutDroppingInput() throws {
+        let notifications = NotificationCenter()
+        let initial = expectation(description: "Cold helper grants access")
+        let second = expectation(description: "Next slow helper also exits successfully")
+        let released = DispatchSemaphore(value: 0)
+        var calls = 0
+        let monitor = InputPermissionMonitor(probeInterval: 2, sample: { timeout in
+            calls += 1
+            let reading = InputPermissionProbe.run(executable: URL(fileURLWithPath: "/bin/sleep"),
+                                                  arguments: ["1.1"], timeout: .milliseconds(Int(timeout * 1000)))
+            if calls == 2 {
+                XCTAssertEqual(reading, .access(.granted))
+                second.fulfill()
+            }
+            return reading
+        }, notificationCenter: notifications)
+        let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
+            if monitor.isAuthorized { initial.fulfill() }
+        }
+        defer { monitor.stop() }
+        monitor.start()
+        wait(for: [initial], timeout: 3)
+        notifications.removeObserver(observer)
+        let firstExpiry = try XCTUnwrap(monitor.gate.expiresAt)
+        XCTAssertNotNil(monitor.gate.register(activate: {}, release: { released.signal() }))
+        wait(for: [second], timeout: 4)
+        let pastFirstExpiry = max(0, firstExpiry - ProcessInfo.processInfo.systemUptime) + 0.1
+        XCTAssertEqual(released.wait(timeout: .now() + pastFirstExpiry), .timedOut)
+        XCTAssertGreaterThan(try XCTUnwrap(monitor.gate.expiresAt), firstExpiry)
+    }
+
+    func testIndeterminateReadingsCannotExtendTheLeaseOrReportRevocation() {
+        let notifications = NotificationCenter()
+        let initial = expectation(description: "Granted")
+        let expired = expectation(description: "Last grant expires")
+        let recovered = expectation(description: "A fresh grant restores access")
+        let allowRecovery = DispatchSemaphore(value: 0)
+        var calls = 0
+        var grants = 0
+        let monitor = InputPermissionMonitor(probeInterval: 0.2, sample: { _ in
+            calls += 1
+            if calls == 1 || allowRecovery.wait(timeout: .now()) == .success { return .access(.granted) }
+            return calls.isMultiple(of: 2) ? .access(.notDetermined) : .unavailable("helper timed out")
+        }, notificationCenter: notifications)
+        let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
+            XCTAssertNotEqual(monitor.access, .denied)
+            if monitor.isAuthorized {
+                grants += 1
+                (grants == 1 ? initial : recovered).fulfill()
+            }
+        }
+        defer {
+            notifications.removeObserver(observer)
+            monitor.stop()
+        }
+        monitor.start()
+        wait(for: [initial], timeout: 2)
+        XCTAssertNotNil(monitor.gate.register(activate: {}, release: {
+            XCTAssertNil(monitor.access)
+            expired.fulfill()
+        }))
+        wait(for: [expired], timeout: 3)
+        XCTAssertFalse(monitor.isAuthorized)
+        allowRecovery.signal()
+        wait(for: [recovered], timeout: 2)
+    }
+
+    func testExplicitDenialReleasesInputBeforeLeaseExpiry() throws {
+        let notifications = NotificationCenter()
+        let initial = expectation(description: "Initial grant")
+        let denied = expectation(description: "Explicit denial published")
+        let released = DispatchSemaphore(value: 0)
+        var first = true
+        let monitor = InputPermissionMonitor(probeInterval: 0.25, sample: { _ in
+            defer { first = false }
+            return .access(first ? .granted : .denied)
+        }, notificationCenter: notifications)
+        let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
+            if monitor.isAuthorized { initial.fulfill() }
+            if monitor.access == .denied { denied.fulfill() }
+        }
+        defer {
+            notifications.removeObserver(observer)
+            monitor.stop()
+        }
+        monitor.start()
+        wait(for: [initial], timeout: 2)
+        let firstExpiry = try XCTUnwrap(monitor.gate.expiresAt)
+        XCTAssertNotNil(monitor.gate.register(activate: {}, release: { released.signal() }))
+        wait(for: [denied], timeout: 2)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime, firstExpiry)
+        XCTAssertEqual(released.wait(timeout: .now()), .success)
+    }
+
     func testAuthorizedMonitorStartsProbesThreeSecondsApart() {
         let notifications = NotificationCenter()
         let authorized = expectation(description: "First probe authorizes input")
@@ -109,12 +249,12 @@ final class InputPermissionMonitorTests: XCTestCase {
         probesStarted.expectedFulfillmentCount = 2
         let lock = NSLock()
         var startTimes: [TimeInterval] = []
-        let monitor = InputPermissionMonitor(sample: {
+        let monitor = InputPermissionMonitor(sample: { _ in
             lock.lock()
             startTimes.append(ProcessInfo.processInfo.systemUptime)
             lock.unlock()
             probesStarted.fulfill()
-            return true
+            return .access(.granted)
         }, notificationCenter: notifications)
         let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
             XCTAssertTrue(monitor.isAuthorized)
@@ -144,14 +284,14 @@ final class InputPermissionMonitorTests: XCTestCase {
         let released = expectation(description: "Lease releases tap before the probe returns")
         let unblock = DispatchSemaphore(value: 0)
         var firstProbe = true
-        let monitor = InputPermissionMonitor(probeInterval: 0.25, sample: {
+        let monitor = InputPermissionMonitor(probeInterval: 0.25, sample: { _ in
             if firstProbe {
                 firstProbe = false
-                return true
+                return .access(.granted)
             }
             blocked.fulfill()
             _ = unblock.wait(timeout: .now() + 5)
-            return false
+            return .access(.denied)
         }, notificationCenter: notifications)
         let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
             if monitor.isAuthorized { authorized.fulfill() }
@@ -176,11 +316,11 @@ final class InputPermissionMonitorTests: XCTestCase {
         let published = expectation(description: "Stopped monitor publishes a change")
         published.isInverted = true
         let unblock = DispatchSemaphore(value: 0)
-        let monitor = InputPermissionMonitor(sample: {
+        let monitor = InputPermissionMonitor(sample: { _ in
             started.fulfill()
             _ = unblock.wait(timeout: .now() + 5)
             returning.fulfill()
-            return true
+            return .access(.granted)
         }, notificationCenter: notifications)
         let observer = notifications.addObserver(forName: .mosInputPermissionChanged, object: nil, queue: nil) { _ in
             published.fulfill()
@@ -202,21 +342,32 @@ final class InputPermissionMonitorTests: XCTestCase {
 }
 
 final class InputPermissionFeedbackTests: XCTestCase {
+    func testInterruptedChecksNeverAnnounceRevocationAndInitialSetupStillOpens() {
+        var feedback = InputPermissionFeedback()
+        XCTAssertNil(feedback.update(access: nil))
+        XCTAssertEqual(feedback.update(access: .notDetermined), .welcome)
+        XCTAssertNil(feedback.update(access: .notDetermined))
+        XCTAssertNil(feedback.update(access: .granted))
+        XCTAssertNil(feedback.update(access: nil))
+        XCTAssertNil(feedback.update(access: .notDetermined))
+        XCTAssertEqual(feedback.update(access: .denied), .pausedToast)
+    }
+
     func testFirstDeniedSampleShowsWelcomeOnce() {
         var feedback = InputPermissionFeedback()
-        XCTAssertEqual(feedback.update(authorized: false), .welcome)
-        XCTAssertNil(feedback.update(authorized: false))
-        XCTAssertNil(feedback.update(authorized: true))
-        XCTAssertEqual(feedback.update(authorized: false), .pausedToast)
+        XCTAssertEqual(feedback.update(access: .denied), .welcome)
+        XCTAssertNil(feedback.update(access: .denied))
+        XCTAssertNil(feedback.update(access: .granted))
+        XCTAssertEqual(feedback.update(access: .denied), .pausedToast)
     }
 
     func testRevocationShowsToastOnceUntilPermissionRecovers() {
         var feedback = InputPermissionFeedback()
-        XCTAssertNil(feedback.update(authorized: true))
-        XCTAssertEqual(feedback.update(authorized: false), .pausedToast)
-        XCTAssertNil(feedback.update(authorized: false))
-        XCTAssertNil(feedback.update(authorized: true))
-        XCTAssertEqual(feedback.update(authorized: false), .pausedToast)
+        XCTAssertNil(feedback.update(access: .granted))
+        XCTAssertEqual(feedback.update(access: .denied), .pausedToast)
+        XCTAssertNil(feedback.update(access: .denied))
+        XCTAssertNil(feedback.update(access: .granted))
+        XCTAssertEqual(feedback.update(access: .denied), .pausedToast)
     }
 }
 
