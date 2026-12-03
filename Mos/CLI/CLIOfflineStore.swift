@@ -8,7 +8,6 @@
 //
 
 import Foundation
-import LoginServiceKit
 
 struct CLIOfflineStore {
 
