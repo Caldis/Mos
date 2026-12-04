@@ -7,50 +7,51 @@ extension Notification.Name {
 final class InputPermissionMonitor {
     static let shared = InputPermissionMonitor()
 
-    // Probe results have a freshness limit independent of the check interval.
-    private static let maximumProbeAge: TimeInterval = 2
-    private static let schedulingMargin: TimeInterval = 0.35
-
     let gate: InputPermissionGate
     private let probeInterval: TimeInterval
     private let sample: () -> Bool
     private let notificationCenter: NotificationCenter
-    private let schedulerQueue = DispatchQueue(label: "com.caldis.Mos.permission-scheduler", qos: .userInitiated)
-    private let probeQueue = DispatchQueue(label: "com.caldis.Mos.permission-probe", qos: .utility)
+    private let scheduler = DispatchQueue(label: "com.caldis.Mos.permission-scheduler", qos: .userInitiated)
+    private let worker = DispatchQueue(label: "com.caldis.Mos.permission-probe", qos: .utility)
     private var currentRun: Run?
+    // Includes a Quartz call still returning from a previous session.
+    private var checking = false
 
     private final class Run {
         let timer: DispatchSourceTimer
-        var nextProbeAt: TimeInterval?
-        var hasSampled = false
+        var nextCheck: TimeInterval
+        var firstCheckDeadline: TimeInterval?
+        var lastStart: TimeInterval?
+        var needsFreshCheck = false
+        var usedRetry = false
 
-        init(timer: DispatchSourceTimer, now: TimeInterval) {
+        init(timer: DispatchSourceTimer, now: TimeInterval, leaseDuration: TimeInterval) {
             self.timer = timer
-            nextProbeAt = now
+            nextCheck = now
+            firstCheckDeadline = now + leaseDuration
         }
     }
 
-    init(probeInterval: TimeInterval = 3,
+    init(probeInterval: TimeInterval = 3, leaseDuration: TimeInterval = 4.25,
          sample: @escaping () -> Bool = InputPermissionProbe.sample,
          notificationCenter: NotificationCenter = .default) {
         self.probeInterval = probeInterval
         self.sample = sample
         self.notificationCenter = notificationCenter
-        let probeTimeout = TimeInterval(InputPermissionProbe.timeoutMilliseconds) / 1000
-        gate = InputPermissionGate(leaseDuration: probeInterval + probeTimeout + Self.schedulingMargin)
+        gate = InputPermissionGate(leaseDuration: leaseDuration)
     }
 
     var isAuthorized: Bool { gate.isAuthorized }
 
     func start() {
-        schedulerQueue.sync {
+        scheduler.sync {
             guard currentRun == nil else { return }
-            let timer = DispatchSource.makeTimerSource(queue: schedulerQueue)
-            let run = Run(timer: timer, now: ProcessInfo.processInfo.systemUptime)
+            let timer = DispatchSource.makeTimerSource(queue: scheduler)
+            let run = Run(timer: timer, now: ProcessInfo.processInfo.systemUptime, leaseDuration: gate.leaseDuration)
             currentRun = run
             timer.setEventHandler { [weak self, weak run] in
-                guard let self = self, let run = run, self.currentRun === run else { return }
-                self.timerFired(for: run)
+                guard let self, let run, self.currentRun === run else { return }
+                self.tick(run)
             }
             timer.schedule(deadline: .now())
             timer.resume()
@@ -58,69 +59,106 @@ final class InputPermissionMonitor {
     }
 
     func stop() {
-        schedulerQueue.sync {
+        scheduler.sync {
             currentRun?.timer.cancel()
             currentRun = nil
-            gate.update(authorized: false, at: ProcessInfo.processInfo.systemUptime)
+            gate.update(.unchecked, at: ProcessInfo.processInfo.systemUptime)
         }
     }
 
-    private func timerFired(for run: Run) {
+    // System notifications only request a real check. Bursts share one follow-up.
+    func requestCheck() {
+        scheduler.async {
+            guard let run = self.currentRun else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            // Keep the last signal in a burst, including one received during a sample.
+            let earliest = (run.lastStart ?? -.infinity) + min(0.2, self.probeInterval)
+            run.needsFreshCheck = self.checking
+            run.nextCheck = min(run.nextCheck, max(now, earliest))
+            self.schedule(run)
+        }
+    }
+
+    private func tick(_ run: Run) {
         let now = ProcessInfo.processInfo.systemUptime
-        expireAuthorization(at: now)
-        if let nextProbeAt = run.nextProbeAt, now >= nextProbeAt {
-            run.nextProbeAt = nil
-            // A blocked system probe must not delay tap release at lease expiry.
-            probeQueue.async { [weak self, weak run] in
-                guard let self = self, let run = run else { return }
-                let started = ProcessInfo.processInfo.systemUptime
-                let granted = self.sample()
-                self.schedulerQueue.async {
-                    self.completeProbe(granted: granted, started: started, for: run)
+        expireIfNeeded(run, at: now)
+        if !checking && now >= run.nextCheck {
+            checking = true
+            run.lastStart = now
+            run.needsFreshCheck = false
+            run.nextCheck = .infinity
+            let previousDeadline = gate.expiresAt
+            worker.async {
+                let available = self.sample()
+                self.scheduler.async {
+                    self.complete(available, started: now, previousDeadline: previousDeadline, run: run)
                 }
             }
         }
-        scheduleNextDeadline(for: run)
+        schedule(run)
     }
 
-    private func completeProbe(granted: Bool, started: TimeInterval, for run: Run) {
-        guard currentRun === run else { return }
+    private func complete(_ available: Bool, started: TimeInterval, previousDeadline: TimeInterval?, run: Run) {
+        checking = false
+        guard let current = currentRun else { return }
+        guard current === run else { schedule(current); return }
+        defer { schedule(run) }
         let now = ProcessInfo.processInfo.systemUptime
-        expireAuthorization(at: now)
-        let maximumAge = min(Self.maximumProbeAge, gate.leaseDuration)
-        let authorized = granted && now - started < maximumAge
-        let changed = gate.update(authorized: authorized, at: started)
-        if changed || !run.hasSampled {
-            NSLog("Input permission probe: %@", authorized ? "granted" : "unavailable")
-            publishChange()
+        expireIfNeeded(run, at: now)
+        // A returning Quartz call cannot revive an expired lease or predate a change hint.
+        let deadline = min(started + gate.leaseDuration, previousDeadline ?? .infinity)
+        if run.needsFreshCheck && available {
+            // The hint already scheduled a sample after this one.
+            return
         }
-        run.hasSampled = true
-        run.nextProbeAt = started + probeInterval
-        scheduleNextDeadline(for: run)
+        if now >= deadline {
+            run.nextCheck = now
+        } else if available {
+            run.firstCheckDeadline = nil
+            run.usedRetry = false
+            update(.available, at: started)
+            run.nextCheck = started + probeInterval
+        } else if !run.usedRetry && gate.state != .unavailable {
+            run.usedRetry = true
+            run.nextCheck = now + min(0.2, probeInterval / 4)
+        } else if !gate.isAuthorized {
+            run.firstCheckDeadline = nil
+            update(.unavailable, at: now)
+            run.nextCheck = min(run.nextCheck, now + probeInterval)
+        }
+        // After a failed renewal and retry only a new hint or lease expiry can start another check.
     }
 
-    private func scheduleNextDeadline(for run: Run) {
-        let probeAt = run.nextProbeAt ?? .infinity
-        let expiresAt = gate.expiresAt ?? .infinity
-        let next = min(probeAt, expiresAt)
+    private func expireIfNeeded(_ run: Run, at now: TimeInterval) {
+        if gate.expire(at: now) {
+            run.usedRetry = false
+            publishChange(.unavailable)
+            run.nextCheck = now
+        } else if let deadline = run.firstCheckDeadline, now >= deadline {
+            run.firstCheckDeadline = nil
+            update(.unavailable, at: now)
+        }
+    }
+
+    private func schedule(_ run: Run) {
+        let expiry = gate.expiresAt ?? run.firstCheckDeadline ?? .infinity
+        let next = min(checking ? .infinity : run.nextCheck, expiry)
         if next.isFinite {
             let delay = max(0, next - ProcessInfo.processInfo.systemUptime)
-            let leeway: DispatchTimeInterval = .milliseconds(expiresAt <= probeAt ? 25 : 100)
-            run.timer.schedule(deadline: .now() + delay, leeway: leeway)
+            run.timer.schedule(deadline: .now() + delay, leeway: .milliseconds(next == expiry ? 10 : 25))
         } else {
             run.timer.schedule(deadline: .distantFuture)
         }
     }
 
-    private func expireAuthorization(at now: TimeInterval) {
-        if gate.expire(at: now) {
-            NSLog("Input permission probe expired; event taps released")
-            publishChange()
-        }
+    private func update(_ state: InputPermissionGate.State, at time: TimeInterval) {
+        if gate.update(state, at: time) { publishChange(state) }
     }
 
-    private func publishChange() {
-        DispatchQueue.main.async { [notificationCenter] in
+    private func publishChange(_ state: InputPermissionGate.State) {
+        NSLog("Input permission probe: %@", state == .available ? "granted" : "unavailable")
+        DispatchQueue.main.async { [gate, notificationCenter] in
+            guard gate.state == state else { return }
             notificationCenter.post(name: .mosInputPermissionChanged, object: nil)
         }
     }

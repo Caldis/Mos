@@ -126,6 +126,11 @@ final class WelcomeViewController: NSViewController {
         backdropView.updateMotion()
         playEntranceAnimationIfNeeded()
         installObserversIfNeeded()
+        if AppRuntime.shouldRunAppStartupSideEffects && !AppRuntime.isOnboardingPreview {
+            let authorized = InputPermissionMonitor.shared.isAuthorized
+            if state.authorized != authorized { updateAuthorization(authorized) }
+            InputPermissionMonitor.shared.requestCheck()
+        }
         schedulePreviewSuccessIfNeeded()
     }
 

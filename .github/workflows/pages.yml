@@ -8,6 +8,11 @@ on:
       - ".github/workflows/pages.yml"
       - "release/**"
       - "website/**"
+  release:
+    types:
+      - published
+      - edited
+      - deleted
   workflow_dispatch:
 
 permissions:
@@ -26,6 +31,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: master
 
       - name: Setup Node
         uses: actions/setup-node@v6

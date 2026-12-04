@@ -77,6 +77,8 @@ class PreferencesButtonsViewController: NSViewController {
     }
 
     override func viewWillDisappear() {
+        super.viewWillDisappear()
+        recorder.stopRecording()
         // 切 tab / 关窗时彻底收敛 popover + 轮询, 避免后台空转.
         closeActivityPopoverIfNeeded()
     }

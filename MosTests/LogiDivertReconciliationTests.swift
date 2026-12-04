@@ -202,6 +202,21 @@ final class LogiDivertReconciliationTests: XCTestCase {
         XCTAssertEqual(result.toUndivert, [0x0053, 0x0056])
     }
 
+    func testBindingRecordingLeavesPrimaryClicksNativeOnReceiverAndBluetooth() {
+        for transport: LogiTransportIdentity in [.receiver, .bleDirect] {
+            let result = LogiDeviceSession.recordingDivertPlanForTests(
+                divertableCIDs: [0x0050, 0x0051, 0x0052, 0x00D7], includingPrimaryButtons: false,
+                lastApplied: [0x0050], transport: transport,
+                policy: LogiButtonDeliveryPolicy(standardMouseButtonsUseNativeEvents: true)
+            )
+            XCTAssertTrue(result.desired.isDisjoint(with: [0x0050, 0x0051]))
+            XCTAssertTrue(result.toUndivert.contains(0x0050))
+            XCTAssertFalse(result.toUndivert.contains(0x0051))
+            XCTAssertTrue(result.toDivert.contains(0x00D7))
+            XCTAssertEqual(result.desired.contains(0x0052), transport == .receiver)
+        }
+    }
+
     func testRecordingPlannerKeepsReceiverStandardAlias() {
         let result = LogiDeviceSession.recordingDivertPlanForTests(
             divertableCIDs: [0x0053, 0x00D7],

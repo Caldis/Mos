@@ -52,7 +52,7 @@ python3 scripts/qa/scroll-pipeline-benchmark.py report /tmp/mos-scroll-curves/tr
 
 `scripts/qa/mouse-input-qa.py` 用本机 Quartz 发送一对侧键按下和松开，在 Mos 的事件监听前后观察同一编号，再核对浏览器页面。远程桌面只需操作浏览器，侧键从 Mac 本机进入事件链。探针需要 macOS 10.15+、Xcode 命令行工具以及当前终端已有的辅助功能、输入监听和屏幕录制权限。浏览器使用前台窗口的标题确认测试目标。
 
-准备修复前后的两份正常签名 Debug 构建，分别放在独立的 DerivedData 中。`app` 子命令接受已有辅助功能授权、支持 `--mos-check-input-permission` 的 `com.caldis.Mos.debug`。退出其他运行中的 Mos，再开始测试。工具先启动独立的本机 launchd 定时器，每轮只启动一份 Debug，绑定通过进程参数载入。到期时定时器会退出该会话的 Debug。
+准备修复前后的两份正常签名 Debug 构建，分别放在独立的 DerivedData 中。`app` 子命令接受已有辅助功能授权的 `com.caldis.Mos.debug`，并从实际启动的 Debug 实例确认输入已就绪。退出其他运行中的 Mos，再开始测试。工具先启动独立的本机 launchd 定时器，每轮只启动一份 Debug，绑定通过进程参数载入。到期时定时器会退出该会话的 Debug。
 
 以下用 #1068 作例子。先运行 `start`，保存输出的 `session`，用 Chrome 访客窗口打开输出的 `url`，沿页内链接依次访问第 1、2、3 页。在最左边的 macOS 桌面运行测试，确保绑定的「向左移动空间」没有可切换的目标。每轮 `check` 都从第 3 页开始，退页后从浏览器前进回到第 3 页。
 

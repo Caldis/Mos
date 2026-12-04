@@ -378,22 +378,23 @@ internal class LogiSessionManager {
     // MARK: - Divert Control
 
     /// 录制模式标志: 录制期间跳过动作执行, 只转发事件给 KeyRecorder
-    private(set) var isRecording = false
+    private(set) var recordingIncludesPrimaryButtons: Bool?
+    var isRecording: Bool { recordingIncludesPrimaryButtons != nil }
 
     /// 录制模式: 临时 divert 所有按键
-    func temporarilyDivertAll() {
-        isRecording = true
+    func temporarilyDivertAll(includingPrimaryButtons: Bool) {
+        recordingIncludesPrimaryButtons = includingPrimaryButtons
         #if DEBUG
         LogiTrace.log("[Manager] beginRecording sessions=\(sessions.count) candidates=\(sessions.values.filter { $0.isHIDPPCandidate }.count)")
         #endif
         for (_, session) in sessions where session.isHIDPPCandidate {
-            session.temporarilyDivertAll()
+            session.temporarilyDivertAll(includingPrimaryButtons: includingPrimaryButtons)
         }
     }
 
     /// 录制结束: 恢复到只 divert 有绑定的按键
     func restoreDivertToBindings() {
-        isRecording = false
+        recordingIncludesPrimaryButtons = nil
         #if DEBUG
         LogiTrace.log("[Manager] endRecording sessions=\(sessions.count) candidates=\(sessions.values.filter { $0.isHIDPPCandidate }.count)")
         #endif

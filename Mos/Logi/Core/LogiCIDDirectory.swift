@@ -333,6 +333,8 @@ struct LogiCIDDirectory {
 
     // MARK: - CID → MosCode 特殊映射 (Mos 自有逻辑)
 
+    static let primaryMouseButtonCIDs: Set<UInt16> = [0x0050, 0x0051]
+
     /// 为常见鼠标按钮保留固定 MosCode (1000~1007)
     /// 其余 CID 使用公式: 2000 + CID
     private static let cidToCode: [UInt16: UInt16] = [
