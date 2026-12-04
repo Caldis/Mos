@@ -1,91 +1,20 @@
-const ITEM_RE = /<item\b[\s\S]*?<\/item>/g;
-const ENCLOSURE_RE = /<enclosure\b[\s\S]*?\/?>/i;
-const URL_ATTR_RE = /\burl="([^"]+)"/i;
-const VERSION_ATTR_RE = /\bsparkle:version="([^"]+)"/i;
+import { readAppcast, serialize } from "./appcast-xml.mjs";
+export { extractReleaseTagFromItem } from "./appcast-xml.mjs";
 
-function escapeRegex(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * Extract the GitHub release tag from an appcast <item>'s <enclosure url="...">.
- * Returns null if the enclosure does not point to a GitHub release asset for `repo`.
- */
-export function extractReleaseTagFromItem(itemXml, repo = "Caldis/Mos") {
-  const enclosureMatch = itemXml.match(ENCLOSURE_RE);
-  if (!enclosureMatch) {
-    return null;
-  }
-  const urlMatch = enclosureMatch[0].match(URL_ATTR_RE);
-  if (!urlMatch) {
-    return null;
-  }
-  const url = urlMatch[1];
-  const pattern = new RegExp(
-    `^https://github\\.com/${escapeRegex(repo)}/releases/download/([^/]+)/`,
-    "i"
-  );
-  const tagMatch = url.match(pattern);
-  if (!tagMatch) {
-    return null;
-  }
-  try {
-    return decodeURIComponent(tagMatch[1]);
-  } catch {
-    return tagMatch[1];
-  }
-}
-
-function extractVersionFromItem(itemXml) {
-  const match = itemXml.match(VERSION_ATTR_RE);
-  return match ? match[1] : "";
-}
-
-/**
- * Filter appcast.xml so only items whose GitHub release tag is in `publishedTags`
- * (or items whose enclosure does not point to a GitHub release URL for `repo`)
- * are included in the output.
- */
 export function filterAppcastXml(xml, publishedTags, { repo = "Caldis/Mos" } = {}) {
-  const matches = Array.from(xml.matchAll(ITEM_RE));
-  if (matches.length === 0) {
-    return { xml, kept: [], dropped: [] };
-  }
-
-  const firstStart = matches[0].index;
-  const lastMatch = matches[matches.length - 1];
-  const lastEnd = lastMatch.index + lastMatch[0].length;
-  const prefix = xml.slice(0, firstStart);
-  const suffix = xml.slice(lastEnd);
-
-  const keptItems = [];
+  const { doc, channel, items } = readAppcast(xml, repo);
   const kept = [];
   const dropped = [];
-
-  for (const match of matches) {
-    const itemXml = match[0];
-    const tag = extractReleaseTagFromItem(itemXml, repo);
-    const version = extractVersionFromItem(itemXml);
-
-    if (tag === null || publishedTags.has(tag)) {
-      keptItems.push(itemXml.trim());
-      kept.push({ tag, version });
+  for (const item of items) {
+    const record = { tag: item.tag, version: item.build };
+    if (item.tag === null || publishedTags.has(item.tag)) {
+      kept.push(record);
     } else {
-      dropped.push({ tag, version });
+      dropped.push(record);
+      channel.removeChild(item.node);
     }
   }
-
-  if (dropped.length === 0) {
-    return { xml, kept, dropped };
-  }
-
-  const body = keptItems.join("\n\n    ");
-  let output = prefix + body + suffix;
-  if (!output.endsWith("\n")) {
-    output += "\n";
-  }
-
-  return { xml: output, kept, dropped };
+  return { xml: dropped.length ? serialize(doc) : xml, kept, dropped };
 }
 
 function parseNextLink(linkHeader) {
@@ -102,10 +31,10 @@ function parseNextLink(linkHeader) {
 }
 
 /**
- * Fetch all published (non-draft) GitHub release tags for `repo`.
+ * Fetch all published (non-draft) GitHub releases by tag for `repo`.
  * Both stable and prerelease (beta/alpha) releases are included as long as draft === false.
  */
-export async function fetchPublishedReleaseTags({
+export async function fetchPublishedReleases({
   repo = "Caldis/Mos",
   token = process.env.GITHUB_TOKEN,
   apiBase = "https://api.github.com",
@@ -121,42 +50,40 @@ export async function fetchPublishedReleaseTags({
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const publishedTags = new Set();
+  const published = new Map();
   let nextUrl = `${apiBase.replace(/\/+$/, "")}/repos/${repo}/releases?per_page=100&page=1`;
 
   for (let page = 0; page < maxPages && nextUrl; page += 1) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response;
+    let releases;
     try {
       response = await fetchImpl(nextUrl, { headers, signal: controller.signal });
+      if (!response.ok) throw new Error("GitHub API " + response.status + " " + response.statusText + " for " + nextUrl);
+      releases = await response.json();
     } finally {
       clearTimeout(timer);
     }
-
-    if (!response.ok) {
-      throw new Error(`GitHub API ${response.status} ${response.statusText} for ${nextUrl}`);
-    }
-
-    const releases = await response.json();
     if (!Array.isArray(releases)) {
       throw new Error("Unexpected GitHub releases payload (expected array)");
     }
 
     for (const release of releases) {
-      if (
-        release &&
-        release.draft === false &&
-        typeof release.tag_name === "string" &&
-        release.tag_name.length > 0
-      ) {
-        publishedTags.add(release.tag_name);
+      if (typeof release?.draft !== "boolean" || typeof release.tag_name !== "string" || !release.tag_name) {
+        throw new Error("Incomplete release record from GitHub");
       }
+      if (!release.draft) published.set(release.tag_name, release);
     }
 
     const linkNext = parseNextLink(response.headers?.get?.("link") ?? null);
     nextUrl = linkNext;
   }
 
-  return publishedTags;
+  if (nextUrl) throw new Error("Incomplete published release list after " + maxPages + " pages");
+  return published;
+}
+
+export async function fetchPublishedReleaseTags(options) {
+  return new Set((await fetchPublishedReleases(options)).keys());
 }
