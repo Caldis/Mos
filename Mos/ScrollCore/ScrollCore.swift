@@ -235,7 +235,7 @@ class ScrollCore: ScrollActionPort {
         }
         return Unmanaged.passUnretained(event)
     }
-    
+
     private func syncTrackpadIdentity() {
         guard #available(macOS 15.0, *) else { return }
         let options = Options.shared
