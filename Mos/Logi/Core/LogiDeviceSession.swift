@@ -151,6 +151,18 @@ class LogiDeviceSession {
         // 按键按下/抬起状态跟踪: 必须按 slot 独立, 否则同型号两只鼠标 (CID 相同) 的
         // 交错报文会互相污染 press/release delta.
         var buttonStateTracker = LogiButtonStateTracker()
+        var thumbWheel = ThumbWheelState()
+    }
+
+    /// Thumb wheel (feature 0x2150) diverted as Thumb Wheel Left / Right virtual buttons.
+    struct ThumbWheelState {
+        /// Feature lookup ran for this discovery (featureIndex holds the result, if supported).
+        var lookedUp = false
+        /// Divert state Mos last requested.
+        var diverted = false
+        /// Invert byte read from the device, written back unchanged with every divert change.
+        var invertByte: UInt8? = nil
+        var gesture = LogiThumbWheelGesture()
     }
 
     private var slotStates: [UInt8: PerSlotState] = [:]
@@ -158,6 +170,11 @@ class LogiDeviceSession {
     private var buttonStateTracker: LogiButtonStateTracker {
         get { slotStates[deviceIndex]?.buttonStateTracker ?? LogiButtonStateTracker() }
         set { slotStates[deviceIndex, default: PerSlotState()].buttonStateTracker = newValue }
+    }
+
+    private var thumbWheel: ThumbWheelState {
+        get { slotStates[deviceIndex]?.thumbWheel ?? ThumbWheelState() }
+        set { slotStates[deviceIndex, default: PerSlotState()].thumbWheel = newValue }
     }
 
     private var featureIndex: [UInt16: UInt8] {
@@ -457,6 +474,10 @@ class LogiDeviceSession {
             #endif
             return
         }
+        setThumbWheelDivert(LogiThumbWheelGesture.shouldDivert(
+            boundMosCodes: aggregateMosCodes,
+            isRecording: LogiCenter.shared.isRecording
+        ))
         // Project MosCodes -> CIDs, drop unmapped, intersect with divertable CIDs.
         let divertable = Set(discoveredControls.filter { $0.isDivertable }.map { $0.cid })
         let policy = LogiButtonDeliveryPolicy.default
@@ -1057,6 +1078,11 @@ class LogiDeviceSession {
                 setControlReporting(featureIndex: reprogIdx, cid: cid, divert: false)
             }
         }
+        if thumbWheel.diverted, let idx = featureIndex[Self.featureThumbWheel], let invert = thumbWheel.invertByte {
+            sendRequest(featureIndex: idx, functionId: 2,
+                        params: LogiThumbWheelGesture.reportingParams(divert: false, invertByte: invert))
+        }
+        thumbWheel = ThumbWheelState()
         cancelDivertReassertion()
         pendingSetControlReportingAcks.removeAll()
         lastApplied.removeAll()
@@ -1392,6 +1418,7 @@ class LogiDeviceSession {
     func rediscoverFeatures() {
         cancelInflightDiscovery()
         featureIndex.removeAll()
+        thumbWheel.lookedUp = false  // device keeps its divert until disconnect; only the lookup restarts
         resetOptionalProbeState()
         resetHapticDiscoveryState()
         resetScrollForceDiscoveryState()
@@ -1502,6 +1529,7 @@ class LogiDeviceSession {
         receiverOptionalProbedSlots.remove(slot)  // 完整重发现 -> 可选功能允许重探
         // 重置 feature 状态, 等待新一轮 discovery
         featureIndex.removeAll()
+        thumbWheel.lookedUp = false  // device keeps its divert until disconnect; only the lookup restarts
         resetOptionalProbeState()  // 新 slot 是另一台设备, 探测守卫与所有缓存状态必须清零
         resetHapticDiscoveryState()
         resetScrollForceDiscoveryState()
@@ -1812,6 +1840,7 @@ class LogiDeviceSession {
         receiverOptionalProbedSlots.remove(slot)  // 全新发现 -> 可选功能允许重探
         // 全新发现: 清该 slot 的 per-slot 发现状态(startup 本为默认, 显式清以支持 Phase 4 重扫).
         featureIndex.removeAll()
+        thumbWheel.lookedUp = false  // device keeps its divert until disconnect; only the lookup restarts
         discoveredControls.removeAll()
         reprogInitComplete = false
         reprogControlCount = 0
@@ -2051,6 +2080,7 @@ class LogiDeviceSession {
         reprogInitComplete = false
         lastApplied.removeAll()
         divertedCIDs.removeAll()
+        thumbWheel = ThumbWheelState()
         deviceIndex = saved
         LogiDebugPanel.log("[\(deviceInfo.name)] Slot \(slot) disconnected; released takeover state (managed=\(receiverManagedSlots.sorted()))")
     }
@@ -2320,7 +2350,6 @@ class LogiDeviceSession {
     private var dpiStepSize: UInt16 = 0  // 设备报告的 DPI 步进值
     private var pendingHiResScrollToggle = false
     private var pendingScrollInvertToggle = false
-    private var pendingThumbWheelToggle = false
     private var pendingPointerSpeedCycle = false
 
     /// SmartShift 切换
@@ -2473,11 +2502,11 @@ class LogiDeviceSession {
         }
     }
 
-    /// 拇指轮模式切换
+    /// 拇指轮模式切换: flips the divert Mos manages. The next usage change re-applies
+    /// the binding-driven state (diverted only while Thumb Wheel Left/Right is bound).
     private func executeThumbWheelToggle() {
-        if let idx = featureIndex[Self.featureThumbWheel] {
-            pendingThumbWheelToggle = true
-            sendRequest(featureIndex: idx, functionId: 0x10, params: [])
+        if featureIndex[Self.featureThumbWheel] != nil {
+            setThumbWheelDivert(!thumbWheel.diverted)
         } else {
             discoverFeature(featureId: Self.featureThumbWheel) { [weak self] idx in
                 guard let self = self, let idx = idx else {
@@ -2485,10 +2514,36 @@ class LogiDeviceSession {
                     return
                 }
                 self.featureIndex[Self.featureThumbWheel] = idx
-                self.pendingThumbWheelToggle = true
-                self.sendRequest(featureIndex: idx, functionId: 0x10, params: [])
+                self.setThumbWheelDivert(!self.thumbWheel.diverted)
             }
         }
+    }
+
+    /// Diverted, the wheel stops scrolling and sends rotation notifications that become
+    /// Thumb Wheel Left / Right; otherwise macOS receives its normal horizontal scroll.
+    private func setThumbWheelDivert(_ divert: Bool) {
+        guard thumbWheel.diverted != divert, let idx = featureIndex[Self.featureThumbWheel] else { return }
+        thumbWheel.diverted = divert
+        thumbWheel.gesture.reset()
+        if let invert = thumbWheel.invertByte {
+            sendRequest(featureIndex: idx, functionId: 2,
+                        params: LogiThumbWheelGesture.reportingParams(divert: divert, invertByte: invert))
+        } else {
+            // getThumbwheelReporting first: the response writes the divert, keeping the device's invert byte.
+            sendRequest(featureIndex: idx, functionId: 1)
+        }
+        LogiDebugPanel.log("[\(deviceInfo.name)] ThumbWheel: \(divert ? "DIVERT" : "NORMAL")")
+    }
+
+    private func handleThumbWheelRotation(rotation: Int, isNewTurn: Bool) {
+        guard thumbWheel.diverted,
+              let direction = thumbWheel.gesture.feed(rotation: rotation, isNewTurn: isNewTurn) else { return }
+        let code = LogiThumbWheelGesture.mosCode(for: direction)
+        LogiDebugPanel.log(device: deviceInfo.name, type: .buttonEvent,
+                           message: "ThumbWheel \(direction == .left ? "LEFT" : "RIGHT") (rotation \(rotation))")
+        // A flick is a click: down and up together, so stateful actions never stay held.
+        dispatchButtonEvent(mosCode: code, cid: nil, isDown: true)
+        dispatchButtonEvent(mosCode: code, cid: nil, isDown: false)
     }
 
     /// 指针速度循环 (0.5x → 1x → 1.5x → 2x → 0.5x)
@@ -3557,17 +3612,16 @@ class LogiDeviceSession {
             }
         }
 
-        // ThumbWheel response
+        // ThumbWheel: rotation notification (diverted) or getThumbwheelReporting response
         if let thumbIdx = featureIndex[Self.featureThumbWheel], featureIdx == thumbIdx {
-            if pendingThumbWheelToggle && functionId == 1 {  // response to function 0x10 (0x10 >> 4 = 1)
-                let byte1 = report[4]
-                let byte2 = report[5]
-                let newByte1 = byte1 ^ 0x01  // Toggle bit 0 (divert mode)
-                sendRequest(featureIndex: thumbIdx, functionId: 0x20, params: [newByte1, byte2])
-                pendingThumbWheelToggle = false
-                LogiDebugPanel.log("[\(deviceInfo.name)] ThumbWheel: \((newByte1 & 0x01) != 0 ? "DIVERT" : "NORMAL")")
-                return
+            if let rotation = LogiThumbWheelGesture.parseNotification(report) {
+                handleThumbWheelRotation(rotation: rotation.rotation, isNewTurn: rotation.isNewTurn)
+            } else if functionId == 1, report.count > 5 {
+                thumbWheel.invertByte = report[5]
+                sendRequest(featureIndex: thumbIdx, functionId: 2,
+                            params: LogiThumbWheelGesture.reportingParams(divert: thumbWheel.diverted, invertByte: report[5]))
             }
+            return
         }
 
         // PointerSpeed response
@@ -3864,6 +3918,26 @@ class LogiDeviceSession {
     /// 不再扫全部 divertable 控件 - 避免覆盖 Logitech Options+ 等第三方进程的 divert 设置.
     /// 跨启动残留: 本进程 Set 为空, 仅能处理当前 bound CID; 曾绑定但已解绑的残留依赖设备断电/重连自然清除 (tmpDivert 固件态).
     private func divertBoundControls() {
+        // Look up the thumb wheel before priming so applyUsage can divert it. IRoot lookups must
+        // run one at a time, and the optional-feature probe starts at the end of this function.
+        if featureIndex[Self.featureThumbWheel] == nil, !thumbWheel.lookedUp {
+            thumbWheel.lookedUp = true
+            // Same serial discovery chain as startFreshDiscovery: the cursor stays on this slot.
+            discoverFeature(featureId: Self.featureThumbWheel) { [weak self] idx in
+                guard let self = self else { return }
+                if let idx = idx {
+                    self.featureIndex[Self.featureThumbWheel] = idx
+                    Self.saveCachedFeatureIndex(for: self.deviceInfo.productId, featureMap: self.featureIndex)
+                }
+                self.divertBoundControls()
+            }
+            return
+        }
+        // Read the wheel's reporting once per session. The response writes Mos's divert state back,
+        // which also releases a divert left behind by a Mos run that quit without teardown.
+        if let idx = featureIndex[Self.featureThumbWheel], thumbWheel.invertByte == nil {
+            sendRequest(featureIndex: idx, functionId: 1)
+        }
         reconcileAppliedDivertsWithQueriedState()
         reprogInitComplete = true
         handshakeComplete = true
@@ -3979,6 +4053,8 @@ class LogiDeviceSession {
         // applyUsage diff (toUndivert = lastApplied - targetCIDs) can correctly
         // compute toUndivert for recording-only HID++ CIDs after recording ends.
         self.lastApplied = plan.desired
+        // Recording ends through restoreDivertToBindings -> applyUsage, which undiverts it again.
+        setThumbWheelDivert(true)
         LogiDebugPanel.log("[\(deviceInfo.name)] Temporarily diverted \(plan.desired.count)/\(divertable.count) controls (recording mode)")
     }
 
@@ -4084,10 +4160,15 @@ class LogiDeviceSession {
     }
 
     private func dispatchButtonEvent(cid: UInt16, isDown: Bool) {
+        dispatchButtonEvent(mosCode: LogiCIDDirectory.toMosCode(cid), cid: cid, isDown: isDown)
+    }
+
+    /// `cid` is nil for virtual controls (thumb wheel) that have no REPROG control id.
+    private func dispatchButtonEvent(mosCode: UInt16, cid: UInt16?, isDown: Bool) {
         let currentFlags = CGEventSource.flagsState(.combinedSessionState)
         let event = InputEvent(
             type: .mouse,
-            code: LogiCIDDirectory.toMosCode(cid),
+            code: mosCode,
             modifiers: currentFlags,
             phase: isDown ? .down : .up,
             source: .hidPP,
@@ -4095,17 +4176,18 @@ class LogiDeviceSession {
         )
 
         // Always-fired raw event (deterministic for wizard + debug observers)
-        NotificationCenter.default.post(
-            name: LogiCenter.rawButtonEvent,
-            object: nil,
-            userInfo: [
-                "event": event,
-                "mosCode": event.code,
-                "cid": cid,
-                "phase": isDown ? "down" : "up",
-            ])
+        var userInfo: [String: Any] = [
+            "event": event,
+            "mosCode": event.code,
+            "phase": isDown ? "down" : "up",
+        ]
+        if let cid = cid { userInfo["cid"] = cid }
+        NotificationCenter.default.post(name: LogiCenter.rawButtonEvent, object: nil, userInfo: userInfo)
 
         let bridge = LogiCenter.shared.externalBridge
+        #if DEBUG
+        let source = cid.map { String(format: "CID 0x%04X", $0) } ?? "virtual"
+        #endif
 
         if LogiCenter.shared.isRecording {
             let result = bridge.dispatchLogiButtonEvent(event)
@@ -4113,7 +4195,7 @@ class LogiDeviceSession {
             LogiDebugPanel.log(
                 device: deviceInfo.name,
                 type: .buttonEvent,
-                message: "Button DISPATCH: CID \(String(format: "0x%04X", cid)) code=\(event.code) phase=\(isDown ? "down" : "up") recording result=\(debugDispatchResultLabel(result))"
+                message: "Button DISPATCH: \(source) code=\(event.code) phase=\(isDown ? "down" : "up") recording result=\(debugDispatchResultLabel(result))"
             )
             #endif
             return
@@ -4128,7 +4210,7 @@ class LogiDeviceSession {
         LogiDebugPanel.log(
             device: deviceInfo.name,
             type: .buttonEvent,
-            message: "Button DISPATCH: CID \(String(format: "0x%04X", cid)) code=\(event.code) phase=\(isDown ? "down" : "up") result=\(debugDispatchResultLabel(result))"
+            message: "Button DISPATCH: \(source) code=\(event.code) phase=\(isDown ? "down" : "up") result=\(debugDispatchResultLabel(result))"
         )
         #endif
         switch result {
