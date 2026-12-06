@@ -142,6 +142,12 @@ struct SystemShortcut {
                 case "mosScrollDash": return "speedometer"
                 case "mosScrollToggle": return "arrow.left.arrow.right"
                 case "mosScrollBlock": return "hand.raised"
+                // 媒体
+                case "mediaPlayPause": return "playpause"
+                case "mediaPreviousTrack": return "backward.end"
+                case "mediaNextTrack": return "forward.end"
+                case "volumeUp": return "speaker.plus"
+                case "volumeDown": return "speaker.minus"
                 // 修饰键
                 case "modifierShift": return "shift"
                 case "modifierOption": return "option"
@@ -333,6 +339,9 @@ struct SystemShortcut {
         "mosScrollDash": mosScrollDash,
         "mosScrollToggle": mosScrollToggle,
         "mosScrollBlock": mosScrollBlock,
+        // 媒体
+        "mediaPlayPause": mediaPlayPause, "mediaPreviousTrack": mediaPreviousTrack,
+        "mediaNextTrack": mediaNextTrack, "volumeUp": volumeUp, "volumeDown": volumeDown,
         // 修饰键
         "modifierShift": modifierShift, "modifierOption": modifierOption,
         "modifierControl": modifierControl, "modifierCommand": modifierCommand,
@@ -378,6 +387,9 @@ struct SystemShortcut {
             missionControl, appExpose, spotlightSys, dictation, doNotDisturb, showDesktop, escapeKey,
             moveSpaceLeft, moveSpaceRight
         ]),
+        ("categoryMedia", [
+            mediaPlayPause, mediaPreviousTrack, mediaNextTrack, volumeUp, volumeDown
+        ]),
         ("categoryAppsAndWindows", [
             switchApp, switchAppReverse,
             minimizeWindow, hideApplication, hideOthers, nextWindow, closeWindow, closeAllWindows, quitApp
@@ -420,6 +432,16 @@ struct SystemShortcut {
     static let mosScrollDash = Shortcut("mosScrollDash", 0xFFFC, NSEvent.ModifierFlags(rawValue: 0), executionMode: .stateful)
     static let mosScrollToggle = Shortcut("mosScrollToggle", 0xFFFC, NSEvent.ModifierFlags(rawValue: 1), executionMode: .stateful)
     static let mosScrollBlock = Shortcut("mosScrollBlock", 0xFFFC, NSEvent.ModifierFlags(rawValue: 2), executionMode: .stateful)
+
+    // MARK: - Media Actions
+    // 系统媒体键 (由 ShortcutExecutor 发送, 与键盘媒体键一致, 作用于当前播放的应用)
+    // 使用 code=0xFFFB 作为占位, modifiers.rawValue 区分动作. volumeUp / volumeDown 与 PR #1059 的标识符和占位一致
+
+    static let volumeUp = Shortcut("volumeUp", 0xFFFB, NSEvent.ModifierFlags(rawValue: 0))
+    static let volumeDown = Shortcut("volumeDown", 0xFFFB, NSEvent.ModifierFlags(rawValue: 1))
+    static let mediaPlayPause = Shortcut("mediaPlayPause", 0xFFFB, NSEvent.ModifierFlags(rawValue: 2))
+    static let mediaPreviousTrack = Shortcut("mediaPreviousTrack", 0xFFFB, NSEvent.ModifierFlags(rawValue: 3))
+    static let mediaNextTrack = Shortcut("mediaNextTrack", 0xFFFB, NSEvent.ModifierFlags(rawValue: 4))
 
     // MARK: - Modifier Key Actions
     // 预定义单修饰键动作 (复用 custom modifier 的 stateful 执行语义)
@@ -500,6 +522,7 @@ struct SystemShortcut {
         case "categorySystem": return "gearshape"
         case "categoryScreenshot": return "camera.viewfinder"
         case "categoryNavigation": return "arrow.left.and.right"
+        case "categoryMedia": return "music.note"
         case "categoryAccessibility": return "eye"
         case "categoryModifierKeys": return "command"
         case "categoryMouseButtons": return "computermouse"
