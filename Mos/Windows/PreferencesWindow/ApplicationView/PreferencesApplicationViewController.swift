@@ -255,9 +255,9 @@ extension PreferencesApplicationViewController: NSMenuDelegate {
         applicationSourceMenuControl.popUp(positioning: nil, at: targetPosition, in: targetView)
     }
     
-    // 添加应用
+    // 添加应用 (Copy-on-Fork: 以当前全局滚动设置作为初始值)
     func appendApplicationWith(path: String) {
-        let application = Application(path: path)
+        let application = Application(path: path, scroll: Options.shared.scroll)
         Options.shared.application.applications.append(application)
         tableView.reloadData()
         toggleNoDataHint()

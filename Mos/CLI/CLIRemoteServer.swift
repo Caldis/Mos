@@ -186,7 +186,7 @@ final class CLIRemoteServer {
             return failure("no per-app entry for '\(path)' (use 'mos app add')")
         }
         guard var dict = (existing.flatMap { CLIAppEntryEditor.encodeEntry($0) })
-                ?? CLIAppEntryEditor.encodeEntry(Application(path: path)) else {
+                ?? CLIAppEntryEditor.encodeEntry(Application(path: path, scroll: Options.shared.scroll)) else {
             return failure("failed to encode the entry")
         }
         for assignment in assignments {

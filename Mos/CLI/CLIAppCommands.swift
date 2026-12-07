@@ -136,7 +136,7 @@ enum CLIAppCommands {
         case let .success((mode, entries, warning)):
             if let warning = warning { env.output.note("warning: \(warning)") }
             guard let entry = entries.first(where: { $0["path"] as? String == path }) else {
-                return env.output.fail(.operationFailed, error: "no per-app entry for '\(path)'")
+                return env.output.fail(.operationFailed, error: "no per-app entry for '\(path)'; run 'mos app list' to see configured paths")
             }
             if keys.isEmpty {
                 return env.output.succeed(data: ["mode": mode, "application": entry], human: CLIHelp.renderValue(entry))
@@ -187,6 +187,7 @@ enum CLIAppCommands {
                 switch client.request(op: "appUpsert", payload: payload) {
                 case let .success(data):
                     let entry = data["application"] as? [String: Any] ?? [:]
+                    warnIfScrollOverridesInherited(entry: entry, validated: validated, path: path, env: env)
                     return env.output.succeed(data: ["mode": "ipc", "application": entry], human: renderEntrySummary(entry))
                 case let .failure(error):
                     return CLICommands.fail(env: env, requestError: error)
@@ -202,8 +203,12 @@ enum CLIAppCommands {
                 if let index = index {
                     dict = entries[index]
                 } else {
-                    guard let fresh = CLIAppEntryEditor.encodeEntry(Application(path: path)) else {
+                    guard var fresh = CLIAppEntryEditor.encodeEntry(Application(path: path)) else {
                         return env.output.fail(.writeFailed, error: "failed to build a fresh entry")
+                    }
+                    // Copy-on-Fork: 新建条目先从当前全局 scroll.* 初始化, 再覆写传入的增量
+                    for setting in CLIOptionRegistry.globalSettings where setting.keyPath.hasPrefix("scroll.") {
+                        CLIAppEntryEditor.apply(store.readValue(for: setting), keyPath: setting.keyPath, to: &fresh)
                     }
                     dict = fresh
                 }
@@ -218,6 +223,7 @@ enum CLIAppCommands {
                     return env.output.fail(.writeFailed, error: error)
                 }
                 env.output.note("Mos is not running; changes apply on next launch.")
+                warnIfScrollOverridesInherited(entry: dict, validated: validated, path: path, env: env)
                 return env.output.succeed(
                     data: ["mode": "offline", "application": dict, "note": "applied on next launch"],
                     human: renderEntrySummary(dict)
@@ -249,7 +255,7 @@ enum CLIAppCommands {
                 let countBefore = entries.count
                 entries.removeAll { $0["path"] as? String == path }
                 guard entries.count < countBefore else {
-                    return env.output.fail(.operationFailed, error: "no per-app entry for '\(path)'")
+                    return env.output.fail(.operationFailed, error: "no per-app entry for '\(path)'; run 'mos app list' to see configured paths")
                 }
                 if let error = store.writeApplicationsArray(entries) {
                     return env.output.fail(.writeFailed, error: error)
@@ -286,6 +292,19 @@ enum CLIAppCommands {
             case let .offline(store):
                 return .success(("offline", store.readApplicationsArray(), resolved.warning))
             }
+        }
+    }
+
+    private static func warnIfScrollOverridesInherited(
+        entry: [String: Any],
+        validated: [(keyPath: String, canonical: Any)],
+        path: String,
+        env: CLIEnvironment
+    ) {
+        let touchedScroll = validated.contains { $0.keyPath.hasPrefix("scroll.") }
+        let inherits = (entry["inherit"] as? Bool) ?? true
+        if touchedScroll && inherits {
+            env.output.note("note: inherit is true for '\(path)'; per-app scroll.* settings only take effect when inherit=false (run: mos app set '\(path)' inherit=false)")
         }
     }
 
