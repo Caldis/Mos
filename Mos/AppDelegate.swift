@@ -182,6 +182,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         UpdateManager.shared.scheduleCheckOnAppStartIfNeeded()
     }
 
+    // 处理 mos:// 外部预设导入链接 (强校验 + 弹窗二次确认)
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard AppRuntime.shouldRunAppStartupSideEffects, !AppRuntime.isOnboardingPreview else { return }
+        CLIDeeplinkHandler.handle(urls: urls)
+    }
+
     // 用户双击打开应用程序
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard !flag else {
