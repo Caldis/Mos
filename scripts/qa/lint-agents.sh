@@ -160,7 +160,10 @@ require_contains .agents/skills/release-preparation/SKILL.md 'run `git push` as 
 require_absent_dir .agents/evals
 require_absent_dir docs/superpowers
 require_absent_dir website/docs
+require_absent_dir website/archive
+require_absent_dir website/backup
 require_absent_dir packaging
+require_absent_dir tools
 require_not_contains .agents/skills/release-preparation/SKILL.md 'bash \.skills/release-preparation/scripts'
 require_not_contains .agents/docs 'xcodebuild.*-target Mos'
 require_not_contains .agents/skills 'xcodebuild.*-target Mos'

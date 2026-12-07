@@ -28,9 +28,9 @@
 - `assets/readme/`：README 展示图片和归档截图。
 - `assets/source/app/`：App 视觉源素材和历史导出，不会直接进入 app bundle；运行时资源应导入 `Mos/Assets.xcassets`。
 - `assets/archive/dmg/`：已归档的 DMG 打包脚本、构建输入和历史设计素材（当前发布流程仅分发 `.zip`）。
+- `assets/archive/website/`：已归档的早期 v0/v1 静态官网源码。
 - `release/`：Sparkle appcast 和公开 release notes 源文件。
 - `scripts/`：可重复执行的项目自动化脚本（`qa/`、`release/`）。
-- `tools/`：手动运行的诊断、探测和回归 harness。
 
 ## 边界约定
 
