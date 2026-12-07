@@ -31,6 +31,6 @@
 
 - 新增 `.agents/docs/*` 后，在本文件登记。
 - 新增或移动 skill 后，更新 `.agents/skills/README.md` 和相关兼容 symlink。
-- 不要在 `CLAUDE.md`、`CODEX.md`、`.cursorrules`、`.github/copilot-instructions.md` 或其他工具入口复制本文件内容。
+- 不要在 `CLAUDE.md`、`CODEX.md`、`.github/copilot-instructions.md` 或其他工具入口复制本文件内容。
 - 当 `AGENTS.md` 与专题文档重复时，保留根入口的硬约束，把细节放入专题文档。
 - 调整 agent 配置、索引或 skill 后，运行 `scripts/qa/lint-agents.sh` 验证一致性。

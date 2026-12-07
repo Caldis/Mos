@@ -1,4 +1,6 @@
-# DMG 构建说明
+# DMG 构建说明（已归档）
+
+> 当前 Mos 正式发布已统一采用 `.zip`（Sparkle + GitHub Releases），本目录仅作为历史归档保留，不再维护。
 
 创建 Mos 安装用的 DMG, 使用 create-dmg 脚本实现。
 

@@ -23,7 +23,7 @@
 3. 检查 `git status --short`，默认保留用户已有改动。
 4. 只读取与当前任务相关的源码、测试和文档。
 
-不要在 `CLAUDE.md`、`CODEX.md`、`.cursorrules`、`.github/copilot-instructions.md` 或其他工具入口里维护第二份规则；它们应只指向 `AGENTS.md`。
+不要在 `CLAUDE.md`、`CODEX.md`、`.github/copilot-instructions.md` 或其他工具入口里维护第二份规则；它们应只指向 `AGENTS.md`。
 
 ## 并行开发与提交规范
 

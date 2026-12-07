@@ -78,7 +78,6 @@ else
 fi
 
 require_thin_entrypoint CODEX.md 'AGENTS\.md' 10
-require_thin_entrypoint .cursorrules 'AGENTS\.md' 10
 require_thin_entrypoint .github/copilot-instructions.md '@\.\./AGENTS\.md' 10
 
 # Shared skills symlinks
@@ -161,6 +160,7 @@ require_contains .agents/skills/release-preparation/SKILL.md 'run `git push` as 
 require_absent_dir .agents/evals
 require_absent_dir docs/superpowers
 require_absent_dir website/docs
+require_absent_dir packaging
 require_not_contains .agents/skills/release-preparation/SKILL.md 'bash \.skills/release-preparation/scripts'
 require_not_contains .agents/docs 'xcodebuild.*-target Mos'
 require_not_contains .agents/skills 'xcodebuild.*-target Mos'

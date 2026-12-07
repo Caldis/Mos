@@ -6,6 +6,5 @@ Repository-owned media that is not a generated website artifact lives here.
 - `source/app/`: app visual source material and historical exports. These files
   are not loaded from the app bundle directly; runtime copies belong in
   `Mos/Assets.xcassets`.
-
-Packaging-specific build inputs stay next to their packaging scripts, for
-example `packaging/dmg/assets/`.
+- `archive/dmg/`: archived DMG packaging helper and historical design assets
+  (current releases distribute `.zip` via Sparkle and GitHub Releases).

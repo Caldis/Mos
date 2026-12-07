@@ -27,7 +27,7 @@
 - `website/`：官网（Next.js），包含面向外部 AI 的 `public/AGENTS.md` 与 `public/.well-known/*`。
 - `assets/readme/`：README 展示图片和归档截图。
 - `assets/source/app/`：App 视觉源素材和历史导出，不会直接进入 app bundle；运行时资源应导入 `Mos/Assets.xcassets`。
-- `packaging/dmg/`：DMG 构建脚本、构建输入和历史 DMG 设计素材。
+- `assets/archive/dmg/`：已归档的 DMG 打包脚本、构建输入和历史设计素材（当前发布流程仅分发 `.zip`）。
 - `release/`：Sparkle appcast 和公开 release notes 源文件。
 - `scripts/`：可重复执行的项目自动化脚本（`qa/`、`release/`）。
 - `tools/`：手动运行的诊断、探测和回归 harness。
