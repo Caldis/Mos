@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import IOKit.hidsystem
 
 enum MouseButtonActionKind {
     case left
@@ -85,6 +86,7 @@ enum ResolvedAction {
     case customMouseButton(buttonNumber: UInt16, modifiers: UInt64)
     case mouseButton(kind: MouseButtonActionKind)
     case mosScroll(role: ScrollRole)
+    case mediaKey(keyType: Int32)
     case systemShortcut(identifier: String)
     case logiAction(identifier: String)
     case openTarget(payload: OpenTargetPayload)
@@ -93,7 +95,7 @@ enum ResolvedAction {
         switch self {
         case .customKey, .customMouseButton, .mouseButton, .mosScroll:
             return .stateful
-        case .logiAction, .openTarget:
+        case .mediaKey, .logiAction, .openTarget:
             return .trigger
         case .systemShortcut(let identifier):
             return SystemShortcut.getShortcut(named: identifier)?.executionMode ?? .trigger
@@ -131,6 +133,7 @@ class ShortcutExecutor {
     private var testingMouseEventObserver: ((CGEvent) -> Void)?
     #if DEBUG
     var testingKeyboardEventObserver: ((CGEvent) -> Void)?
+    var testingMediaKeyObserver: ((Int32) -> Void)?
     #endif
 
     /// 快速识别 Mos Scroll 三个 stateful 动作, 供事件热路径避免完整 action 解析。
@@ -224,6 +227,10 @@ class ShortcutExecutor {
         case .mosScroll(let role):
             scrollActionPort?.handleMosScrollAction(role: role, isDown: phase == .down)
             return .none
+        case .mediaKey(let keyType):
+            guard phase == .down else { return .none }
+            postMediaKey(keyType)
+            return .none
         case .logiAction(let identifier):
             guard phase == .down else { return .none }
             executeLogiAction(identifier)
@@ -271,11 +278,55 @@ class ShortcutExecutor {
         if let scrollAction = MosScrollActionKind(shortcutIdentifier: shortcutName) {
             return .mosScroll(role: scrollAction.role)
         }
+        if let keyType = Self.mediaKeyTypes[shortcutName] {
+            return .mediaKey(keyType: keyType)
+        }
         if shortcutName.hasPrefix("logi") {
             return .logiAction(identifier: shortcutName)
         }
         guard !shortcutName.isEmpty else { return nil }
         return .systemShortcut(identifier: shortcutName)
+    }
+
+    // MARK: - Media Keys
+
+    /// Next / Previous use FAST / REWIND, the codes Apple keyboards send; a tap skips a track.
+    private static let mediaKeyTypes: [String: Int32] = [
+        SystemShortcut.mediaPlayPause.identifier: NX_KEYTYPE_PLAY,
+        SystemShortcut.mediaPreviousTrack.identifier: NX_KEYTYPE_REWIND,
+        SystemShortcut.mediaNextTrack.identifier: NX_KEYTYPE_FAST,
+        SystemShortcut.volumeUp.identifier: NX_KEYTYPE_SOUND_UP,
+        SystemShortcut.volumeDown.identifier: NX_KEYTYPE_SOUND_DOWN,
+    ]
+
+    /// Posts a system media key, like pressing it on the keyboard (volume shows the system HUD).
+    private func postMediaKey(_ keyType: Int32) {
+        #if DEBUG
+        if let testingMediaKeyObserver {
+            testingMediaKeyObserver(keyType)
+            return
+        }
+        #endif
+        postMediaKeyEvent(keyType, isDown: true)
+        // macOS drops a down/up pair posted in the same run loop turn (found in PR #1059), so delay the up.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+            self?.postMediaKeyEvent(keyType, isDown: false)
+        }
+    }
+
+    private func postMediaKeyEvent(_ keyType: Int32, isDown: Bool) {
+        let state = isDown ? 0xA : 0xB
+        NSEvent.otherEvent(
+            with: .systemDefined,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            subtype: Int16(NX_SUBTYPE_AUX_CONTROL_BUTTONS),
+            data1: (Int(keyType) << 16) | (state << 8),
+            data2: -1
+        )?.cgEvent?.post(tap: .cghidEventTap)
     }
 
     private func executeResolvedSystemShortcut(named shortcutName: String) {
