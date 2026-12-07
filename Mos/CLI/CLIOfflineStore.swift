@@ -14,8 +14,29 @@ struct CLIOfflineStore {
     let defaults: UserDefaults
     let domain: String
 
-    /// 编译期确定的配置域 (不依赖 Bundle.main, symlink 调用亦正确)
+    /// 解析真实所属的 .app Bundle (经 /usr/local/bin/mos 软链调用时 Bundle.main 会指向 /usr/local/bin,
+    /// 读不到 Info.plist 与资源, 需沿可执行文件真实路径回溯到外层 .app).
+    static let resolvedAppBundle: Bundle = {
+        let rawPath = Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""
+        if !rawPath.isEmpty {
+            let realExecutable = URL(fileURLWithPath: rawPath).resolvingSymlinksInPath()
+            let appURL = realExecutable
+                .deletingLastPathComponent() // MacOS
+                .deletingLastPathComponent() // Contents
+                .deletingLastPathComponent() // *.app
+            if appURL.pathExtension == "app", let bundle = Bundle(url: appURL) {
+                return bundle
+            }
+        }
+        return Bundle.main
+    }()
+
+    /// 配置域: 优先取真实 .app Bundle 的 CFBundleIdentifier (兼容本地 MosDebug.local.xcconfig 覆写),
+    /// 仅在非 bundle 环境下回落编译期默认值.
     static let compiledDomain: String = {
+        if let bundleID = resolvedAppBundle.bundleIdentifier, !bundleID.isEmpty {
+            return bundleID
+        }
         #if DEBUG
         return "com.caldis.Mos.debug"
         #else

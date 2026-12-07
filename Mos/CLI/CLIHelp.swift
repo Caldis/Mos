@@ -109,17 +109,26 @@ enum CLIHelp {
         executable path; Mos matches a frontmost app by either.
 
         'app add' upserts an entry (existing entry with the same path is updated).
+        New entries copy current global scroll.* values as their starting point
+        (Copy-on-Fork), then apply any passed overrides.
         Keys accepted by add/set: displayName, inherit, buttons.binding, and every
         scroll.* key listed under 'mos help settings' (PER-APP section included).
-        Setting inherit=false makes the entry use its own scroll.* values.
+        New entries default to inherit=true; pass inherit=false alongside scroll.*
+        keys so per-app scrolling overrides take effect.
         'buttons.binding=null' restores inheriting the global button bindings.
+
+        Examples:
+          mos --json app list
+          mos app add /Applications/Xcode.app inherit=false scroll.smooth=false
+          mos app set /Applications/Xcode.app scroll.speed=2.5
+          mos app remove /Applications/Xcode.app
         """,
         "config": """
         Usage: mos [--json] config export [--file <path>]
                mos [--json] config import [--file <path>] [--merge|--replace] [--lenient]
 
         export writes the full configuration (settings and per-app entries) as a
-        versioned JSON document to stdout or --file.
+        versioned JSON document to stdout or --file (~ is expanded).
 
         import applies such a document from stdin or --file. The document is
         strictly validated before anything is written; on validation failure
@@ -129,6 +138,10 @@ enum CLIHelp {
           --lenient  skip unknown keys with a warning instead of failing
         Offline import on a fresh machine seeds defaults first, so a later first
         app launch cannot overwrite the imported values.
+
+        Examples:
+          mos config export --file ~/Desktop/mos-config.json
+          mos config import --file ~/Desktop/mos-config.json
         """,
         "schema": """
         Usage: mos schema [--json]
@@ -217,6 +230,7 @@ enum CLIHelp {
         lines.append("Run 'mos help <command>' for details, 'mos help settings' for every setting")
         lines.append("key, 'mos help exit-codes' for exit codes, or 'mos schema --json' for a")
         lines.append("machine-readable schema.")
+        lines.append("Docs: https://mos.caldis.me/kb/en/cli/")
         return lines.joined(separator: "\n")
     }
 
@@ -250,7 +264,12 @@ enum CLIHelp {
         let rangeText = setting.range.map { CLIOptionRegistry.rangeDescription($0) } ?? ""
         columns += rangeText.padding(toLength: 10, withPad: " ", startingAt: 0)
         let defaultText = "default \(renderValue(CLIOptionRegistry.defaultValue(for: setting, fresh: fresh)))"
-        columns += defaultText.padding(toLength: 18, withPad: " ", startingAt: 0)
+        // 不截断长 JSON 默认值 (如 hotkey 对象): 仅在短于列宽时补齐空格
+        if defaultText.count < 18 {
+            columns += defaultText.padding(toLength: 18, withPad: " ", startingAt: 0)
+        } else {
+            columns += defaultText + "  "
+        }
         columns += " \(setting.help)"
         let scopeSuffix = setting.scope == .both ? "  [both]" : ""
         return columns + scopeSuffix

@@ -33,7 +33,7 @@ enum CLIConfigDocument {
         return [
             "version": version,
             "domain": store.domain,
-            "appVersion": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown",
+            "appVersion": CLIOfflineStore.resolvedAppBundle.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown",
             "settings": settings,
             "applications": store.readApplicationsArray(),
         ]
@@ -176,12 +176,13 @@ enum CLIConfigCommands {
             return env.output.fail(.writeFailed, error: "failed to serialize the config document")
         }
         if let filePath = filePath {
+            let expandedPath = (filePath as NSString).expandingTildeInPath
             do {
-                try data.write(to: URL(fileURLWithPath: filePath))
+                try data.write(to: URL(fileURLWithPath: expandedPath))
             } catch {
-                return env.output.fail(.writeFailed, error: "cannot write \(filePath): \(error.localizedDescription)")
+                return env.output.fail(.writeFailed, error: "cannot write \(expandedPath): \(error.localizedDescription)")
             }
-            return env.output.succeed(data: ["file": filePath], human: "exported to \(filePath)")
+            return env.output.succeed(data: ["file": expandedPath], human: "exported to \(expandedPath)")
         }
         if env.json {
             return env.output.succeed(data: ["document": document])
@@ -214,15 +215,16 @@ enum CLIConfigCommands {
         // 读取文档 (--file 或 stdin)
         let documentData: Data
         if let filePath = filePath {
-            guard let data = FileManager.default.contents(atPath: filePath) else {
-                return env.output.fail(.argumentError, error: "cannot read \(filePath)")
+            let expandedPath = (filePath as NSString).expandingTildeInPath
+            guard let data = FileManager.default.contents(atPath: expandedPath) else {
+                return env.output.fail(.argumentError, error: "cannot read \(expandedPath); verify the file exists and is readable (or omit --file to read JSON from stdin)")
             }
             documentData = data
         } else {
             documentData = FileHandle.standardInput.readDataToEndOfFile()
         }
         guard let document = (try? JSONSerialization.jsonObject(with: documentData)) as? [String: Any] else {
-            return env.output.fail(.argumentError, error: "config import: input is not a JSON object")
+            return env.output.fail(.argumentError, error: "config import: input is not a JSON object; export a template with 'mos config export' or run 'mos help config'")
         }
         // 严格校验 (失败零应用)
         let validated: CLIConfigDocument.Validated

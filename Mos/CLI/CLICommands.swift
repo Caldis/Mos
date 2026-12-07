@@ -75,7 +75,7 @@ enum CLICommands {
     }
 
     static func version(env: CLIEnvironment) -> Int32 {
-        let info = Bundle.main.infoDictionary
+        let info = CLIOfflineStore.resolvedAppBundle.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "unknown"
         let build = info?["CFBundleVersion"] as? String ?? "unknown"
         return env.output.succeed(
@@ -98,7 +98,7 @@ enum CLICommands {
             "domain": CLIOfflineStore.compiledDomain,
             "protocolVersion": CLIRemoteServer.protocolVersion,
         ]
-        let info = Bundle.main.infoDictionary
+        let info = CLIOfflineStore.resolvedAppBundle.infoDictionary
         data["cliVersion"] = info?["CFBundleShortVersionString"] as? String ?? "unknown"
 
         if let client = CLIRemoteClient.connect(), case let .success(hello) = client.request(op: "hello") {
@@ -117,11 +117,13 @@ enum CLICommands {
             data["accessibility"] = NSNull()
             data["seeded"] = CLIOfflineStore.resolve()?.isSeeded ?? false
         }
-        // skill 与二进制一对一 (随 app 资源分发): 默认安装位置的副本失同步时提示刷新
-        let skillState = CLISkillCommand.installedState()
+        // skill 与二进制一对一 (随 app 资源分发): 检查全部受支持智能体目录的同步状态
+        let skillOverview = CLISkillCommand.overallInstalledState()
+        let skillState = skillOverview.summary
         data["installedSkill"] = skillState.rawValue
+        data["installedSkills"] = skillOverview.byAgent
         if skillState == .outOfSync {
-            env.output.note("note: the installed agent skill differs from this CLI (app updated?); run 'mos skill install' to refresh")
+            env.output.note("note: an installed agent skill differs from this CLI (app updated?); refresh it in Preferences -> General -> Agent Integration or via 'mos skill install'")
         }
         let human = [
             "mode:          \(data["mode"] ?? "?")",
