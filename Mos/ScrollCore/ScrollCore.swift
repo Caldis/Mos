@@ -112,6 +112,26 @@ class ScrollCore: ScrollActionPort {
         if ScrollUtils.shared.isRemoteSmoothedEvent(event) {
             return Unmanaged.passUnretained(event)
         }
+        // Option A (not implemented): horizontal scroll from any mouse as virtual buttons.
+        // Logitech thumb wheels become Thumb Wheel Left / Right through HID++ in Mos/Logi
+        // instead, which leaves every other device's scrolling untouched.
+        // A generic version covering tilt wheels and non-Logitech side wheels (see PR #925)
+        // would hook in here, before reversing and smoothing:
+        //
+        //     if hasHorizontalDelta && !hasVerticalDelta
+        //         && !ScrollCore.shared.toggleScroll && !event.flags.contains(.maskShift),
+        //        let direction = horizontalWheelGesture.feed(
+        //            rotation: Int(scrollEvent.X.usableValue),
+        //            isNewTurn: timeSinceLastHorizontalEvent > 0.3),   // scroll events carry no turn start
+        //        let code = virtualButtonCode(for: direction),            // e.g. tiltLeft / tiltRight
+        //        ButtonUtils.shared.hasEnabledBinding(forMouseCode: code) {
+        //         dispatch a down + up InputEvent for `code` through InputProcessor
+        //         return nil                                             // consume the scroll
+        //     }
+        //
+        // Not done because a scroll event does not say which wheel produced it: once bound, this
+        // would also swallow Shift + wheel, other mice's horizontal scroll and remote-desktop scroll
+        // (#228), and it adds a binding lookup to every horizontal scroll event on this hot path.
         // 当鼠标输入, 根据需要执行翻转方向/平滑滚动
         // 获取事件目标: session 层事件的目标 pid 为前台应用, 适配器路由直接使用适配器给出的应用
         let targetRunningApplication: NSRunningApplication?

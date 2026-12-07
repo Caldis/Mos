@@ -370,6 +370,18 @@ struct LogiCIDDirectory {
         return reversed
     }()
 
+    // MARK: - Virtual controls (no CID, synthesized from another HID++ feature)
+
+    /// Thumb wheel (feature 0x2150) turned left / right, quantized by LogiThumbWheelGesture.
+    /// They have no REPROG CID, so toCID returns nil and button divert planning skips them.
+    static let thumbWheelLeftCode: UInt16 = 1008
+    static let thumbWheelRightCode: UInt16 = 1009
+
+    private static let virtualControlNames: [UInt16: String] = [
+        thumbWheelLeftCode: "Thumb Wheel Left",
+        thumbWheelRightCode: "Thumb Wheel Right",
+    ]
+
     // MARK: - 名称查询
 
     /// 通过 CID 查询名称 (Debug 面板 + 按键面板共用)
@@ -379,6 +391,7 @@ struct LogiCIDDirectory {
 
     /// 通过 MosCode 查询名称 (按键面板使用)
     static func name(forMosCode code: UInt16) -> String {
+        if let virtualName = virtualControlNames[code] { return virtualName }
         guard let cid = toCID(code) else { return "Logi(\(code))" }
         return name(forCID: cid)
     }
