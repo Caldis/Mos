@@ -90,10 +90,14 @@ const presetsPublicPath = join(websiteDir, "public", "kb", "presets.json");
 try {
   const rawSource = readFileSync(presetsSourcePath, "utf8");
   const presets = JSON.parse(rawSource);
-  if (!Array.isArray(presets.feelPresets) || !Array.isArray(presets.appPresets)) {
-    problems.push("lib/kb/presets.json: feelPresets and appPresets arrays are required");
+  if (!Array.isArray(presets.feelPresets) || presets.feelPresets.length === 0) {
+    problems.push("lib/kb/presets.json: feelPresets array is required and non-empty");
   } else {
-    for (const preset of [...presets.feelPresets, ...presets.appPresets]) {
+    const allPresets = [
+      ...presets.feelPresets,
+      ...(Array.isArray(presets.appPresets) ? presets.appPresets : []),
+    ];
+    for (const preset of allPresets) {
       for (const key of Object.keys(preset.apply ?? {})) {
         if (validSettingKeys.size > 0 && !validSettingKeys.has(key)) {
           problems.push(`lib/kb/presets.json: preset "${preset.id}" references unknown CLI key "${key}"`);
