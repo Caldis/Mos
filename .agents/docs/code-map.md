@@ -17,6 +17,8 @@
 - `Mos/Components/`：可复用 UI 组件，包含 Toast。
 - `Mos/Windows/`：欢迎、介绍、偏好设置和监视器窗口。
 - `MosTests/`：XCTest 测试；`MosTests/LogiTestDoubles/` 存放 Logi 测试替身。
+- `PlugIns/`：按模块独立编译并内嵌进 `Contents/PlugIns/` 的内置 bundle（如 `PlugIns/Onboarding/` 对应 `MosOnboardingExtras.bundle`，用于隔离高版本 macOS 依赖，不拉高主程序 10.13 最低版本要求）。
+- `Config/`：Xcode Debug 签名与受限能力降级配置（`MosDebug.xcconfig` 及本地覆盖模板）。
 
 ## 仓库支持目录
 

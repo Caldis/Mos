@@ -16,7 +16,7 @@ from itertools import product
 
 ROOT = Path(__file__).resolve().parents[2]
 SUPPORT = Path(__file__).with_name("scroll-pipeline")
-BUILD_PATHS = ("Mos", "Mos.xcodeproj", "MosTests", "MosOnboardingExtras", "Config")
+BUILD_PATHS = ("Mos", "Mos.xcodeproj", "MosTests", "PlugIns", "Config")
 CLOCKS = ("cvdisplaylink", "timer", "nsscreen")
 
 
