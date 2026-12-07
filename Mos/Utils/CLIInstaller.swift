@@ -41,6 +41,12 @@ enum CLIInstaller {
 
     static var linkPath: String { binDirectory + "/" + commandName }
 
+    /// 供用户手动在终端执行的安装命令 (复制到剪贴板, 不在界面平铺长路径)
+    static var manualInstallCommand: String {
+        let executable = executablePathProvider()
+        return "sudo mkdir -p \(shellQuoted(binDirectory)) && sudo ln -sfn \(shellQuoted(executable)) \(shellQuoted(linkPath))"
+    }
+
     static func state() -> State {
         let manager = FileManager.default
         // symlink 目标失效时 fileExists 为 false, 必须用 attributes 判断 link 本身

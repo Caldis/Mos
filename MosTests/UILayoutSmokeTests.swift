@@ -98,10 +98,10 @@ final class UILayoutSmokeTests: XCTestCase {
         let controller = CLIIntegrationViewController()
         let view = controller.view
         controller.viewWillAppear()
-        let window = layoutInWindow(view, width: 500)
+        let window = layoutInWindow(view, width: 520)
         defer { window.orderOut(nil) }
         let height = view.fittingSize.height
-        XCTAssert((260...760).contains(height), "sheet height \(height) out of sane range")
+        XCTAssert((320...820).contains(height), "sheet height \(height) out of sane range")
         assertNoAmbiguity(in: view)
         assertNoCollapsedText(in: view)
         try writePNG(view, window: window, name: "cli-sheet")

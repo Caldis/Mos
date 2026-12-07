@@ -3083,54 +3083,54 @@
       }
     },
     "cDc-02-kbB.title" : {
-      "comment" : "Class = \"NSTextFieldCell\"; title = \"Manage Mos from the Terminal\"; ObjectID = \"cDc-02-kbB\";",
+      "comment" : "Class = \"NSTextFieldCell\"; title = \"Let AI agents configure Mos directly\"; ObjectID = \"cDc-02-kbB\";",
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Správa Mos z Terminálu"
+            "value" : "Umožněte AI agentům přímo ovládat Mos"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mos über das Terminal verwalten"
+            "value" : "KI-Agenten Mos direkt steuern lassen"
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Διαχείριση του Mos από το Τερματικό"
+            "value" : "Επιτρέψτε στους πράκτορες AI να ρυθμίζουν απευθείας το Mos"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage Mos from the Terminal"
+            "value" : "Let AI agents configure Mos directly"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gérer Mos depuis le Terminal"
+            "value" : "Laisser les agents IA configurer Mos directement"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ターミナルから Mos を管理"
+            "value" : "AI エージェントから Mos を直接操作"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "터미널에서 Mos 관리"
+            "value" : "AI 에이전트가 Mos를 직접 제어"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Управление Mos из Терминала"
+            "value" : "Позвольте ИИ-агентам напрямую управлять Mos"
           }
         },
         "th" : {
@@ -3142,37 +3142,37 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mos'u Terminal'den yönetme"
+            "value" : "Yapay zeka ajanlarının Mos’u doğrudan yönetmesini sağlayın"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Керування Mos із Термінала"
+            "value" : "Дозвольте ШІ-агентам напряму керувати Mos"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在终端中管理 Mos"
+            "value" : "让智能体直接操作 Mos"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在終端機中管理 Mos"
+            "value" : "讓智慧體直接操作 Mos"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在終端機中管理 Mos"
+            "value" : "讓智能體直接操作 Mos"
           }
         },
         "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在終端機中管理 Mos"
+            "value" : "讓智慧體直接操作 Mos"
           }
         }
       }
@@ -3274,54 +3274,54 @@
       }
     },
     "cLc-01-kbA.title" : {
-      "comment" : "Class = \"NSTextFieldCell\"; title = \"CLI\"; ObjectID = \"cLc-01-kbA\";",
+      "comment" : "Class = \"NSTextFieldCell\"; title = \"Agent Integration\"; ObjectID = \"cLc-01-kbA\";",
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "Integrace agentů"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "Agenten-Integration"
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "Ενσωμάτωση πράκτορα"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "Agent Integration"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "Intégration d’agent"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "エージェント連携"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "에이전트 통합"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "Интеграция агентов"
           }
         },
         "th" : {
@@ -3333,37 +3333,37 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "Ajan Entegrasyonu"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "Інтеграція агентів"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "智能体集成"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "智慧體整合"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "智能體整合"
           }
         },
         "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI"
+            "value" : "智慧體整合"
           }
         }
       }

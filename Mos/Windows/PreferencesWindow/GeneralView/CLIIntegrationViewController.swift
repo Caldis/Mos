@@ -1,10 +1,9 @@
 //
 //  CLIIntegrationViewController.swift
 //  Mos
-//  「基础」页 CLI integration sheet (Tailscale 同款交互):
-//  加 mos 到 PATH (Add/Remove + 状态回显)、完整路径 fallback、
-//  可复制的 agent skill 安装 prompt (应用不替 agent 装 skill,
-//  由 agent 按自身约定安装, 避免在应用里处理各家差异).
+//  「基础」页智能体集成 sheet:
+//  顶部功能介绍卡片 + 命令行工具 (PATH 安装/移除 + 复制手动安装命令) +
+//  智能体技能 (主流 AI Agent 快捷安装/更新/卸载 + 其他智能体复制手动安装指令).
 //  Created by Caldis on 2026/9/1.
 //  Copyright © 2026 Caldis. All rights reserved.
 //
@@ -13,10 +12,27 @@ import Cocoa
 
 class CLIIntegrationViewController: NSViewController {
 
-    private let statusLabel = NSTextField(wrappingLabelWithString: "")
-    private let actionButton = NSButton(title: "", target: nil, action: nil)
-    private let copyButton = NSButton(title: "", target: nil, action: nil)
-    private var copyResetTimer: Timer?
+    private struct SkillRowControls {
+        let target: CLISkillCommand.AgentTarget
+        let statusLabel: NSTextField
+        let actionButton: NSButton
+    }
+
+    private struct CapabilityItem {
+        let symbol: String
+        let fallbackGlyph: String
+        let title: String
+        let detail: String
+        let prompt: String
+    }
+
+    private let pathStatusLabel = NSTextField(wrappingLabelWithString: "")
+    private let pathActionButton = NSButton(title: "", target: nil, action: nil)
+    private let copyCommandButton = NSButton(title: "", target: nil, action: nil)
+    private let copyPromptButton = NSButton(title: "", target: nil, action: nil)
+    private var skillRows: [SkillRowControls] = []
+    private var copyCommandResetTimer: Timer?
+    private var copyPromptResetTimer: Timer?
 
     /// agent-facing prompt: 固定英文, 不本地化 (与 CLI 英文策略一致)
     private var agentPrompt: String {
@@ -26,53 +42,108 @@ class CLIIntegrationViewController: NSViewController {
             + "following your agent's conventions, then reply with the installed path."
     }
 
-    override func loadView() {
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 0))
+    deinit {
+        copyCommandResetTimer?.invalidate()
+        copyPromptResetTimer?.invalidate()
+    }
 
-        let title = NSTextField(labelWithString: NSLocalizedString("Command Line Integration", comment: ""))
-        title.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+    override func loadView() {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 0))
+
+        // MARK: 顶部标题
+        let title = NSTextField(labelWithString: NSLocalizedString("Agent Integration", comment: "Agent integration sheet title"))
+        title.font = NSFont.systemFont(ofSize: 16, weight: .semibold)
 
         let intro = wrappingLabel(
-            NSLocalizedString("Use the mos command to read and modify every Mos setting from the Terminal, scripts, and AI agents.", comment: "")
+            NSLocalizedString("Let AI agents read and configure Mos scrolling and button settings directly", comment: "Agent integration sheet subtitle")
         )
 
-        // MARK: PATH 卡片
-        let pathHeading = sectionHeading(NSLocalizedString("Add \"mos\" Command to PATH", comment: ""))
+        // MARK: 能力介绍卡片 (2x2 网格)
+        let capabilitiesBox = makeCapabilitiesBox()
+
+        // MARK: 命令行工具卡片
+        let pathHeading = sectionHeading(NSLocalizedString("Command-Line Tool", comment: "CLI tool section heading"))
         let pathBody = wrappingLabel(
-            NSLocalizedString("After adding the command, type mos (for example, mos status) instead of the full path to the Mos app location.", comment: "")
+            NSLocalizedString("Add the mos command to PATH for Terminal and AI agents", comment: "CLI tool section description")
         )
-        actionButton.target = self
-        actionButton.action = #selector(actionClick)
-        actionButton.bezelStyle = .rounded
-        statusLabel.font = NSFont.systemFont(ofSize: 11)
-        statusLabel.setContentHuggingPriority(.init(1), for: .horizontal)
-        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let actionRow = NSStackView(views: [actionButton, statusLabel])
-        actionRow.orientation = .horizontal
-        actionRow.alignment = .firstBaseline
-        actionRow.spacing = 10
 
-        let fallbackBody = wrappingLabel(
-            NSLocalizedString("You can always run commands with the full app location, like so:", comment: "")
-        )
-        let fallbackCode = codeLabel("\"\(CLIInstaller.executablePathProvider())\" status")
+        pathActionButton.target = self
+        pathActionButton.action = #selector(pathActionClick)
+        pathActionButton.bezelStyle = .rounded
+        pathActionButton.controlSize = .small
+        pathActionButton.font = NSFont.systemFont(ofSize: 12)
+        pathActionButton.setContentHuggingPriority(.required, for: .horizontal)
 
-        let pathBox = sectionBox(views: [pathHeading, pathBody, actionRow, fallbackBody, fallbackCode])
+        pathStatusLabel.font = NSFont.systemFont(ofSize: 11)
+        pathStatusLabel.setContentHuggingPriority(.init(1), for: .horizontal)
+        pathStatusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        // MARK: Agent skill 卡片
-        let skillHeading = sectionHeading(NSLocalizedString("AI Agent Skill", comment: ""))
+        copyCommandButton.title = NSLocalizedString("Copy Manual Install Command", comment: "Copy manual CLI install command button")
+        copyCommandButton.target = self
+        copyCommandButton.action = #selector(copyCommandClick)
+        copyCommandButton.bezelStyle = .rounded
+        copyCommandButton.controlSize = .small
+        copyCommandButton.font = NSFont.systemFont(ofSize: 11)
+        copyCommandButton.setContentHuggingPriority(.required, for: .horizontal)
+
+        let pathActionRow = NSStackView(views: [pathActionButton, pathStatusLabel, copyCommandButton])
+        pathActionRow.orientation = .horizontal
+        pathActionRow.alignment = .centerY
+        pathActionRow.spacing = 8
+
+        let pathBox = sectionBox(views: [pathHeading, pathBody, pathActionRow])
+
+        // MARK: 智能体技能卡片
+        let skillHeading = sectionHeading(NSLocalizedString("Agent Skills", comment: "Agent skills section heading"))
         let skillBody = wrappingLabel(
-            NSLocalizedString("Copy this prompt and send it to an AI agent. The agent reads the skill through the command line and installs the skill into its own skill directory.", comment: "")
+            NSLocalizedString("Install the built-in skill so AI agents can control Mos via mos", comment: "Agent skills section description")
         )
-        let promptCode = codeLabel(agentPrompt)
-        copyButton.title = NSLocalizedString("Copy Prompt", comment: "")
-        copyButton.target = self
-        copyButton.action = #selector(copyPromptClick)
-        copyButton.bezelStyle = .rounded
 
-        let skillBox = sectionBox(views: [skillHeading, skillBody, promptCode, copyButton])
+        skillRows = []
+        var skillCardViews: [NSView] = [skillHeading, skillBody]
+        let targets = CLISkillCommand.detectedTargets()
+        if !targets.isEmpty {
+            for (index, target) in targets.enumerated() {
+                if index > 0 {
+                    skillCardViews.append(makeHairline())
+                }
+                let (rowView, controls) = makeSkillRow(for: target, tag: index)
+                skillRows.append(controls)
+                skillCardViews.append(rowView)
+            }
+            let detectedHint = wrappingLabel(
+                NSLocalizedString("Showing installed agents only", comment: "Footnote below detected agents list")
+            )
+            detectedHint.font = NSFont.systemFont(ofSize: 10.5)
+            detectedHint.textColor = .tertiaryLabelColor
+            skillCardViews.append(detectedHint)
+        }
 
-        // MARK: 底部 (左: 知识库文档链接; 右: Done)
+        skillCardViews.append(makeHairline())
+
+        let otherAgentsLabel = wrappingLabel(
+            NSLocalizedString("Other agents: paste the install prompt into your agent", comment: "Other agents manual skill install hint")
+        )
+        otherAgentsLabel.font = NSFont.systemFont(ofSize: 11)
+        otherAgentsLabel.setContentHuggingPriority(.init(1), for: .horizontal)
+
+        copyPromptButton.title = NSLocalizedString("Copy Manual Install Prompt", comment: "Copy manual skill install prompt button")
+        copyPromptButton.target = self
+        copyPromptButton.action = #selector(copyPromptClick)
+        copyPromptButton.bezelStyle = .rounded
+        copyPromptButton.controlSize = .small
+        copyPromptButton.font = NSFont.systemFont(ofSize: 11)
+        copyPromptButton.setContentHuggingPriority(.required, for: .horizontal)
+
+        let otherAgentsRow = NSStackView(views: [otherAgentsLabel, copyPromptButton])
+        otherAgentsRow.orientation = .horizontal
+        otherAgentsRow.alignment = .centerY
+        otherAgentsRow.spacing = 10
+        skillCardViews.append(otherAgentsRow)
+
+        let skillBox = sectionBox(views: skillCardViews, spacing: 6)
+
+        // MARK: 底部 (左: 查看文档; 右: 完成)
         let doneButton = NSButton(title: NSLocalizedString("Done", comment: ""), target: self, action: #selector(doneClick))
         doneButton.bezelStyle = .rounded
         doneButton.keyEquivalent = "\r"
@@ -80,7 +151,7 @@ class CLIIntegrationViewController: NSViewController {
         let docsButton = NSButton(title: "", target: self, action: #selector(docsClick))
         docsButton.isBordered = false
         docsButton.attributedTitle = NSAttributedString(
-            string: NSLocalizedString("View CLI Documentation", comment: ""),
+            string: NSLocalizedString("View Documentation", comment: "Open knowledge base documentation link"),
             attributes: [
                 .foregroundColor: NSColor.systemBlue,
                 .font: NSFont.systemFont(ofSize: 12),
@@ -88,11 +159,11 @@ class CLIIntegrationViewController: NSViewController {
         )
         docsButton.translatesAutoresizingMaskIntoConstraints = false
 
-        let stack = NSStackView(views: [title, intro, pathBox, skillBox, doneButton])
+        let stack = NSStackView(views: [title, intro, capabilitiesBox, pathBox, skillBox, doneButton])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 14
-        stack.setCustomSpacing(8, after: title)
+        stack.spacing = 12
+        stack.setCustomSpacing(4, after: title)
         stack.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(stack)
         container.addSubview(docsButton)
@@ -102,15 +173,14 @@ class CLIIntegrationViewController: NSViewController {
             stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 20),
             stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -20),
-            container.widthAnchor.constraint(equalToConstant: 500),
+            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -18),
+            container.widthAnchor.constraint(equalToConstant: 520),
             intro.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            capabilitiesBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
             pathBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
             skillBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            // Done 右对齐 (leading 由 stack 对齐提供, 用 trailing 约束覆盖)
             doneButton.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
         ])
-        // Done 不随 stack 的 leading 对齐拉伸: 抬高抗拉优先级
         doneButton.setContentHuggingPriority(.required, for: .horizontal)
         view = container
     }
@@ -123,37 +193,62 @@ class CLIIntegrationViewController: NSViewController {
     // MARK: - 状态同步
 
     private func refresh() {
+        refreshPathState()
+        refreshSkillStates()
+    }
+
+    private func refreshPathState() {
         switch CLIInstaller.state() {
         case .notInstalled:
-            actionButton.title = NSLocalizedString("Add", comment: "")
-            actionButton.isEnabled = true
-            statusLabel.stringValue = ""
+            pathActionButton.title = NSLocalizedString("Add", comment: "")
+            pathActionButton.isEnabled = true
+            pathStatusLabel.textColor = .secondaryLabelColor
+            pathStatusLabel.stringValue = NSLocalizedString("Not installed", comment: "CLI or skill not installed status")
         case .installed:
-            actionButton.title = NSLocalizedString("Remove", comment: "")
-            actionButton.isEnabled = true
-            statusLabel.textColor = .systemGreen
-            statusLabel.stringValue = String(
+            pathActionButton.title = NSLocalizedString("Remove", comment: "")
+            pathActionButton.isEnabled = true
+            pathStatusLabel.textColor = .systemGreen
+            pathStatusLabel.stringValue = String(
                 format: NSLocalizedString("%@ added", comment: ""), CLIInstaller.linkPath
             )
         case .installedElsewhere:
-            actionButton.title = NSLocalizedString("Add", comment: "")
-            actionButton.isEnabled = true
-            statusLabel.textColor = .systemOrange
-            statusLabel.stringValue = NSLocalizedString("The command points to another Mos location. Click Add to update it.", comment: "")
+            pathActionButton.title = NSLocalizedString("Add", comment: "")
+            pathActionButton.isEnabled = true
+            pathStatusLabel.textColor = .systemOrange
+            pathStatusLabel.stringValue = NSLocalizedString("The command points to another Mos location. Click Add to update it.", comment: "")
         case .foreignFile:
-            actionButton.title = NSLocalizedString("Add", comment: "")
-            actionButton.isEnabled = false
-            statusLabel.textColor = .systemRed
-            statusLabel.stringValue = String(
+            pathActionButton.title = NSLocalizedString("Add", comment: "")
+            pathActionButton.isEnabled = false
+            pathStatusLabel.textColor = .systemRed
+            pathStatusLabel.stringValue = String(
                 format: NSLocalizedString("%@ exists and is not managed by Mos. Remove it in Finder first.", comment: ""),
                 CLIInstaller.linkPath
             )
         }
     }
 
+    private func refreshSkillStates() {
+        for row in skillRows {
+            switch CLISkillCommand.installedState(for: row.target) {
+            case .notInstalled:
+                row.statusLabel.textColor = .secondaryLabelColor
+                row.statusLabel.stringValue = NSLocalizedString("Not installed", comment: "CLI or skill not installed status")
+                row.actionButton.title = NSLocalizedString("Install", comment: "Install agent skill button")
+            case .inSync:
+                row.statusLabel.textColor = .systemGreen
+                row.statusLabel.stringValue = NSLocalizedString("Installed", comment: "Agent skill installed status")
+                row.actionButton.title = NSLocalizedString("Uninstall", comment: "Uninstall agent skill button")
+            case .outOfSync:
+                row.statusLabel.textColor = .systemOrange
+                row.statusLabel.stringValue = NSLocalizedString("Update available", comment: "Agent skill update available status")
+                row.actionButton.title = NSLocalizedString("Update", comment: "Update agent skill button")
+            }
+        }
+    }
+
     // MARK: - 交互
 
-    @objc private func actionClick(_ sender: NSButton) {
+    @objc private func pathActionClick(_ sender: NSButton) {
         let result: Result<Void, CLIInstaller.InstallError>
         switch CLIInstaller.state() {
         case .installed:
@@ -162,21 +257,51 @@ class CLIIntegrationViewController: NSViewController {
             result = CLIInstaller.install()
         }
         if case let .failure(error) = result, case let .failed(message) = error {
-            statusLabel.textColor = .systemRed
-            statusLabel.stringValue = message
+            pathStatusLabel.textColor = .systemRed
+            pathStatusLabel.stringValue = message
             return
         }
-        // 成功或用户取消授权: 以真实状态回显
-        refresh()
+        refreshPathState()
+    }
+
+    @objc private func skillActionClick(_ sender: NSButton) {
+        guard sender.tag >= 0, sender.tag < skillRows.count else { return }
+        let row = skillRows[sender.tag]
+        let target = row.target
+        switch CLISkillCommand.installedState(for: target) {
+        case .inSync:
+            if case let .failure(error) = CLISkillCommand.uninstall(for: target) {
+                row.statusLabel.textColor = .systemRed
+                row.statusLabel.stringValue = error.localizedDescription
+                return
+            }
+        case .notInstalled, .outOfSync:
+            if case let .failure(error) = CLISkillCommand.install(for: target) {
+                row.statusLabel.textColor = .systemRed
+                row.statusLabel.stringValue = error.localizedDescription
+                return
+            }
+        }
+        refreshSkillStates()
+    }
+
+    @objc private func copyCommandClick(_ sender: NSButton) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(CLIInstaller.manualInstallCommand, forType: .string)
+        copyCommandButton.title = NSLocalizedString("Copied", comment: "")
+        copyCommandResetTimer?.invalidate()
+        copyCommandResetTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+            self?.copyCommandButton.title = NSLocalizedString("Copy Manual Install Command", comment: "Copy manual CLI install command button")
+        }
     }
 
     @objc private func copyPromptClick(_ sender: NSButton) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(agentPrompt, forType: .string)
-        copyButton.title = NSLocalizedString("Copied", comment: "")
-        copyResetTimer?.invalidate()
-        copyResetTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
-            self?.copyButton.title = NSLocalizedString("Copy Prompt", comment: "")
+        copyPromptButton.title = NSLocalizedString("Copied", comment: "")
+        copyPromptResetTimer?.invalidate()
+        copyPromptResetTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+            self?.copyPromptButton.title = NSLocalizedString("Copy Manual Install Prompt", comment: "Copy manual skill install prompt button")
         }
     }
 
@@ -194,6 +319,157 @@ class CLIIntegrationViewController: NSViewController {
 
     // MARK: - 构件
 
+    private func makeCapabilitiesBox() -> NSBox {
+        let items: [CapabilityItem] = [
+            CapabilityItem(
+                symbol: "slider.horizontal.3",
+                fallbackGlyph: "≡",
+                title: NSLocalizedString("Tune Scrolling", comment: "Capability card title: tune scrolling"),
+                detail: NSLocalizedString("Adjust smooth scroll, speed, and step", comment: "Capability card detail: tune scrolling"),
+                prompt: NSLocalizedString("Use mos to inspect my current scrolling settings (step, speed, duration, and smooth scrolling), suggest a responsive setup tailored to my workflow, apply the changes, and verify the result.", comment: "Recommended prompt: tune scrolling")
+            ),
+            CapabilityItem(
+                symbol: "square.grid.2x2",
+                fallbackGlyph: "⊞",
+                title: NSLocalizedString("App Exceptions", comment: "Capability card title: app exceptions"),
+                detail: NSLocalizedString("Configure per-app scroll and button rules", comment: "Capability card detail: app exceptions"),
+                prompt: NSLocalizedString("Scan the apps installed on my Mac, compare them with my current Mos exception list via mos, ask which apps should have custom smooth-scrolling or direction rules, and batch-configure them after I confirm.", comment: "Recommended prompt: app exceptions")
+            ),
+            CapabilityItem(
+                symbol: "arrow.triangle.2.circlepath",
+                fallbackGlyph: "↻",
+                title: NSLocalizedString("Sync & Backup", comment: "Capability card title: sync and backup"),
+                detail: NSLocalizedString("Export or import full settings across Macs", comment: "Capability card detail: sync and backup"),
+                prompt: NSLocalizedString("Use mos to export my full Mos configuration (global settings and per-app exceptions) to a JSON file on my Desktop, and tell me how to import it on another Mac.", comment: "Recommended prompt: sync and backup")
+            ),
+            CapabilityItem(
+                symbol: "stethoscope",
+                fallbackGlyph: "◎",
+                title: NSLocalizedString("Inspect & Diagnose", comment: "Capability card title: inspect and diagnose"),
+                detail: NSLocalizedString("Check active rules and permission status", comment: "Capability card detail: inspect and diagnose"),
+                prompt: NSLocalizedString("Use mos to inspect Mos status, Accessibility permission, and active scrolling/app rules. If anything looks misconfigured or inactive, diagnose the cause and suggest a fix.", comment: "Recommended prompt: inspect and diagnose")
+            ),
+        ]
+
+        let tileViews = items.map { makeCapabilityTile($0) }
+        let row1 = makeTwoColumnRow(left: tileViews[0], right: tileViews[1])
+        let row2 = makeTwoColumnRow(left: tileViews[2], right: tileViews[3])
+        return sectionBox(views: [row1, row2], spacing: 6)
+    }
+
+    private func makeTwoColumnRow(left: NSView, right: NSView) -> NSStackView {
+        let row = NSStackView(views: [left, right])
+        row.orientation = .horizontal
+        row.alignment = .top
+        row.distribution = .fillEqually
+        row.spacing = 8
+        return row
+    }
+
+    private func makeCapabilityTile(_ item: CapabilityItem) -> NSView {
+        let iconView: NSView
+        if #available(macOS 11.0, *),
+           let image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil) {
+            let imageView = NSImageView(image: image)
+            imageView.contentTintColor = .controlAccentColor
+            imageView.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                imageView.widthAnchor.constraint(equalToConstant: 16),
+                imageView.heightAnchor.constraint(equalToConstant: 16),
+            ])
+            iconView = imageView
+        } else {
+            let glyph = NSTextField(labelWithString: item.fallbackGlyph)
+            glyph.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+            glyph.textColor = .systemBlue
+            glyph.alignment = .center
+            glyph.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                glyph.widthAnchor.constraint(equalToConstant: 16),
+            ])
+            iconView = glyph
+        }
+
+        let titleLabel = NSTextField(labelWithString: item.title)
+        titleLabel.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let detailLabel = NSTextField(labelWithString: item.detail)
+        detailLabel.font = NSFont.systemFont(ofSize: 11)
+        detailLabel.textColor = .secondaryLabelColor
+        detailLabel.lineBreakMode = .byTruncatingTail
+        detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let textStack = NSStackView(views: [titleLabel, detailLabel])
+        textStack.orientation = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = 2
+        textStack.setContentHuggingPriority(.init(1), for: .horizontal)
+
+        let row = NSStackView(views: [iconView, textStack])
+        row.orientation = .horizontal
+        row.alignment = .top
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+
+        let tile = CapabilityTileView { [weak self] in
+            self?.presentCapabilityPrompt(item)
+        }
+        tile.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: tile.topAnchor, constant: 6),
+            row.leadingAnchor.constraint(equalTo: tile.leadingAnchor, constant: 6),
+            row.trailingAnchor.constraint(equalTo: tile.trailingAnchor, constant: -6),
+            row.bottomAnchor.constraint(equalTo: tile.bottomAnchor, constant: -6),
+            detailLabel.widthAnchor.constraint(equalTo: textStack.widthAnchor),
+        ])
+        return tile
+    }
+
+    private func presentCapabilityPrompt(_ item: CapabilityItem) {
+        let controller = CapabilityPromptSheetController(
+            symbol: item.symbol,
+            fallbackGlyph: item.fallbackGlyph,
+            capabilityTitle: item.title,
+            prompt: item.prompt
+        )
+        presentAsSheet(controller)
+    }
+
+    private func makeSkillRow(for target: CLISkillCommand.AgentTarget, tag: Int) -> (NSView, SkillRowControls) {
+        let nameLabel = NSTextField(labelWithString: target.displayName)
+        nameLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        nameLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        let statusLabel = NSTextField(labelWithString: "")
+        statusLabel.font = NSFont.systemFont(ofSize: 11)
+        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.setContentHuggingPriority(.init(1), for: .horizontal)
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let actionButton = NSButton(title: "", target: self, action: #selector(skillActionClick))
+        actionButton.tag = tag
+        actionButton.bezelStyle = .rounded
+        actionButton.controlSize = .small
+        actionButton.font = NSFont.systemFont(ofSize: 11)
+        actionButton.setContentHuggingPriority(.required, for: .horizontal)
+
+        let row = NSStackView(views: [nameLabel, statusLabel, actionButton])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 8
+        NSLayoutConstraint.activate([
+            nameLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
+        ])
+        return (row, SkillRowControls(target: target, statusLabel: statusLabel, actionButton: actionButton))
+    }
+
+    private func makeHairline() -> NSBox {
+        let separator = NSBox()
+        separator.boxType = .separator
+        return separator
+    }
+
     private func wrappingLabel(_ text: String) -> NSTextField {
         let label = NSTextField(wrappingLabelWithString: text)
         label.font = NSFont.systemFont(ofSize: 12)
@@ -208,26 +484,13 @@ class CLIIntegrationViewController: NSViewController {
         return label
     }
 
-    private func codeLabel(_ text: String) -> NSTextField {
-        let label = NSTextField(wrappingLabelWithString: text)
-        if #available(macOS 10.15, *) {
-            label.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-        } else {
-            label.font = NSFont.userFixedPitchFont(ofSize: 11)
-        }
-        label.textColor = .secondaryLabelColor
-        label.isSelectable = true
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return label
-    }
-
     /// 卡片: NSBox 内嵌垂直 stack, 全部显式约束
     /// (直接替换 contentView 会让 box 高度坍缩、文本互相叠压 —— 真实踩过的坑)
-    private func sectionBox(views: [NSView]) -> NSBox {
+    private func sectionBox(views: [NSView], spacing: CGFloat = 8) -> NSBox {
         let stack = NSStackView(views: views)
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 8
+        stack.spacing = spacing
         stack.translatesAutoresizingMaskIntoConstraints = false
         let box = NSBox()
         box.titlePosition = .noTitle
@@ -235,16 +498,222 @@ class CLIIntegrationViewController: NSViewController {
         let host = box.contentView ?? box
         host.addSubview(stack)
         var constraints = [
-            stack.topAnchor.constraint(equalTo: host.topAnchor, constant: 12),
+            stack.topAnchor.constraint(equalTo: host.topAnchor, constant: 11),
             stack.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 14),
             stack.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -14),
-            stack.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -12),
+            stack.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -11),
         ]
-        // 文本与横向行占满卡片宽度 (换行宽度由约束决定)
-        for view in views where view is NSTextField || view is NSStackView {
+        // 文本、分隔线与横向行占满卡片宽度 (换行宽度由约束决定)
+        for view in views where view is NSTextField || view is NSStackView || view is NSBox {
             constraints.append(view.widthAnchor.constraint(equalTo: stack.widthAnchor))
         }
         NSLayoutConstraint.activate(constraints)
         return box
+    }
+}
+
+// MARK: - 可点击的能力用例卡片 (悬停高亮 + 手型光标)
+
+private final class CapabilityTileView: NSView {
+    private let onClick: () -> Void
+    private var isHovered = false {
+        didSet { updateHighlight() }
+    }
+    private var trackingArea: NSTrackingArea?
+
+    init(onClick: @escaping () -> Void) {
+        self.onClick = onClick
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 8
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        NSCursor.pointingHand.push()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if isHovered {
+            NSCursor.pop()
+        }
+        isHovered = false
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if bounds.contains(point) {
+            onClick()
+        }
+    }
+
+    @available(macOS 10.14, *)
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateHighlight()
+    }
+
+    private func updateHighlight() {
+        layer?.backgroundColor = isHovered
+            ? NSColor.labelColor.withAlphaComponent(0.06).cgColor
+            : NSColor.clear.cgColor
+    }
+}
+
+// MARK: - 用例推荐 Prompt 弹窗
+
+private final class CapabilityPromptSheetController: NSViewController {
+    private let symbol: String
+    private let fallbackGlyph: String
+    private let capabilityTitle: String
+    private let prompt: String
+    private let copyButton = NSButton(title: "", target: nil, action: nil)
+    private var copyResetTimer: Timer?
+
+    init(symbol: String, fallbackGlyph: String, capabilityTitle: String, prompt: String) {
+        self.symbol = symbol
+        self.fallbackGlyph = fallbackGlyph
+        self.capabilityTitle = capabilityTitle
+        self.prompt = prompt
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        copyResetTimer?.invalidate()
+    }
+
+    override func loadView() {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 0))
+
+        let iconView: NSView
+        if #available(macOS 11.0, *),
+           let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+            let imageView = NSImageView(image: image)
+            imageView.contentTintColor = .controlAccentColor
+            imageView.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                imageView.widthAnchor.constraint(equalToConstant: 18),
+                imageView.heightAnchor.constraint(equalToConstant: 18),
+            ])
+            iconView = imageView
+        } else {
+            let glyph = NSTextField(labelWithString: fallbackGlyph)
+            glyph.font = NSFont.systemFont(ofSize: 15, weight: .medium)
+            glyph.textColor = .systemBlue
+            iconView = glyph
+        }
+
+        let titleLabel = NSTextField(labelWithString: capabilityTitle)
+        titleLabel.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+
+        let headerRow = NSStackView(views: [iconView, titleLabel])
+        headerRow.orientation = .horizontal
+        headerRow.alignment = .centerY
+        headerRow.spacing = 8
+
+        let subtitle = NSTextField(wrappingLabelWithString: NSLocalizedString(
+            "Copy this prompt and send it to your AI agent",
+            comment: "Capability prompt sheet subtitle"
+        ))
+        subtitle.font = NSFont.systemFont(ofSize: 12)
+        subtitle.textColor = .secondaryLabelColor
+        subtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let promptLabel = NSTextField(wrappingLabelWithString: prompt)
+        promptLabel.font = NSFont.systemFont(ofSize: 12)
+        promptLabel.textColor = .labelColor
+        promptLabel.isSelectable = true
+        promptLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        promptLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let promptBox = NSBox()
+        promptBox.titlePosition = .noTitle
+        promptBox.contentViewMargins = .zero
+        let host = promptBox.contentView ?? promptBox
+        host.addSubview(promptLabel)
+        NSLayoutConstraint.activate([
+            promptLabel.topAnchor.constraint(equalTo: host.topAnchor, constant: 12),
+            promptLabel.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 14),
+            promptLabel.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -14),
+            promptLabel.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -12),
+        ])
+
+        copyButton.title = NSLocalizedString("Copy Prompt", comment: "")
+        copyButton.target = self
+        copyButton.action = #selector(copyClick)
+        copyButton.bezelStyle = .rounded
+        copyButton.keyEquivalent = "\r"
+
+        let closeButton = NSButton(
+            title: NSLocalizedString("Close", comment: "Close prompt preview sheet button"),
+            target: self,
+            action: #selector(closeClick)
+        )
+        closeButton.bezelStyle = .rounded
+        closeButton.keyEquivalent = "\u{1b}"
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+
+        let footerRow = NSStackView(views: [spacer, closeButton, copyButton])
+        footerRow.orientation = .horizontal
+        footerRow.alignment = .centerY
+        footerRow.spacing = 8
+
+        let stack = NSStackView(views: [headerRow, subtitle, promptBox, footerRow])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.setCustomSpacing(4, after: headerRow)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 20),
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
+            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -18),
+            container.widthAnchor.constraint(equalToConstant: 440),
+            subtitle.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            promptBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            footerRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        ])
+        view = container
+    }
+
+    @objc private func copyClick(_ sender: NSButton) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(prompt, forType: .string)
+        copyButton.title = NSLocalizedString("Copied", comment: "")
+        copyResetTimer?.invalidate()
+        copyResetTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+            self?.copyButton.title = NSLocalizedString("Copy Prompt", comment: "")
+        }
+    }
+
+    @objc private func closeClick(_ sender: NSButton) {
+        dismiss(self)
     }
 }

@@ -81,4 +81,85 @@ final class CLIInstallerTests: XCTestCase {
             "occupied"
         )
     }
+
+    /// 手动安装命令包含当前可执行路径与目标 symlink 路径
+    func testManualInstallCommandIncludesExecutableAndLink() {
+        let cmd = CLIInstaller.manualInstallCommand
+        XCTAssertTrue(cmd.contains(fakeExecutable.path))
+        XCTAssertTrue(cmd.contains(CLIInstaller.linkPath))
+        XCTAssertTrue(cmd.contains("ln -sfn"))
+    }
+
+    /// 全部智能体技能目标: 安装 → inSync → 篡改触发 outOfSync → 重新安装恢复 → 卸载清理
+    func testAgentSkillInstallUpdateUninstallLifecycle() throws {
+        let originalHome = CLISkillCommand.homeDirectoryProvider
+        let fakeHome = tempDir.appendingPathComponent("home", isDirectory: true)
+        try FileManager.default.createDirectory(at: fakeHome, withIntermediateDirectories: true)
+        CLISkillCommand.homeDirectoryProvider = { fakeHome }
+        defer { CLISkillCommand.homeDirectoryProvider = originalHome }
+
+        for target in CLISkillCommand.AgentTarget.allCases {
+            XCTAssertEqual(CLISkillCommand.installedState(for: target), .notInstalled, "\(target)")
+
+            let installResult = CLISkillCommand.install(for: target)
+            if case let .failure(error) = installResult {
+                XCTFail("install failed for \(target): \(error)")
+            }
+            XCTAssertEqual(CLISkillCommand.installedState(for: target), .inSync, "\(target)")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: target.skillFileURL(homeDirectory: fakeHome).path))
+
+            // 模拟旧版本 skill
+            try Data("outdated".utf8).write(to: target.skillFileURL(homeDirectory: fakeHome))
+            XCTAssertEqual(CLISkillCommand.installedState(for: target), .outOfSync, "\(target)")
+
+            // 更新恢复同步
+            if case let .failure(error) = CLISkillCommand.install(for: target) {
+                XCTFail("update failed for \(target): \(error)")
+            }
+            XCTAssertEqual(CLISkillCommand.installedState(for: target), .inSync, "\(target)")
+
+            // 卸载并清理空目录
+            if case let .failure(error) = CLISkillCommand.uninstall(for: target) {
+                XCTFail("uninstall failed for \(target): \(error)")
+            }
+            XCTAssertEqual(CLISkillCommand.installedState(for: target), .notInstalled, "\(target)")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: target.directoryURL(homeDirectory: fakeHome).path))
+        }
+    }
+
+    /// 仅检测本地目录/应用/二进制存在性, 返回已安装的智能体子集
+    func testDetectedTargetsReflectsLocalPresence() throws {
+        let originalHome = CLISkillCommand.homeDirectoryProvider
+        let originalApps = CLISkillCommand.applicationsDirectoryProvider
+        let originalBins = CLISkillCommand.binarySearchDirectoriesProvider
+
+        let fakeHome = tempDir.appendingPathComponent("detect-home", isDirectory: true)
+        let fakeApps = tempDir.appendingPathComponent("detect-apps", isDirectory: true)
+        let fakeBin = tempDir.appendingPathComponent("detect-bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: fakeHome, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: fakeApps, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: fakeBin, withIntermediateDirectories: true)
+
+        CLISkillCommand.homeDirectoryProvider = { fakeHome }
+        CLISkillCommand.applicationsDirectoryProvider = { fakeApps }
+        CLISkillCommand.binarySearchDirectoriesProvider = { [fakeBin] }
+        defer {
+            CLISkillCommand.homeDirectoryProvider = originalHome
+            CLISkillCommand.applicationsDirectoryProvider = originalApps
+            CLISkillCommand.binarySearchDirectoriesProvider = originalBins
+        }
+
+        XCTAssertEqual(CLISkillCommand.detectedTargets(), [])
+
+        // 模拟 ~/.claude 与 /Applications/Antigravity.app 存在
+        try FileManager.default.createDirectory(
+            at: fakeHome.appendingPathComponent(".claude", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.createDirectory(
+            at: fakeApps.appendingPathComponent("Antigravity.app", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        XCTAssertEqual(CLISkillCommand.detectedTargets(), [.claudeCode, .antigravity])
+    }
 }

@@ -22615,6 +22615,1091 @@
           }
         }
       }
+    },
+    "Agent Integration": {
+      "comment": "Agent integration sheet title",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent Integration"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体集成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧體整合"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能體整合"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧體整合"
+          }
+        }
+      }
+    },
+    "Tune Scrolling": {
+      "comment": "Capability card title: tune scrolling",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tune Scrolling"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调优滚动手感"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "微調捲動手感"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "微調捲動手感"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "微調捲動手感"
+          }
+        }
+      }
+    },
+    "App Exceptions": {
+      "comment": "Capability card title: app exceptions",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Exceptions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理应用例外"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理應用程式例外"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理應用程式例外"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理應用程式例外"
+          }
+        }
+      }
+    },
+    "Sync & Backup": {
+      "comment": "Capability card title: sync and backup",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync & Backup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份与同步配置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "備份與同步設定"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "備份與同步設定"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "備份與同步設定"
+          }
+        }
+      }
+    },
+    "Inspect & Diagnose": {
+      "comment": "Capability card title: inspect and diagnose",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect & Diagnose"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取状态与排查"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讀取狀態與排查"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讀取狀態與排查"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讀取狀態與排查"
+          }
+        }
+      }
+    },
+    "Command-Line Tool": {
+      "comment": "CLI tool section heading",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command-Line Tool"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令行工具"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令列工具"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令列工具"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令列工具"
+          }
+        }
+      }
+    },
+    "Copy Manual Install Command": {
+      "comment": "Copy manual CLI install command button",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Manual Install Command"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制手动安装命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製手動安裝指令"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製手動安裝指令"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製手動安裝指令"
+          }
+        }
+      }
+    },
+    "Agent Skills": {
+      "comment": "Agent skills section heading",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent Skills"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体技能"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧體技能"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能體技能"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧體技能"
+          }
+        }
+      }
+    },
+    "Not installed": {
+      "comment": "CLI or skill not installed status",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not installed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安装"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安裝"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安裝"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安裝"
+          }
+        }
+      }
+    },
+    "Installed": {
+      "comment": "Agent skill installed status",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝"
+          }
+        }
+      }
+    },
+    "Update available": {
+      "comment": "Agent skill update available status",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update available"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有更新"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有更新"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有更新"
+          }
+        }
+      }
+    },
+    "Install": {
+      "comment": "Install agent skill button",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝"
+          }
+        }
+      }
+    },
+    "Uninstall": {
+      "comment": "Uninstall agent skill button",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uninstall"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卸载"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解除安裝"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卸載"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解除安裝"
+          }
+        }
+      }
+    },
+    "Update": {
+      "comment": "Update agent skill button",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新"
+          }
+        }
+      }
+    },
+    "Copy Manual Install Prompt": {
+      "comment": "Copy manual skill install prompt button",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Manual Install Prompt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制手动安装指令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製手動安裝指令"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製手動安裝指令"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製手動安裝指令"
+          }
+        }
+      }
+    },
+    "View Documentation": {
+      "comment": "Open knowledge base documentation link",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View Documentation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看文档"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢視文件"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢視文件"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢視文件"
+          }
+        }
+      }
+    },
+    "Let AI agents read and configure Mos scrolling and button settings directly": {
+      "comment": "Agent integration sheet subtitle",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let AI agents read and configure Mos scrolling and button settings directly"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "让 AI 智能体直接读取并配置 Mos 的滚动与按键规则"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讓 AI 智慧體直接讀取並設定 Mos 的捲動與按鍵規則"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讓 AI 智能體直接讀取並設定 Mos 的捲動與按鍵規則"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讓 AI 智慧體直接讀取並設定 Mos 的捲動與按鍵規則"
+          }
+        }
+      }
+    },
+    "Adjust smooth scroll, speed, and step": {
+      "comment": "Capability card detail: tune scrolling",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjust smooth scroll, speed, and step"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整平滑滚动、方向、速度与步长"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "調整平滑捲動、方向、速度與步長"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "調整平滑捲動、方向、速度與步長"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "調整平滑捲動、方向、速度與步長"
+          }
+        }
+      }
+    },
+    "Configure per-app scroll and button rules": {
+      "comment": "Capability card detail: app exceptions",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure per-app scroll and button rules"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按应用批量配置滚动与按键规则"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依應用程式批次設定捲動與按鍵規則"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按應用程式批次設定捲動與按鍵規則"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依應用程式批次設定捲動與按鍵規則"
+          }
+        }
+      }
+    },
+    "Export or import full settings across Macs": {
+      "comment": "Capability card detail: sync and backup",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export or import full settings across Macs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出或导入完整配置，跨设备复用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯出或匯入完整設定，跨裝置複用"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯出或匯入完整設定，跨裝置複用"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯出或匯入完整設定，跨裝置複用"
+          }
+        }
+      }
+    },
+    "Check active rules and permission status": {
+      "comment": "Capability card detail: inspect and diagnose",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check active rules and permission status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看生效规则与权限状态"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢視生效規則與權限狀態"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢視生效規則與權限狀態"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢視生效規則與權限狀態"
+          }
+        }
+      }
+    },
+    "Add the mos command to PATH for Terminal and AI agents": {
+      "comment": "CLI tool section description",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add the mos command to PATH for Terminal and AI agents"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将 mos 命令添加到 PATH，供终端与智能体直接调用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將 mos 指令加入 PATH，供終端機與智慧體直接呼叫"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將 mos 指令加入 PATH，供終端機與智能體直接呼叫"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將 mos 指令加入 PATH，供終端機與智慧體直接呼叫"
+          }
+        }
+      }
+    },
+    "Install the built-in skill so AI agents can control Mos via mos": {
+      "comment": "Agent skills section description",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install the built-in skill so AI agents can control Mos via mos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装内置技能后，智能体即可通过 mos 命令操作 Mos"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝內建技能後，智慧體即可透過 mos 指令操作 Mos"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝內建技能後，智能體即可透過 mos 指令操作 Mos"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝內建技能後，智慧體即可透過 mos 指令操作 Mos"
+          }
+        }
+      }
+    },
+    "Showing installed agents only": {
+      "comment": "Footnote below detected agents list",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing installed agents only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅显示已安装的智能体"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅顯示已安裝的智慧體"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅顯示已安裝的智能體"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅顯示已安裝的智慧體"
+          }
+        }
+      }
+    },
+    "Other agents: paste the install prompt into your agent": {
+      "comment": "Other agents manual skill install hint",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other agents: paste the install prompt into your agent"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他智能体：将安装指令粘贴给智能体即可"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他智慧體：將安裝指令貼給智慧體即可"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他智能體：將安裝指令貼給智能體即可"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他智慧體：將安裝指令貼給智慧體即可"
+          }
+        }
+      }
+    },
+    "Copy this prompt and send it to your AI agent": {
+      "comment": "Capability prompt sheet subtitle",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy this prompt and send it to your AI agent"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制下方示例指令发送给智能体"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製下方範例指令傳送給智慧體"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製下方範例指令傳送給智能體"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製下方範例指令傳送給智慧體"
+          }
+        }
+      }
+    },
+    "Close": {
+      "comment": "Close prompt preview sheet button",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉"
+          }
+        }
+      }
+    },
+    "Use mos to inspect my current scrolling settings (step, speed, duration, and smooth scrolling), suggest a responsive setup tailored to my workflow, apply the changes, and verify the result.": {
+      "comment": "Recommended prompt: tune scrolling",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use mos to inspect my current scrolling settings (step, speed, duration, and smooth scrolling), suggest a responsive setup tailored to my workflow, apply the changes, and verify the result."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请用 mos 读取我当前的滚动配置（步长、速度、持续时间和平滑滚动开关），结合我的日常使用习惯，帮我微调出一套更跟手的平滑滚动参数，并在修改后复核结果。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請用 mos 讀取我目前的捲動設定（步長、速度、持續時間與平滑捲動開關），結合我的日常使用習慣，幫我微調出一套更順手的平滑捲動參數，並在修改後複核結果。"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請用 mos 讀取我目前的捲動設定（步長、速度、持續時間與平滑捲動開關），結合我的日常使用習慣，幫我微調出一套更順手的平滑捲動參數，並在修改後複核結果。"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請用 mos 讀取我目前的捲動設定（步長、速度、持續時間與平滑捲動開關），結合我的日常使用習慣，幫我微調出一套更順手的平滑捲動參數，並在修改後複核結果。"
+          }
+        }
+      }
+    },
+    "Scan the apps installed on my Mac, compare them with my current Mos exception list via mos, ask which apps should have custom smooth-scrolling or direction rules, and batch-configure them after I confirm.": {
+      "comment": "Recommended prompt: app exceptions",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan the apps installed on my Mac, compare them with my current Mos exception list via mos, ask which apps should have custom smooth-scrolling or direction rules, and batch-configure them after I confirm."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请扫描我电脑里已安装的常用应用，结合 mos 当前的应用例外列表，询问我哪些应用需要单独禁用平滑滚动、反转滚动方向或调整速度，确认后批量为我配置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請掃描我電腦中已安裝的常用應用程式，結合 mos 目前的應用程式例外清單，詢問我哪些應用程式需要單獨停用平滑捲動、反轉捲動方向或調整速度，確認後批次為我設定。"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請掃描我電腦中已安裝的常用應用程式，結合 mos 目前的應用程式例外清單，詢問我哪些應用程式需要單獨停用平滑捲動、反轉捲動方向或調整速度，確認後批次為我設定。"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請掃描我電腦中已安裝的常用應用程式，結合 mos 目前的應用程式例外清單，詢問我哪些應用程式需要單獨停用平滑捲動、反轉捲動方向或調整速度，確認後批次為我設定。"
+          }
+        }
+      }
+    },
+    "Use mos to export my full Mos configuration (global settings and per-app exceptions) to a JSON file on my Desktop, and tell me how to import it on another Mac.": {
+      "comment": "Recommended prompt: sync and backup",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use mos to export my full Mos configuration (global settings and per-app exceptions) to a JSON file on my Desktop, and tell me how to import it on another Mac."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请用 mos 将我当前的完整 Mos 配置（包括全局设置与应用例外）导出为 JSON 文件保存到桌面，并告诉我后续在新 Mac 上如何用 mos 一键导入恢复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請用 mos 將我目前的完整 Mos 設定（包含全域設定與應用程式例外）匯出為 JSON 檔案儲存到桌面，並告訴我後續在新 Mac 上如何用 mos 一鍵匯入還原。"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請用 mos 將我目前的完整 Mos 設定（包含全域設定與應用程式例外）匯出為 JSON 檔案儲存到桌面，並告訴我後續在新 Mac 上如何用 mos 一鍵匯入還原。"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請用 mos 將我目前的完整 Mos 設定（包含全域設定與應用程式例外）匯出為 JSON 檔案儲存到桌面，並告訴我後續在新 Mac 上如何用 mos 一鍵匯入還原。"
+          }
+        }
+      }
+    },
+    "Use mos to inspect Mos status, Accessibility permission, and active scrolling/app rules. If anything looks misconfigured or inactive, diagnose the cause and suggest a fix.": {
+      "comment": "Recommended prompt: inspect and diagnose",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use mos to inspect Mos status, Accessibility permission, and active scrolling/app rules. If anything looks misconfigured or inactive, diagnose the cause and suggest a fix."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请用 mos 检查当前运行状态、辅助功能权限以及生效的滚动与应用规则；如果存在异常或未生效的配置，帮我定位原因并给出修复建议。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請用 mos 檢查目前執行狀態、輔助使用權限以及生效的捲動與應用程式規則；若存在異常或未生效的設定，幫我定位原因並提供修復建議。"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請用 mos 檢查目前執行狀態、輔助使用權限以及生效的捲動與應用程式規則；若存在異常或未生效的設定，幫我定位原因並提供修復建議。"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請用 mos 檢查目前執行狀態、輔助使用權限以及生效的捲動與應用程式規則；若存在異常或未生效的設定，幫我定位原因並提供修復建議。"
+          }
+        }
+      }
     }
   },
   "version": "1.1"
