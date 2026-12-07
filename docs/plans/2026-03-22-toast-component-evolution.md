@@ -1,14 +1,12 @@
 # Toast Component Evolution Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Evolve the Toast component from single-file single-toast to multi-toast, draggable, configurable, product-grade module with independent persistence.
 
 **Architecture:** Split the existing `Toast.swift` (666 lines) into 6 focused files under `Mos/Components/Toast/`. Use a single transparent container NSPanel to host all toast content views as subviews, enabling drag-to-reposition with zero multi-window sync overhead. ToastManager coordinates lifecycle, ToastStorage handles independent UserDefaults persistence, and ToastPanel provides a product-grade debug UI.
 
 **Tech Stack:** Swift 4+, AppKit (NSPanel, NSVisualEffectView, NSAnimationContext), UserDefaults, macOS 10.13+ compatibility
 
-**Spec:** `docs/superpowers/specs/2026-03-22-toast-component-evolution-design.md`
+**Spec:** `docs/plans/2026-03-22-toast-component-evolution-design.md`
 
 ---
 

@@ -1,14 +1,12 @@
 # Logitech HID++ 2.0 Hardware Button Integration Plan
 
-> **For agentic workers:** REQUIRED: Use superpowers:subagent-driven-development (if subagents available) or superpowers:executing-plans to implement this plan. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Add Logitech HID++ 2.0 hardware button identification to Mos, allowing users to bind Logitech-specific buttons (gesture, DPI, etc.) to system shortcuts.
 
 **Architecture:** Introduce MosInputEvent abstraction layer (Mode C) that unifies CGEventTap and HID++ event sources. Both sources feed into MosInputProcessor independently. LogitechHIDManager communicates with Logitech devices via IOKit HIDManager and HID++ 2.0 protocol.
 
 **Tech Stack:** Swift, IOKit (IOHIDManager), HID++ 2.0 protocol, existing Mos Interceptor/ButtonCore/KeyRecorder infrastructure.
 
-**Spec:** `docs/superpowers/specs/2026-03-16-logitech-hid-integration-design.md`
+**Spec:** `docs/plans/2026-03-16-logitech-hid-integration-design.md`
 
 **Important:** This is a macOS Xcode project (Mos.xcodeproj). New .swift files must be added to the Xcode project's target. After creating each new file, run `open Mos.xcodeproj` and add it via File > Add Files, or use the `ruby` script in the verification step. macOS Deployment Target is 10.13+.
 

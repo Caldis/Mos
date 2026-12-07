@@ -1,14 +1,12 @@
 # Custom Shortcut Binding Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Allow users to record custom key/modifier combinations as button binding actions with 1:1 down/up passthrough execution.
 
 **Architecture:** Adds `.adaptive` recording mode to `KeyRecorder` with timing-based intent detection, extends `ButtonBinding` to store custom bindings via `custom::<code>:<modifiers>` encoding in the existing `systemShortcutName` field, and modifies `MosInputProcessor` to track active bindings for reliable down/up pairing.
 
 **Tech Stack:** Swift 4+, AppKit (NSMenu, NSPopUpButton, KeyPopover), CGEvent, macOS 10.13+
 
-**Spec:** `docs/superpowers/specs/2026-04-01-custom-shortcut-binding-design.md`
+**Spec:** `docs/plans/2026-04-01-custom-shortcut-binding-design.md`
 
 ---
 

@@ -1,7 +1,5 @@
 # Docs and Pages Decoupling Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Split human docs from GitHub Pages output without changing the public Sparkle feed URL.
 
 **Architecture:** The repository keeps source files only. `docs/` becomes the documentation tree, `release/` owns Sparkle public source files, and `website/out/` is produced during local builds or GitHub Actions runs. A GitHub Pages workflow uploads the generated artifact instead of committing static export output.

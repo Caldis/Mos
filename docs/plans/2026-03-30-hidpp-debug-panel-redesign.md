@@ -1,14 +1,12 @@
 # HID++ Debug Panel Redesign Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Replace the HID++ debug panel with a modern IDE-style layout featuring NSVisualEffectView frosted glass theme, left sidebar device navigator, three-column info area, and expandable protocol log with raw packet sender.
 
 **Architecture:** Single-file replacement of `LogitechHIDDebugPanel.swift`. Preserves existing data types (LogEntry, LogEntryType, HIDPPInfo) at file top, replaces the panel class entirely. Uses NSPanel + NSVisualEffectView following ToastPanel.swift pattern exactly. All layout is programmatic frame-based with autoresizingMask.
 
 **Tech Stack:** Swift 4+, AppKit (NSPanel, NSVisualEffectView, NSOutlineView, NSTableView), IOKit HID, macOS 10.13+
 
-**Spec:** `docs/superpowers/specs/2026-03-30-hidpp-debug-panel-redesign.md`
+**Spec:** `docs/plans/2026-03-30-hidpp-debug-panel-redesign-design.md`
 
 ---
 

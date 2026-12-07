@@ -6,8 +6,8 @@
 
 - **Branch:** `refactor/logi-consolidation` (already created, head = `0bca526` "docs(plan): logi module consolidation 6-step implementation plan").
 - **Master:** clean of in-flight refactor work; brainstorm/spec/plan commits already on master through `0bca526`. Only an unrelated `.gitignore` line is stashed (`stash@{0}: On master: unrelated gitignore: scheduled_tasks.lock`) — leave it stashed for now.
-- **Spec (final, v4 + Round 4 fixes):** `docs/superpowers/specs/2026-04-25-logi-module-consolidation-design.md` (commit `79f7090`).
-- **Plan (6-step):** `docs/superpowers/plans/2026-04-25-logi-module-consolidation.md` (commit `0bca526`). 30+ tasks, each with 4–7 atomic steps including write-test, run-fail, implement, run-pass, commit.
+- **Spec (final, v4 + Round 4 fixes):** `docs/plans/2026-04-25-logi-module-consolidation-design.md` (commit `79f7090`).
+- **Plan (6-step):** `docs/plans/2026-04-25-logi-module-consolidation.md` (commit `0bca526`). 30+ tasks, each with 4–7 atomic steps including write-test, run-fail, implement, run-pass, commit.
 
 ## Workflow contract
 
@@ -42,7 +42,7 @@ Use the `superpowers:subagent-driven-development` skill. The user has explicitly
 
 For each task in the plan (in order, Step 0 → Step 5):
 
-1. **Extract the full task text** from `docs/superpowers/plans/2026-04-25-logi-module-consolidation.md`. Identify which spec sections (`§N.M`) it references; copy those sections in too.
+1. **Extract the full task text** from `docs/plans/2026-04-25-logi-module-consolidation.md`. Identify which spec sections (`§N.M`) it references; copy those sections in too.
 2. **Dispatch implementer** via `Agent` tool (`subagent_type: "general-purpose"`):
    - Prompt template: `~/.claude/plugins/cache/claude-plugins-official/superpowers/5.0.7/skills/subagent-driven-development/implementer-prompt.md`.
    - Pass full task text + spec excerpts + the constraints above. Do NOT instruct the implementer to read the plan or spec files; provide the text inline.
@@ -51,7 +51,7 @@ For each task in the plan (in order, Step 0 → Step 5):
 3. **Stage 1: spec compliance review** via codex:
    ```bash
    codex exec --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check "$(cat <<'PROMPT'
-   Review commit <SHA> against Task <N> of docs/superpowers/plans/2026-04-25-logi-module-consolidation.md and the relevant spec sections in docs/superpowers/specs/2026-04-25-logi-module-consolidation-design.md.
+   Review commit <SHA> against Task <N> of docs/plans/2026-04-25-logi-module-consolidation.md and the relevant spec sections in docs/plans/2026-04-25-logi-module-consolidation-design.md.
    Focus exclusively on: did the implementer build exactly what plan + spec require? Missing requirements? Extra/unrequested work? Misinterpretations?
    Output format:
    ✅ Spec compliant — proceed to code quality review.

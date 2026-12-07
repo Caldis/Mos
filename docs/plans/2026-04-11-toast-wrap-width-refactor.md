@@ -1,7 +1,5 @@
 # Toast Wrap Width Refactor Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Remove `expandMessage` and the old full-text default setting, replace them with a single `wrapWidth` API, and make the default toast layout single-line unless a positive wrap width is explicitly provided.
 
 **Architecture:** Thread a `wrapWidth` value from `Toast.show(...)` through `ToastManager` into `ToastContentView`, where `nil` or non-positive values mean single-line truncation and positive values mean word-wrapped multiline layout. Remove the `showsFullText` storage/UI path so there is only one text-layout control model left in the component.

@@ -1,7 +1,5 @@
 # STEP 03 收尾: DGCharts 迁移 + ModifierFlagsProviding 端口 + 文档刷新 — 实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans。checkbox 追踪。
-
 **Goal:** ①Charts 4.1.0→DGCharts 5.1.0（保留调试图表功能，移除 swift-algorithms/swift-numerics 两个传递依赖）；②引入 ModifierFlagsProviding 端口切断 ShortcutExecutor↔InputProcessor 最后一条边（executor 完全无环）；③刷新 architecture.html SHEET 06 使其反映已完成项。
 
 **Tech Stack:** Swift 5 / AppKit / XCTest / SwiftPM。基线 master @ 79e267c。

@@ -1,12 +1,10 @@
 # STEP 03: ScrollActionPort 断环 + 线程断言 + 热路径快照 — 实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 引入 ScrollActionPort 协议打破 ScrollCore→InputProcessor→ShortcutExecutor→ScrollCore 三角循环；为核心域加主线程断言；ScrollPoster 热路径改读主线程捕获的配置快照。
 
 **Architecture:** ShortcutExecutor 改依赖 `ScrollActionPort` 协议而非 `ScrollCore` 具体类型，ScrollCore 实现该协议并在启动期注入。`assertMainThread()` DEBUG 断言固化核心域主线程约定。ScrollPoster 在 `update()`（主线程、持 stateLock）捕获 `{simTrackpadEnabled, deadZone}` 快照，CVDisplayLink 线程在既有锁内只读快照。
 
-**Tech Stack:** Swift 5 / AppKit / XCTest。规格见 `docs/superpowers/specs/2026-06-17-step03-scrollactionport-design.md`。
+**Tech Stack:** Swift 5 / AppKit / XCTest。规格见 `docs/plans/2026-06-17-step03-scrollactionport-design.md`。
 
 **约束提醒:**
 - 最低 macOS 10.13，不可用 `@MainActor` / `String(localized:)`。

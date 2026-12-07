@@ -1,14 +1,12 @@
 # Logitech CID Registry 实现计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 将分散在三处的 Logitech CID→名称硬编码映射统一为 `LogitechCIDRegistry` 单一数据源，使用 Solaar 项目的完整 CID 表 (~310 条)，解决未知按键显示为 `Logi(N)` 的问题。
 
 **Architecture:** 在 `Mos/LogitechHID/` 模块中新建 `LogitechCIDRegistry.swift` 作为 CID 信息的唯一数据源，整合名称查询和 MosCode 映射。删除 `MosInputEvent.swift` 中的 `LogitechCIDMap`、`LogitechHIDDebugPanel.swift` 中的 `HIDPPInfo.cidNames`、`KeyCode.swift` 中 mouseMap 的 Logi 条目，所有消费者改为引用 Registry。
 
 **Tech Stack:** Swift 4.0+, macOS 10.13+ deployment target
 
-**Spec:** `docs/superpowers/specs/2026-03-21-logitech-cid-registry-design.md`
+**Spec:** `docs/plans/2026-03-21-logitech-cid-registry-design.md`
 
 ---
 

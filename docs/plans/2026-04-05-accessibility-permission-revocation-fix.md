@@ -1,7 +1,5 @@
 # Accessibility Permission Revocation Fix - Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Fix the critical bug where revoking accessibility permissions at runtime causes the entire system to lose keyboard and mouse click/scroll input.
 
 **Architecture:** Add `AXIsProcessTrusted()` permission checks to `Interceptor.start()` (throw on failure) and `restart()` / keeper timer (stop + notify on failure). Decouple `ScrollPoster` from `Interceptor` via an optional `onRestart` closure. Add `tapDisabledByUserInput`/`tapDisabledByTimeout` handling to ButtonCore's callback. Add a permission-loss notification via `NotificationCenter` so the app reacts gracefully (disable cores, show Toast). Make `sessionDidActive` permission-aware.

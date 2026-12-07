@@ -1,14 +1,12 @@
 # Open Target Action Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Add a new button binding action type "Open Application…" that launches a `.app` (or runs a script) with optional arguments when the bound mouse button is pressed; establish the archive-friendly persistence pattern (per-binding tolerant decoding + structured payload) for future export/config-file/AI-rewrite features.
 
 **Architecture:** Extend `ButtonBinding` with an optional `OpenTargetPayload` field; the `systemShortcutName` string acts as discriminator (`"openTarget"`). All execution flows through `ShortcutExecutor` private methods (parallel to existing `executeMouseButton`/`executeLogiAction` style). UI is a single `NSPopover` with a tactile file slot (empty/filled states) and a monospaced arguments field. `Options.loadButtonsData()` is rewritten to per-binding tolerant decoding so future versions can introduce new payload kinds without corrupting existing bindings.
 
 **Tech Stack:** Swift 4+, AppKit (NSPopover, NSWorkspace, Process, NSAnimationContext), XCTest, Codable, macOS 10.13+ compatibility.
 
-**Spec:** `docs/superpowers/specs/2026-04-26-open-target-action-design.md`
+**Spec:** `docs/plans/2026-04-26-open-target-action-design.md`
 
 ---
 

@@ -1,12 +1,10 @@
 # Options 订阅 + 脏组写入 & 无风险清理 — 实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 删除死代码与 Timer 隐患；为 Options 引入按组变更订阅与脏组合并写入，央化 ButtonUtils 缓存失效与 Logi 用量刷新。
 
 **Architecture:** 持久化触发点从 ~30 处分散 `saveOptions()` 收敛为 `Options.markChanged(group)` 单入口：同步通知订阅者、脏组集合 + 同 tick 合并异步写入。scroll/buttons 容器被全局与 per-app 复用，用 `===` 身份判定归属组。两个系统级订阅者（ButtonUtils、LogiUsageBootstrap）替代 6 处 VC 手动调用。
 
-**Tech Stack:** Swift 5 / AppKit / XCTest。规格见 `docs/superpowers/specs/2026-06-11-options-subscription-cleanup-design.md`。
+**Tech Stack:** Swift 5 / AppKit / XCTest。规格见 `docs/plans/2026-06-11-options-subscription-cleanup-design.md`。
 
 **约束提醒:**
 - 最低 macOS 10.13，不可用 `@MainActor` / `String(localized:)`。

@@ -1,14 +1,12 @@
 # Logi Module Consolidation — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Consolidate all Logi-specific code under a single `Mos/Logi/` module behind one `LogiCenter` facade, switch divert from reverse-scanning Options to push-driven `UsageRegistry`, invert ScrollCore/ButtonUtils/InputProcessor/Toast dependencies through `LogiExternalBridge`, and add an interactive Self-Test Wizard. Every preference panel save now goes through `LogiCenter.shared.setUsage(source:codes:)` instead of `syncDivertWithBindings()`.
 
 **Architecture:** Six commits in dependency order. Step 0 fixes two pre-existing bugs (per-input-report `Array` heap allocation + missing `reportingDidComplete` post on empty-controls path). Step 1 is mechanical rename. Step 2 introduces `LogiCenter` facade with `LogiNoOpBridge`. Step 3 introduces `UsageRegistry` + `LogiUsageBootstrap` and migrates all five preference panels off `syncDivertWithBindings`. Step 4 fills out `LogiExternalBridge` + `LogiIntegrationBridge` and rewires the hot path. Step 5 tidies subdirectories, adds the Self-Test Wizard, updates `ConflictDetector` semantics, and adds CI lint.
 
 **Tech Stack:** Swift, AppKit (NSWindow / NSSplitView), Cocoa singletons, IOKit (`IOHIDDeviceRegisterInputReportCallback`), XCTest. Existing tests under `MosTests/` (XCTest), schema `Debug.xctestplan`, real-device gate `LOGI_REAL_DEVICE=1`.
 
-**Reference spec:** `docs/superpowers/specs/2026-04-25-logi-module-consolidation-design.md` (commit `79f7090`).
+**Reference spec:** `docs/plans/2026-04-25-logi-module-consolidation-design.md` (commit `79f7090`).
 
 **Hard constraints (from spec §11):**
 - `UserDefaults["logitechFeatureCache"]` literal preserved across rename.

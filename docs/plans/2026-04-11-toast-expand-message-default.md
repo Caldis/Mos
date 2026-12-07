@@ -1,7 +1,5 @@
 # Toast Expand Message Default Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Add a persisted `Show Full Text` toast preference, expose it in the Toast debug panel, and make the default behavior show full toast text instead of truncating to two lines.
 
 **Architecture:** Persist the preference in `ToastStorage`, thread that value through `ToastManager` into `ToastContentView`, and keep the debug panel checkbox in sync with storage. Cover the new default and view configuration with focused toast regression tests before implementation.

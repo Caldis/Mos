@@ -1,7 +1,5 @@
 # CVDisplayLink Recovery & Core Event Processing Tests — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Fix scroll failure after macOS sleep/wake by adding CVDisplayLink recovery + graceful degradation, then add XCTest coverage for all core event processing logic.
 
 **Architecture:** Three-layer CVDisplayLink recovery (passive recreate in tryStart, active via screen-change notification, fallback via keeper timer with zombie detection). Graceful degradation passes through raw events when CVDisplayLink unavailable. XCTest target tests all pure logic (Interpolator, ScrollFilter, ScrollPhase state machine, ScrollEvent parsing, hotkey matching) without requiring system permissions.
