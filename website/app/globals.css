@@ -494,6 +494,13 @@ body::before {
   --color-fd-overlay: rgba(0, 0, 0, 0.6);
 }
 
+/* KB 代码高亮: 站点无 .dark 类切换, 直接激活 shiki 暗色主题变量以保证深色背景对比度 */
+.shiki:not(.not-fumadocs-codeblock *) code span,
+code.shiki:not(.not-fumadocs-code *) span {
+  color: var(--shiki-dark);
+  font-style: var(--shiki-dark-font-style);
+}
+
 /* KB Callout: 去左侧竖线, 与大圆角统一为 hairline 边框 + 类型色微底 */
 [style*="--callout-color"] {
   padding-inline-start: 0.875rem;

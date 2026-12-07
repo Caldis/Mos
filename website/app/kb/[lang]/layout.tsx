@@ -4,6 +4,7 @@ import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import { source } from "@/lib/kb/source";
 import { i18n, i18nUI } from "@/lib/kb/i18n";
 import { baseOptions } from "@/lib/kb/layout.shared";
+import KBNavTitle from "@/components/kb/KBNavTitle";
 import KBSidebarFooter from "@/components/kb/KBSidebarFooter";
 import { loadDevEditKit } from "@/components/kb/devedit/load";
 
@@ -38,7 +39,7 @@ export default async function KBLayout({
             banner: kit ? <kit.DevEditSaveBar /> : undefined,
             footer: <KBSidebarFooter lang={lang} />,
           }}
-          slots={{ languageSelect: false }}
+          slots={{ navTitle: KBNavTitle, languageSelect: false }}
         >
           {children}
         </DocsLayout>
