@@ -26,7 +26,7 @@ Query only what the current task needs:
 1. Read before mutating: `mos --json status`, `mos --json get`, and `mos --json app list` (when touching per-app rules).
 2. Apply minimal deltas and batch related keys into one `set` call. Validation is atomic (non-zero exit = nothing written).
 3. For complex JSON values (hotkeys, button bindings), `get` the current value first as a template; pass `null` to clear nullable keys.
-4. For per-app scroll overrides, explicitly pass `inherit=false` alongside `scroll.*` keys (see `mos help app`).
+4. For per-app scroll overrides, see `mos help app` for the flag that enables standalone per-app scrolling alongside `scroll.*` keys.
 5. Verify touched keys after every write.
 
 ## 4. Knowledge Base (Fetch Only When Needed)
