@@ -1,6 +1,5 @@
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { MDXComponents } from "mdx/types";
-import { KBPresetsView } from "@/components/kb/KBPresetsView";
 
 // KB MDX 组件表: fumadocs 默认组件 + 站点级覆盖.
 // 开发期编辑覆盖经 devedit/load.tsx 的动态装载在 page.tsx 注入
@@ -8,7 +7,6 @@ import { KBPresetsView } from "@/components/kb/KBPresetsView";
 export function getMDXComponents(components?: MDXComponents): MDXComponents {
   return {
     ...defaultMdxComponents,
-    KBPresetsView,
     ...components,
   };
 }

@@ -50,21 +50,6 @@
 - CLI schema 快照只经 `scripts/kb/sync-cli-schema.sh` 生成；禁止手改。
 - 对外部署（push master）必须用户确认。
 
-## cross-review
-
-路径：`.agents/skills/cross-review/SKILL.md`
-
-触发场景：
-
-- 需要独立第二意见的审查：KB 文章 / release notes / 用户可见文案、代码变更。
-- 用户要求「让 codex 审查」或指定外部 agent 交叉审查。
-
-约束：
-
-- 审查者只报告不改文件；主 agent 逐条裁量并亲自应用，拒绝必须给理由。
-- 必须在 herdr 管理的 pane 内运行（`HERDR_ENV=1`），否则回退自审并明确标注。
-- 涉及 KB 内容的应用走 `knowledge-sync` 的双语同步与验证。
-
 ## community-pr-loop
 
 路径：`.agents/skills/community-pr-loop/SKILL.md`

@@ -69,49 +69,16 @@ if (!existsSync(kbDir)) {
 
 // CLI schema 快照
 const schemaPath = join(websiteDir, "lib", "kb", "cli-schema.json");
-let validSettingKeys = new Set();
 try {
   const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
   if (!Array.isArray(schema.settings) || schema.settings.length === 0) {
     problems.push("lib/kb/cli-schema.json: settings missing or empty");
-  } else {
-    validSettingKeys = new Set(schema.settings.map((item) => item.keyPath));
   }
   if (!Array.isArray(schema.commands) || schema.commands.length === 0) {
     problems.push("lib/kb/cli-schema.json: commands missing or empty");
   }
 } catch (error) {
   problems.push(`lib/kb/cli-schema.json: ${error.message} (run scripts/kb/sync-cli-schema.sh)`);
-}
-
-// 推荐预设快照校验 (键名与 cli-schema.json 对账 + public/kb/presets.json 字节同步)
-const presetsSourcePath = join(websiteDir, "lib", "kb", "presets.json");
-const presetsPublicPath = join(websiteDir, "public", "kb", "presets.json");
-try {
-  const rawSource = readFileSync(presetsSourcePath, "utf8");
-  const presets = JSON.parse(rawSource);
-  if (!Array.isArray(presets.feelPresets) || presets.feelPresets.length === 0) {
-    problems.push("lib/kb/presets.json: feelPresets array is required and non-empty");
-  } else {
-    const allPresets = [
-      ...presets.feelPresets,
-      ...(Array.isArray(presets.appPresets) ? presets.appPresets : []),
-    ];
-    for (const preset of allPresets) {
-      for (const key of Object.keys(preset.apply ?? {})) {
-        if (validSettingKeys.size > 0 && !validSettingKeys.has(key)) {
-          problems.push(`lib/kb/presets.json: preset "${preset.id}" references unknown CLI key "${key}"`);
-        }
-      }
-    }
-  }
-  if (!existsSync(presetsPublicPath)) {
-    problems.push("public/kb/presets.json: missing (copy from lib/kb/presets.json)");
-  } else if (readFileSync(presetsPublicPath, "utf8") !== rawSource) {
-    problems.push("public/kb/presets.json: out of sync with lib/kb/presets.json");
-  }
-} catch (error) {
-  problems.push(`lib/kb/presets.json: ${error.message}`);
 }
 
 if (problems.length > 0) {

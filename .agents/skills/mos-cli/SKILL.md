@@ -32,7 +32,6 @@ Query only what the current task needs:
 ## 4. Knowledge Base (Fetch Only When Needed)
 
 Consult these pages only when the user asks for advanced recipes, troubleshooting, or reference details beyond `mos --help`:
-- Recommended scroll feel presets JSON (`presets`, `crisp`, `balanced`, `glide`): https://mos.caldis.me/kb/presets.json
 - Tuning recipes & scrolling feel (`tuning`, `speed`, `step`, `duration`): https://mos.caldis.me/kb/en/tips/tuning/
 - Backup, restore & multi-Mac provisioning (`export`, `import`, `replace`, `lenient`): https://mos.caldis.me/kb/en/tips/provisioning/
 - CLI reference & automation workflows (`cli`, `schema`, `app`): https://mos.caldis.me/kb/en/cli/
