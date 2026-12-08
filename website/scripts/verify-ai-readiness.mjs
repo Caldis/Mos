@@ -246,25 +246,29 @@ if (exportedWellKnown.includes("mcp.json")) {
 }
 
 // KB agent 表面 (gen-kb-md.mjs 产物): 每页 Markdown 镜像 + 清单 + llms 集成
+// 注: 正式版尚未发布 CLI, cli/* 与 tips/provisioning 暂在公开面隐藏 (源文件保留)
 const kbListing = readOut("kb/llms.txt");
-for (const expected of ["# Mos Knowledge Base", "## English", "## 中文", "/kb/en/cli.md", "/kb/zh/cli.md"]) {
+for (const expected of ["# Mos Knowledge Base", "## English", "## 中文", "/kb/en/faq.md", "/kb/zh/faq.md"]) {
   assertIncludes(kbListing, expected, "kb/llms.txt");
 }
-for (const mirror of ["kb/en.md", "kb/zh.md", "kb/en/cli.md", "kb/en/cli/reference.md", "kb/zh/faq.md"]) {
+if (kbListing.includes("/kb/en/cli.md") || kbListing.includes("/kb/zh/cli.md")) {
+  fail("kb/llms.txt must not advertise hidden CLI docs before CLI ships");
+}
+for (const mirror of ["kb/en.md", "kb/zh.md", "kb/en/faq.md", "kb/zh/faq.md", "kb/en/tips/tuning.md"]) {
   const markdown = readOut(mirror);
   if (!markdown.startsWith("# ")) {
     fail(`${mirror} must start with a top-level heading`);
   }
 }
-const kbReference = readOut("kb/en/cli/reference.md");
-assertIncludes(kbReference, "| Command | Usage | Summary |", "kb reference schema table");
-assertIncludes(kbReference, "`general.autoLaunch`", "kb reference schema table");
 assertIncludes(llms, "## Knowledge base", "llms.txt KB section");
 assertIncludes(llms, "/kb/llms.txt", "llms.txt KB section");
 assertIncludes(llmsFull, "## Knowledge base (English, full text)", "llms-full.txt KB content");
 const sitemapXml = readOut("sitemap.xml");
-for (const expected of ["/kb/en/", "/kb/zh/", "/kb/en/cli.md", "/kb/llms.txt"]) {
+for (const expected of ["/kb/en/", "/kb/zh/", "/kb/en/faq.md", "/kb/llms.txt"]) {
   assertIncludes(sitemapXml, expected, "sitemap KB coverage");
+}
+if (sitemapXml.includes("/kb/en/cli/")) {
+  fail("sitemap.xml must not advertise hidden CLI pages before CLI ships");
 }
 
 console.log("AI readiness static checks passed");
