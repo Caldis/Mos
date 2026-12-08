@@ -2,7 +2,8 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { fetchPublishedReleaseTags, filterAppcastXml } from "./filter-appcast.mjs";
+import { buildPublishedAppcast } from "./appcast-history.mjs";
+import { fetchPublishedReleases } from "./filter-appcast.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const websiteDir = resolve(scriptDir, "..");
@@ -23,54 +24,12 @@ function info(message) {
   console.log(`[prepare-pages] ${message}`);
 }
 
-function warn(message) {
-  console.warn(`[prepare-pages] Warning: ${message}`);
-}
-
 async function prepareAppcast(destinationPath) {
   const sourceXml = readFileSync(appcastSource, "utf8");
-
-  if (process.env.SKIP_APPCAST_FILTER === "1") {
-    writeFileSync(destinationPath, sourceXml, "utf8");
-    info("Copied appcast.xml (SKIP_APPCAST_FILTER=1)");
-    return;
-  }
-
-  let publishedTags;
-  try {
-    publishedTags = await fetchPublishedReleaseTags({
-      repo: githubRepo,
-      token: process.env.GITHUB_TOKEN,
-    });
-  } catch (error) {
-    warn(`Failed to fetch published GitHub releases (${error.message}); copying unfiltered appcast.xml`);
-    writeFileSync(destinationPath, sourceXml, "utf8");
-    return;
-  }
-
-  if (publishedTags.size === 0) {
-    warn("Published GitHub releases list is empty; copying unfiltered appcast.xml");
-    writeFileSync(destinationPath, sourceXml, "utf8");
-    return;
-  }
-
-  const { xml, kept, dropped } = filterAppcastXml(sourceXml, publishedTags, { repo: githubRepo });
-  if (kept.length === 0 && dropped.length > 0) {
-    warn("Appcast filter would drop all items; falling back to unfiltered appcast.xml");
-    writeFileSync(destinationPath, sourceXml, "utf8");
-    return;
-  }
-
+  const published = await fetchPublishedReleases({ repo: githubRepo });
+  const { xml, kept, dropped } = buildPublishedAppcast(sourceXml, published, join(rootDir, "release", "notes"), githubRepo);
   writeFileSync(destinationPath, xml, "utf8");
-  if (dropped.length > 0) {
-    info(
-      `Wrote filtered appcast.xml (kept ${kept.length}, hid ${dropped.length} unpublished: ${dropped
-        .map((d) => d.tag)
-        .join(", ")})`
-    );
-  } else {
-    info(`Wrote appcast.xml (${kept.length} published items)`);
-  }
+  info("Wrote appcast.xml with " + kept.length + " published items; hid " + dropped.length + " unpublished items");
 }
 
 async function main() {

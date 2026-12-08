@@ -1,6 +1,8 @@
 ---
 name: release-preparation
-description: Use only when the user has explicit Mos release intent and the task requires a release action: version/build bump, release archive, Developer ID signing, notarization, release zip packaging, changelog generation, Sparkle appcast signing/update, or GitHub release draft creation.
+description: >-
+  Use only with explicit Mos release intent for a version or build bump, archive, Developer ID signing,
+  notarization, release zip, changelog, Sparkle appcast signing or update, or GitHub release draft.
 ---
 
 # Release Preparation
@@ -221,19 +223,20 @@ zipinfo -1 "$ZIP_PATH" | grep '/\._' && echo "ERROR: AppleDouble files found!" |
 
 ### Step 2: Generate Changelog
 
-**This is AI work, not scripted.** Follow these rules:
+Draft the user-visible changes for this release. For a stable release, compare with the previous published **stable** tag, including changes delivered through intervening betas. For a prerelease, compare with the last published build available to that channel. When retrying a draft, exclude the current tag.
 
-1. Find last release tag:
+1. Identify the base release and resolve its commit. For a stable release:
+
    ```bash
-   gh release list --repo Caldis/Mos --limit 1 --json tagName,isPrerelease
-   git rev-parse <tag>  # get exact commit SHA
+   gh release list --repo Caldis/Mos --exclude-drafts --exclude-pre-releases --limit 5 --json tagName
+   git rev-parse <previous-stable-tag>
    ```
 2. Get changes: `git log <last_tag>..HEAD --no-merges --oneline` excluding `website/`, `docs/`, `release/`, `.issues-archive/`, `AGENTS.md`, `CLAUDE.md`, `LOCALIZATION.md`, `.agents/`, `.claude/`, `.codex/`, `.skills/`, `build/`, `packaging/`, `CRASH_FIX_DESIGN*`.
 3. Categorize into: 新功能/New Features, 优化/Improvements, 修复/Fixes.
 4. Find contributors: cross-reference `git log --format="%an"` with `gh api repos/.../commits/<sha> --jq '.author.login'`. Inline credit in the relevant section (e.g., "修复鼠标中键映射问题, 感谢 @GonzFC"), NOT in a separate section.
 5. Match tone of `CHANGELOG.md` — bilingual (Chinese first, `---` separator, then English).
-6. Write both formats:
-   - **Markdown** → `~/Desktop/release-notes-{version}.md` (for GH release body). Must include wiki links header before each language section:
+6. Save one Markdown file at `release/notes/<tag>.md`. Use the tag returned by `prepare_zip.sh`, including the build suffix for a prerelease. Create the directory on the first run. Write Chinese change bullets, a single top-level horizontal rule, then English change bullets. Include the troubleshooting links before each language section. Use explicit Markdown links for issues or PRs that readers should be able to open from Sparkle. GitHub uses this file verbatim and the release tool renders its HTML for Sparkle. Pages assembles older releases automatically.
+
      ```markdown
      > 如果应用无法启动或遇到权限问题, 请参考 [Wiki: 如果应用无法正常运行](https://github.com/Caldis/Mos/wiki/%E5%A6%82%E6%9E%9C%E5%BA%94%E7%94%A8%E6%97%A0%E6%B3%95%E6%AD%A3%E5%B8%B8%E8%BF%90%E8%A1%8C)
 
@@ -247,31 +250,18 @@ zipinfo -1 "$ZIP_PATH" | grep '/\._' && echo "ERROR: AppleDouble files found!" |
      ## Fixes
      - ...
      ```
-   - **HTML** → `/tmp/changelog-{version}.html` (for appcast CDATA). Use `<h2>` + `<ul><li>`, with `<hr/>` separating Chinese and English:
-     ```html
-     <h2>修复</h2>
-     <ul>
-     <li>修复平滑滚动导致的崩溃问题</li>
-     </ul>
-
-     <hr/>
-
-     <h2>Fixes</h2>
-     <ul>
-     <li>Fix crash caused by smooth scrolling</li>
-     </ul>
-     ```
 
 ### Step 3: Interactive Confirm
 
 **MUST use the current agent platform's interactive confirmation tool** to confirm changelog items (for example, Claude Code `AskUserQuestion`, or Codex's user-input flow when available). Never list items as text and ask user to type numbers.
 
-After confirmation, sync any user edits from markdown back to HTML. Always keep both formats in sync.
+Check each user-visible change against the comparison range. Have the maintainer confirm coverage, translation meaning and contributor credits. Apply edits to the same Markdown file and use that file for both release commands.
 
 ### Step 4: Sign & Update Appcast
 
 ```bash
-bash scripts/release/update_appcast.sh <zip_path> /tmp/changelog-{version}.html [--tag TAG]
+npm ci --prefix website
+bash scripts/release/update_appcast.sh "$ZIP_PATH" "release/notes/$TAG.md" --tag "$TAG"
 ```
 
 Uses Sparkle `sign_update` from Xcode DerivedData. Automatically reads `~/.config/mos/sparkle_private_key` (or `$SPARKLE_KEY_FILE`) via `--ed-key-file` when present, otherwise falls back to Keychain (`account: ed25519`). If missing on a new maintainer Mac, place the backed-up key at `~/.config/mos/sparkle_private_key` (`chmod 600`) or import via `generate_keys`:
@@ -286,19 +276,19 @@ The script writes to both `build/appcast.xml` and `release/appcast.xml`.
 
 ### Step 5: Commit Appcast
 
-Only `release/appcast.xml` is tracked by git (`build/` is gitignored):
+Commit the approved notes together with the single-version appcast entry:
 ```bash
-git add release/appcast.xml
+git add release/appcast.xml build/appcast.xml "release/notes/$TAG.md"
 git commit -m "chore: update appcast for {version}"
 ```
 
 ### Step 6: Create GitHub Draft
 
 ```bash
-bash scripts/release/create_gh_draft.sh <tag> <zip_path> ~/Desktop/release-notes-{version}.md [--prerelease]
+bash scripts/release/create_gh_draft.sh "$TAG" "$ZIP_PATH" "release/notes/$TAG.md"
 ```
 
-Add `--prerelease` for beta/alpha channels. This creates a **draft** — never publish without user approval.
+The script marks beta and alpha archives as prereleases and creates or updates the GitHub draft.
 
 ### Step 7: Verify
 
@@ -316,6 +306,7 @@ Stop here and ask the user to review the draft on GitHub. Do not publish the rel
 **Atomic Draft-to-Publish pipeline (`.github/workflows/pages.yml` + `website/scripts/filter-appcast.mjs`)**:
 - `Mos` checks updates from `https://mos.caldis.me/appcast.xml` (`SUFeedURL` in `Mos/Info.plist`), built and deployed by `.github/workflows/pages.yml` (`Deploy Pages`).
 - `website/scripts/prepare-pages-artifact.mjs` filters `release/appcast.xml` against **published** (`draft == false`) GitHub Releases. While a release is still a GitHub Draft, its `<item>` is automatically hidden from the live `https://mos.caldis.me/appcast.xml` (zero premature updates, zero 404 enclosures).
+- Pages validates published tags against the appcast and renders cumulative HTML for each active update channel. It compares new GitHub release bodies with the approved Markdown. Apply any edits made during GitHub draft review to that file and rerun Steps 4–7. A missing translation, missing release, duplicate build, or GitHub API failure stops the build before deployment. The workflow checks the deployed appcast against the validated artifact.
 - `.github/workflows/pages.yml` triggers on both `push` to `master` AND `release: [published, edited, deleted]` (always checking out `ref: master`, with `github-pages` environment allowing tag pattern `*.*.*`).
 - Clean zero-split release sequence:
   1. After the user reviews the draft and confirms in the same session, push `master` (containing the version bump and `release/appcast.xml`):
@@ -358,7 +349,7 @@ Stop here and ask the user to review the draft on GitHub. Do not publish the rel
 | `sign_update` not found | Build project in Xcode / `xcodebuild` first to fetch Sparkle SPM package |
 | Sparkle signing key missing | Place Mos EdDSA private key at `~/.config/mos/sparkle_private_key` (`chmod 600`), or import via `generate_keys -f <key_file>`. Verify it corresponds to `SUPublicEDKey` in `Mos/Info.plist` |
 | Appcast URL mismatch | Verify GH release tag matches appcast `<enclosure>` URL path |
-| Changelog out of sync | Always edit markdown first, then regenerate HTML before updating appcast |
+| Changelog out of sync | Edit the approved `release/notes/<tag>.md`, rerun Step 4 and retry the draft check |
 | Sparkle update not detected | 1) Confirm `release/appcast.xml` was pushed to `origin/master`, `.github/workflows/pages.yml` (`Deploy Pages`) succeeded, and `curl -sS https://mos.caldis.me/appcast.xml` serves the new `<item>`. 2) Each release MUST have a unique `CURRENT_PROJECT_VERSION` (= `sparkle:version`). Sparkle compares this value, not `MARKETING_VERSION`. If two releases share the same build number, users will never see the update. |
 | Gatekeeper rejects downloaded app ("Apple 无法验证") | Zip likely contains AppleDouble `._*` files. Verify with `zipinfo -1 <zip> \| grep '/\._'`. Fix: use `ditto -c -k --norsrc --noextattr --keepParent` (already in `prepare_zip.sh`). Note: `spctl --assess` on build machine won't catch this — only Finder extraction triggers failure. |
 | `COPYFILE_DISABLE=1` doesn't work with `ditto` | This env var only works with `cp`, `tar`, etc. For `ditto`, use `--norsrc --noextattr` flags instead. |

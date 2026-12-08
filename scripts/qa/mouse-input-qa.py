@@ -21,7 +21,6 @@ from uuid import uuid4
 TEMP = Path("/tmp").resolve()
 DOMAIN = f"gui/{os.getuid()}"
 BUNDLE_ID = "com.caldis.Mos.debug"
-GATE_ARGUMENT = "--mos-check-input-permission"
 SESSION_PREFIX = "mos-mouse-qa-"
 
 
@@ -163,23 +162,13 @@ def mos_instances():
     return subprocess.run(["/usr/bin/pgrep", "-x", "Mos|Mos Debug"], capture_output=True, timeout=5).returncode == 0
 
 
-def signed_test_binary(bundle, session):
+def signed_test_binary(bundle):
     bundle = Path(bundle).resolve(strict=True)
     info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
     if info.get("CFBundleIdentifier") != BUNDLE_ID or info.get("CFBundleExecutable") != "Mos Debug":
         raise ValueError(f"Expected a signed Mos Debug bundle with ID {BUNDLE_ID}")
     executable = bundle / "Contents/MacOS/Mos Debug"
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", bundle], check=True, timeout=15)
-    # Confirm the pre-AppKit command exists before trying it on an older build.
-    code = [executable, executable.with_suffix(".debug.dylib")]
-    if not any(path.is_file() and GATE_ARGUMENT.encode() in path.read_bytes() for path in code):
-        raise ValueError("This Debug build does not contain the input-permission preflight")
-    result = subprocess.run(
-        [executable, GATE_ARGUMENT], cwd=session.path,
-        env={**os.environ, "LLVM_PROFILE_FILE": "/dev/null"}, capture_output=True, timeout=5,
-    )
-    if result.returncode != 0:
-        raise RuntimeError("This Debug build needs its existing Accessibility approval before input QA")
     return executable
 
 
@@ -202,7 +191,7 @@ def binding(value):
 
 def load_app(session, bundle, bindings):
     session.ready(budget=20)
-    executable = signed_test_binary(bundle, session)
+    executable = signed_test_binary(bundle)
     session.stop("app")
     wait_until(lambda: not mos_instances(), 3, "Quit the other Mos instance before starting QA")
     session.ready(budget=10)

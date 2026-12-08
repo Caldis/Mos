@@ -177,7 +177,7 @@ assertIncludes(schemaMap, "https://mos.caldis.me/schema/software.jsonl", "schema
 assertIncludes(schemaFeed, '"@type":"SoftwareApplication"', "schema feed");
 assertIncludes(schemaFeed, '"@type":"Service"', "schema feed");
 
-for (const file of ["AGENTS.md", "CLAUDE.md", "CODEX.md", ".cursorrules", ".github/copilot-instructions.md"]) {
+for (const file of ["AGENTS.md", "CLAUDE.md", "CODEX.md", ".github/copilot-instructions.md"]) {
   if (!existsSync(join(repoRoot, file))) {
     fail(`Missing repository agent config: ${file}`);
   }

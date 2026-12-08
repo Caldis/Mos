@@ -8,7 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0BE5A29A2F7A1C5B006D61C0 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 0BE5A29B2F7A1C5B006D61C0 /* Sparkle */; };
-		AADD00000000000000000004 /* MosOnboardingExtras/OnboardingExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = AADD00000000000000000003 /* MosOnboardingExtras/OnboardingExtras.swift */; };
+		AADD00000000000000000004 /* PlugIns/Onboarding/OnboardingExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = AADD00000000000000000003 /* PlugIns/Onboarding/OnboardingExtras.swift */; };
 		AADD0000000000000000000C /* PermissionFlow in Frameworks */ = {isa = PBXBuildFile; productRef = AADD0000000000000000000B /* PermissionFlow */; };
 		AADD0000000000000000000F /* Vortex in Frameworks */ = {isa = PBXBuildFile; productRef = AADD0000000000000000000E /* Vortex */; };
 		AADD00000000000000000011 /* MosOnboardingExtras.bundle in Embed Onboarding Extras */ = {isa = PBXBuildFile; fileRef = AADD00000000000000000002 /* MosOnboardingExtras.bundle */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
@@ -48,7 +48,7 @@
 /* Begin PBXFileReference section */
 		22142DA01E25344E00E4BFBF /* Mos Debug.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Mos Debug.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		AADD00000000000000000002 /* MosOnboardingExtras.bundle */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MosOnboardingExtras.bundle; sourceTree = BUILT_PRODUCTS_DIR; };
-		AADD00000000000000000003 /* MosOnboardingExtras/OnboardingExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MosOnboardingExtras/OnboardingExtras.swift; sourceTree = SOURCE_ROOT; };
+		AADD00000000000000000003 /* PlugIns/Onboarding/OnboardingExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlugIns/Onboarding/OnboardingExtras.swift; sourceTree = SOURCE_ROOT; };
 		AB10C0DE00000000000000B1 /* MosDebug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = MosDebug.xcconfig; sourceTree = "<group>"; };
 		D3A7FDB8A6001907C9F156D6 /* MosTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MosTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -109,7 +109,7 @@
 			children = (
 				0BB750952E5F6D8C007C402A /* Mos */,
 				22142DA11E25344E00E4BFBF /* Products */,
-				AADD00000000000000000003 /* MosOnboardingExtras/OnboardingExtras.swift */,
+				AADD00000000000000000003 /* PlugIns/Onboarding/OnboardingExtras.swift */,
 				0BB751A02E5F6D8C007C40B1 /* MosTests */,
 				AB10C0DE00000000000000B2 /* Config */,
 			);
@@ -295,7 +295,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				AADD00000000000000000004 /* MosOnboardingExtras/OnboardingExtras.swift in Sources */,
+				AADD00000000000000000004 /* PlugIns/Onboarding/OnboardingExtras.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -486,7 +486,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 20261202.1;
+				CURRENT_PROJECT_VERSION = 20261204.4;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_ASSET_PATHS = "";
@@ -500,7 +500,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 10.13;
-				MARKETING_VERSION = 4.4.0;
+				MARKETING_VERSION = 4.4.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
@@ -537,7 +537,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 20261202.1;
+				CURRENT_PROJECT_VERSION = 20261204.4;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = N7Z52F27XK;
@@ -551,7 +551,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 10.13;
-				MARKETING_VERSION = 4.4.0;
+				MARKETING_VERSION = 4.4.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				OTHER_LDFLAGS = (
 					"$(inherited)",

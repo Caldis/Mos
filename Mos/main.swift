@@ -1,17 +1,12 @@
 //
 //  main.swift
 //  Mos
-//  进程入口: 先处理权限探针与 CLI 调用, 再进入 GUI (NSApplicationMain)
+//  进程入口: 先拦截 CLI 调用, 再进入 GUI (NSApplicationMain)
 //  Created by Caldis on 2026/8/29.
 //  Copyright © 2026 Caldis. All rights reserved.
 //
 
 import Cocoa
-
-// Resolve the probe before AppKit starts or checks for another Mos instance.
-if CommandLine.arguments.count == 2, CommandLine.arguments[1] == InputPermissionProbe.argument {
-    _exit(InputPermissionProbe.checkCurrentProcess() ? EXIT_SUCCESS : EXIT_FAILURE)
-}
 
 // 顺序约束: CLI 拦截必须发生在 NSApplicationMain 之前 ——
 // applicationWillFinishLaunching 的 preventMultiRunning(killExist: true)

@@ -554,18 +554,20 @@ class LogiDeviceSession {
 
     private static func recordingDivertPlan(
         divertableCIDs: Set<UInt16>,
+        includingPrimaryButtons: Bool,
         lastApplied: Set<UInt16>,
         transport: LogiTransportIdentity,
         policy: LogiButtonDeliveryPolicy
     ) -> RecordingDivertPlan {
-        let desired = divertableCIDs.filter { cid in
+        let candidates = includingPrimaryButtons ? divertableCIDs : divertableCIDs.subtracting(LogiCIDDirectory.primaryMouseButtonCIDs)
+        let desired = candidates.filter { cid in
             policy.shouldUseHIDPPDelivery(
                 transport: transport,
                 cid: cid,
                 phase: .recording
             )
         }
-        let nativeFirst = divertableCIDs.filter { cid in
+        let nativeFirst = candidates.filter { cid in
             !policy.shouldUseHIDPPDelivery(
                 transport: transport,
                 cid: cid,
@@ -785,12 +787,14 @@ class LogiDeviceSession {
 
     internal static func recordingDivertPlanForTests(
         divertableCIDs: Set<UInt16>,
+        includingPrimaryButtons: Bool = true,
         lastApplied: Set<UInt16>,
         transport: LogiTransportIdentity,
         policy: LogiButtonDeliveryPolicy
     ) -> RecordingDivertPlan {
         return recordingDivertPlan(
             divertableCIDs: divertableCIDs,
+            includingPrimaryButtons: includingPrimaryButtons,
             lastApplied: lastApplied,
             transport: transport,
             policy: policy
@@ -3849,8 +3853,8 @@ class LogiDeviceSession {
         #if DEBUG
         LogiTrace.log("[Session] reassertDesiredDiverts recording=\(LogiCenter.shared.isRecording)", device: deviceInfo.name)
         #endif
-        if LogiCenter.shared.isRecording {
-            temporarilyDivertAll()
+        if let includingPrimaryButtons = LogiCenter.shared.recordingIncludesPrimaryButtons {
+            temporarilyDivertAll(includingPrimaryButtons: includingPrimaryButtons)
         } else {
             primeFromRegistry()
         }
@@ -3947,12 +3951,13 @@ class LogiDeviceSession {
     #endif
 
     /// 录制模式: 临时 divert 所有 divertable 按键
-    func temporarilyDivertAll() {
+    func temporarilyDivertAll(includingPrimaryButtons: Bool) {
         guard let idx = featureIndex[Self.featureReprogV4] else { return }
         guard currentReceiverTargetIsConnected else { return }
         let divertable = Set(discoveredControls.filter { $0.isDivertable }.map { $0.cid })
         let plan = Self.recordingDivertPlan(
             divertableCIDs: divertable,
+            includingPrimaryButtons: includingPrimaryButtons,
             lastApplied: lastApplied,
             transport: LogiTransportIdentity(connectionMode),
             policy: LogiButtonDeliveryPolicy.default

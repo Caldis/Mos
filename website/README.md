@@ -1,29 +1,30 @@
-## Mos Home Page
+# Mos Website
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+Next.js static site for `mos.caldis.me`.
 
-## Getting Started
+## Development
 
-First, run the development server:
+Use `npm` only (enforced by `scripts/only-npm.mjs`).
 
 ```bash
+npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-## Deploy
+## Validation & Build
 
 ```bash
-npm run build
+npm run check:ai       # Validate public AI-readiness assets
+npm run check:motion   # Validate motion hydration guards
+npm run check:wheel    # Validate wheel gesture demo behavior
+npm run lint           # ESLint
+npm run build          # next build + prepare-pages-artifact
 ```
 
-The build writes a static export to `website/out` and prepares the Pages
-artifact by copying the tracked Sparkle files from `../release/`. GitHub Pages
-deployment is handled by `.github/workflows/pages.yml`.
+`npm run build` exports the static site to `website/out/` and copies published Sparkle release artifacts from `../release/` via `scripts/prepare-pages-artifact.mjs`. Deployment to GitHub Pages is handled by `.github/workflows/pages.yml`.
 
-## Transition
+## Directory Notes
 
-Edit the wording for your language in `app/i18n` and open a pull request.
+- `app/i18n/`: landing page translations.
+- `public/AGENTS.md` and `public/.well-known/`: public product discovery metadata for external AI agents (distinct from repository developer instructions in root `AGENTS.md`).
+- `server/`: auxiliary Cloudflare Worker backend (`server/README.md`).

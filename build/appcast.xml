@@ -9,6 +9,38 @@
     <language>en</language>
 
     <item>
+      <title>Mos 4.4.1</title>
+
+      <description><![CDATA[<h2>修复</h2>
+<ul>
+<li>修复添加按钮绑定时，录制窗口可能在按下鼠标按钮前立即关闭的问题。 <a href="https://github.com/Caldis/Mos/issues/1082">#1082</a></li>
+<li>优化了辅助功能权限失效检测逻辑。 <a href="https://github.com/Caldis/Mos/issues/1083">#1083</a></li>
+<li>添加按钮绑定时，录制器会排除左键和右键，包括带修饰键的点击。</li>
+<li>修复切换偏好设置标签页时窗口偶尔抖动的问题。</li>
+</ul>
+
+<hr/>
+
+<h2>Fixes</h2>
+<ul>
+<li>Fixed an issue where the button recording window could close before you pressed a mouse button. <a href="https://github.com/Caldis/Mos/issues/1082">#1082</a></li>
+<li>Improved how Mos detects when Accessibility permission is no longer available. <a href="https://github.com/Caldis/Mos/issues/1083">#1083</a></li>
+<li>The button binding recorder now excludes left and right clicks, including clicks with modifier keys.</li>
+<li>Fixed an occasional window jitter when switching tabs in Preferences.</li>
+</ul>]]></description>
+      <pubDate>Thu, 03 Dec 2026 17:06:57 +0000</pubDate>
+
+      <enclosure
+        url="https://github.com/Caldis/Mos/releases/download/4.4.1/Mos.Versions.4.4.1-20261204.4.zip"
+        length="12025344"
+        type="application/octet-stream"
+        sparkle:shortVersionString="4.4.1"
+        sparkle:version="20261204.4"
+        sparkle:edSignature="8HhE3lYrso2u6BbYVJ8fHJn4khRdfCEIqXR4aPNeINGp2EGyeQttB77k+BdADRbrhydXy6JudQdLZzPWP6vrAg=="
+      />
+    </item>
+
+    <item>
       <title>Mos 4.4.0</title>
 
       <description><![CDATA[<p>⚠️ 行为变更: 此前全局开关关闭时, 会一并停用「目标应用程序」中单独开启的规则; 现在未勾选「继承全局设定」的应用将严格按自身开关独立生效, 升级后如有需要请检查例外列表配置。</p>

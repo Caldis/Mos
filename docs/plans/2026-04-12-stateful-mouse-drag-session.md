@@ -1,7 +1,5 @@
 # Stateful Mouse Drag Session Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Make mapped mouse-button actions produce real cross-app drag behavior by rewriting movement events into the correct `*MouseDragged` stream only while a synthetic mouse-button session is active.
 
 **Architecture:** Keep `InputProcessor` as the generic stateful session manager, introduce explicit `ActiveBindingSession` data plus indexed binding lookup, and add a dedicated `MouseDragSessionController` that owns a reusable motion tap. The motion tap activates only during synthetic mouse sessions and rewrites in-flight move events instead of reposting new ones.

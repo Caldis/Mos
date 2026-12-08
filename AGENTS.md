@@ -10,7 +10,7 @@
 2. 本文件 `AGENTS.md`。
 3. `.agents/INDEX.md` 指向的专题文档和 `.agents/skills/*`。
 4. 当前源码、Xcode 工程、test plan、`LOCALIZATION.md` 等活跃项目文件。
-5. `docs/`、`website/docs/` 中的历史设计、计划、复盘。
+5. `docs/plans/` 中的历史设计、计划、复盘。
 
 历史 plans 只能作为背景材料；构建命令、目录结构、target membership 和测试范围必须以当前工程为准。
 
@@ -23,7 +23,17 @@
 3. 检查 `git status --short`，默认保留用户已有改动。
 4. 只读取与当前任务相关的源码、测试和文档。
 
-不要在 `CLAUDE.md`、未来的 `CODEX.md` 或其他工具入口里维护第二份规则；它们应只指向 `AGENTS.md`。
+不要在 `CLAUDE.md`、`CODEX.md`、`.github/copilot-instructions.md` 或其他工具入口里维护第二份规则；它们应只指向 `AGENTS.md`。
+
+## 并行开发与提交规范
+
+- 所有任务开发均基于 `master`，并始终假定 `master` 上存在其他并行开发中的 agent。
+- 开发过程仅专注于当前会话自身的任务范围，不修改无关文件，也不回滚或清理其他 agent 的未提交改动。
+- 留意其他 agent 改动带来的上下文变化与合并冲突；编辑或提交前重新核对目标文件状态，妥善合并冲突而非直接覆盖。
+- 改动及时提交，且仅暂存与提交当前会话自身的改动范围（显式指定文件路径，禁止使用 `git add -A` 或 `git add .` 携带其他 agent 的文件改动）。
+- 禁止主动执行 `git push`；推送代码必须由用户明确指示或确认。
+- 完成阶段性任务时主动提示用户是否需要提交；整个任务收尾时必须提交当前会话自身的全部改动。
+- 当用户明确要求「收尾」时：先完成相关验证与文档交叉一致性核对，仅精准提交当前会话自身的改动；若用户同时明确要求推送，则先拉取最新 `origin/master`、妥善变基或合并并行改动并复验通过后再执行 `git push`。
 
 ## 项目硬约束
 
@@ -43,6 +53,7 @@ xcodebuild -scheme Debug -destination 'platform=macOS' test
 xcodebuild -scheme Debug -destination 'platform=macOS' test -only-testing:MosTests/<TestClassName>
 LOGI_REAL_DEVICE=1 xcodebuild -scheme Debug -testPlan DebugWithDevice -destination 'platform=macOS' test
 scripts/qa/lint-logi-boundary.sh
+scripts/qa/lint-agents.sh
 ```
 
 真实设备测试前必须确认 Logi 设备已连接。`scripts/qa/lint-logi-boundary.sh` 用于守住 `Mos/Logi` 和 `Mos/Integration` 的边界。

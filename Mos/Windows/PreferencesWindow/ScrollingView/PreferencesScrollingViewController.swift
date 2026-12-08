@@ -240,9 +240,7 @@ extension PreferencesScrollingViewController {
             resetButtonHeightConstraint?.animator().constant = shouldShowResetButton ? 24 : 0
         }, completionHandler: {
             // 触发父视图窗口尺寸更新
-            self.view.needsLayout = true
-            self.view.layout()
-            (self.parent as? PreferencesTabViewController)?.updateWindowSize()
+            (self.parent as? PreferencesTabViewController)?.updateWindowSize(for: self)
         })
     }
 

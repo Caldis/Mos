@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/pages.yml"
       - "release/**"
+      - "scripts/release/**"
       - "website/**"
   release:
     types:
@@ -27,6 +28,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      appcast_sha256: ${{ steps.appcast.outputs.sha256 }}
+      appcast_url: ${{ steps.appcast.outputs.url }}
 
     steps:
       - name: Checkout
@@ -48,6 +52,10 @@ jobs:
         run: npm ci
         working-directory: website
 
+      - name: Test release notes and appcast generation
+        run: npm run test:appcast
+        working-directory: website
+
       - name: Build website artifact
         run: npm run build
         working-directory: website
@@ -61,6 +69,12 @@ jobs:
           # Authenticated build-time fetch of the latest release (5000/hr) so the
           # version number is baked into the static page; see app/page.tsx.
           GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Record the validated appcast checksum
+        id: appcast
+        run: |
+          echo "sha256=$(sha256sum website/out/appcast.xml | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          python3 -c "import plistlib; print('url=' + plistlib.load(open('Mos/Info.plist', 'rb'))['SUFeedURL'])" >> "$GITHUB_OUTPUT"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
@@ -79,3 +93,21 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+      - name: Verify the published appcast
+        env:
+          FEED_URL: ${{ needs.build.outputs.appcast_url }}
+          EXPECTED_SHA256: ${{ needs.build.outputs.appcast_sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          for attempt in {1..6}; do
+            url="$FEED_URL?deployment=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$attempt"
+            if curl --fail --silent --show-error --location --compressed --max-time 15 "$url" -o public-appcast.xml &&
+               [[ "$(sha256sum public-appcast.xml | cut -d ' ' -f1)" == "$EXPECTED_SHA256" ]]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Public appcast differs from the validated Pages artifact"
+          exit 1
