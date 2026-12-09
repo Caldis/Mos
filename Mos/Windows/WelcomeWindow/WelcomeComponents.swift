@@ -84,18 +84,6 @@ struct WelcomeCapabilities: Equatable {
     }
 
     @inline(__always)
-    var isLiquidGlassOS: Bool {
-        #if DEBUG
-        if let version = simulatedOSVersion {
-            return version.majorVersion >= 26
-        }
-        #endif
-        return ProcessInfo.processInfo.isOperatingSystemAtLeast(
-            OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0)
-        )
-    }
-
-    @inline(__always)
     var shouldReduceMotion: Bool {
         #if DEBUG
         if let forcedReduceMotion {
@@ -109,11 +97,6 @@ struct WelcomeCapabilities: Equatable {
 // MARK: - Appearance & Motion Helpers
 
 enum WelcomeAppearance {
-    @inline(__always)
-    static var isLiquidGlassOS: Bool {
-        WelcomeCapabilities.current.isLiquidGlassOS
-    }
-
     static func isDark(in view: NSView) -> Bool {
         if WelcomeCapabilities.current.supports(macOS: 10, 14), #available(macOS 10.14, *) {
             return view.effectiveAppearance.bestMatch(from: [
@@ -865,6 +848,8 @@ final class WelcomeFeatureRowView: NSView {
 // MARK: - Prominent Apple-Style Primary CTA Button
 
 final class WelcomeActionButton: NSButton {
+    static let defaultSize = NSSize(width: 268, height: 40)
+
     private let gradientLayer = CAGradientLayer()
     private let hoverOverlayLayer = CALayer()
     private let innerStrokeLayer = CALayer()
@@ -888,11 +873,11 @@ final class WelcomeActionButton: NSButton {
 
     override var intrinsicContentSize: NSSize {
         let textWidth = ceil(labelField.intrinsicContentSize.width)
-        return NSSize(width: max(248, textWidth + 56), height: 36)
+        return NSSize(width: max(Self.defaultSize.width, textWidth + 56), height: Self.defaultSize.height)
     }
 
     init(title: String, target: AnyObject?, action: Selector?) {
-        super.init(frame: NSRect(x: 0, y: 0, width: 248, height: 36))
+        super.init(frame: NSRect(origin: .zero, size: Self.defaultSize))
         self.target = target
         self.action = action
         super.title = ""
@@ -924,7 +909,7 @@ final class WelcomeActionButton: NSButton {
         layer?.addSublayer(innerStrokeLayer)
 
         labelField.translatesAutoresizingMaskIntoConstraints = false
-        labelField.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        labelField.font = .systemFont(ofSize: 14.5, weight: .semibold)
         labelField.textColor = .white
         labelField.alignment = .center
         labelField.lineBreakMode = .byTruncatingTail
@@ -958,8 +943,6 @@ final class WelcomeActionButton: NSButton {
 
     override func layout() {
         super.layout()
-        let isCapsule = WelcomeAppearance.isLiquidGlassOS
-        let radius: CGFloat = isCapsule ? bounds.height / 2.0 : 9.5
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         gradientLayer.frame = bounds
@@ -969,14 +952,7 @@ final class WelcomeActionButton: NSButton {
         sheenLayer.frame = CGRect(x: -bounds.width * 0.6, y: 0, width: bounds.width * 0.55, height: bounds.height)
 
         for targetLayer in [layer, gradientLayer, hoverOverlayLayer, sheenContainerLayer, innerStrokeLayer] {
-            if isCapsule {
-                targetLayer?.cornerRadius = radius
-                if #available(macOS 10.15, *) {
-                    targetLayer?.cornerCurve = .circular
-                }
-            } else {
-                WelcomeAppearance.applyContinuousCorners(to: targetLayer, radius: radius)
-            }
+            WelcomeAppearance.applyContinuousCorners(to: targetLayer, radius: 9.5)
         }
         gradientLayer.masksToBounds = true
         hoverOverlayLayer.masksToBounds = true

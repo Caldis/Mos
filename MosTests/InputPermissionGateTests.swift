@@ -965,28 +965,27 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
         XCTAssertFalse(parsedLegacy.supports(macOS: 10, 15))
         XCTAssertFalse(parsedLegacy.supports(macOS: 11, 0))
         XCTAssertFalse(parsedLegacy.supports(macOS: 13, 0))
-        XCTAssertFalse(parsedLegacy.isLiquidGlassOS)
         XCTAssertTrue(parsedLegacy.shouldReduceMotion)
 
         let parsedMonterey = WelcomeCapabilities.parse(arguments: ["--mos-simulate-macos=12.0"])
         XCTAssertTrue(parsedMonterey.supports(macOS: 11, 0))
         XCTAssertFalse(parsedMonterey.supports(macOS: 13, 0))
-        XCTAssertFalse(parsedMonterey.isLiquidGlassOS)
 
         let parsedSequoia = WelcomeCapabilities.parse(arguments: ["--mos-simulate-macos=15"])
         XCTAssertTrue(parsedSequoia.supports(macOS: 13, 0))
-        XCTAssertFalse(parsedSequoia.isLiquidGlassOS)
+        XCTAssertFalse(parsedSequoia.supports(macOS: 26, 0))
 
         let parsedTahoe = WelcomeCapabilities.parse(arguments: ["--mos-simulate-macos=26.0"])
         XCTAssertTrue(parsedTahoe.supports(macOS: 13, 0))
-        XCTAssertTrue(parsedTahoe.isLiquidGlassOS)
+        XCTAssertTrue(parsedTahoe.supports(macOS: 26, 0))
 
         let presets: [(String, WelcomeCapabilities)] = [
             ("10.13", .simulated(macOS: 10, 13)),
             ("10.14", .simulated(macOS: 10, 14)),
             ("10.15", .simulated(macOS: 10, 15)),
-            ("12.0", .simulated(macOS: 12, 0)),
-            ("15.0", .simulated(macOS: 15, 0)),
+            ("12.0", parsedMonterey),
+            ("15.0", parsedSequoia),
+            ("26.0", parsedTahoe),
             ("10.13-reduced-motion", .simulated(macOS: 10, 13, reduceMotion: true))
         ]
 
@@ -1016,6 +1015,14 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
 
                 controller.view.layoutSubtreeIfNeeded()
                 assertNoLayoutIssues(in: controller.view, path: "sim-\(tag)-unauth")
+                guard let button = collectViews(of: WelcomeActionButton.self, in: controller.view).first else {
+                    return XCTFail("Missing primary action on macOS \(tag)")
+                }
+                XCTAssertGreaterThanOrEqual(button.bounds.width, 268)
+                XCTAssertEqual(button.bounds.height, 40)
+                let fill = button.layer?.sublayers?.first { $0 is CAGradientLayer }
+                XCTAssertEqual(fill?.cornerRadius, 9.5, "Unexpected button shape on macOS \(tag)")
+
                 let featureRows = collectViews(of: WelcomeFeatureRowView.self, in: controller.view)
                 XCTAssertEqual(featureRows.count, 3)
                 let expectsSymbols = caps.supports(macOS: 11, 0)
