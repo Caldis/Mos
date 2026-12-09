@@ -253,6 +253,10 @@ body::before {
     font-family: var(--font-hand), "HandCJKAdjust", var(--font-cjk), "Bradley Hand", "Comic Sans MS", cursive;
   }
 
+  .hero-stroke-in {
+    animation: stroke-in 900ms var(--ease-out) 350ms both;
+  }
+
   /* Wall control entrance: each floating control slides/fades in from its own edge.
      Done in CSS (not framer initial/animate) so it plays reliably under React
      StrictMode's double-mount in dev, identically to production. */
@@ -451,7 +455,32 @@ body::before {
   }
 }
 
+/* Pre-paint i18n gate: non-English visitors keep gated copy hidden until React
+   commits the resolved locale, then fade in without flashing English or causing CLS. */
+[data-i18n-gated] {
+  transition: opacity 180ms var(--ease-out);
+}
+
+html[data-i18n-pending] [data-i18n-gated] {
+  visibility: hidden;
+  opacity: 0;
+  transition: none;
+}
+
+html[data-i18n-pending] [data-i18n-gated] .hero-stroke-in,
+html[data-i18n-pending] [data-i18n-gated] .wall-enter-tl,
+html[data-i18n-pending] [data-i18n-gated] .wall-enter-tr {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  [data-i18n-gated] {
+    transition: none;
+  }
+  .hero-stroke-in {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
   .homebrew-highlight {
     animation: none;
     border-color: rgba(255, 255, 255, 0.22);

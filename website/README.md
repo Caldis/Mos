@@ -15,6 +15,7 @@ npm run dev
 
 ```bash
 npm run check:ai       # Validate public AI-readiness assets
+npm run check:i18n     # Validate pre-paint i18n anti-flicker gate
 npm run check:motion   # Validate motion hydration guards
 npm run check:wheel    # Validate wheel gesture demo behavior
 npm run lint           # ESLint

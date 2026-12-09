@@ -67,7 +67,7 @@ export function WallHeader() {
   };
 
   return (
-    <header className="pointer-events-none absolute inset-x-0 top-0 z-50 flex items-start justify-between px-4 py-4 sm:px-7 sm:py-5">
+    <header data-i18n-gated="" className="pointer-events-none absolute inset-x-0 top-0 z-50 flex items-start justify-between px-4 py-4 sm:px-7 sm:py-5">
       <div className="wall-enter-tl pointer-events-none">
         <Magnetic strength={14} className="pointer-events-auto">
           <Link
