@@ -90,8 +90,13 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     clearI18nPendingGate();
   }, [language, resolved]);
 
+  const contextValue = useMemo(
+    () => ({ language, t: translations, setLanguage }),
+    [language, translations],
+  );
+
   return (
-    <I18nContext.Provider value={{ language, t: translations, setLanguage }}>
+    <I18nContext.Provider value={contextValue}>
       {children}
     </I18nContext.Provider>
   );

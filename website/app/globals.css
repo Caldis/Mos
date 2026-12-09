@@ -302,6 +302,18 @@ body::before {
   }
   .wall-stars-in { animation: wall-stars-in 2.4s ease-out both; }
 
+  /* Tray sticky wave sweep: compositor-only CSS animation (replaces 200ms React
+     setInterval + 6 framer springs). 5s cycle with a 400ms lift window per card. */
+  @keyframes wall-tray-wave {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    4% { transform: translate3d(0, -8px, 0) scale(1.08); }
+    9% { transform: translate3d(0, 0, 0) scale(1); }
+  }
+  .wall-tray-wave {
+    animation: wall-tray-wave 5s cubic-bezier(0.22, 1.4, 0.36, 1) infinite;
+    will-change: transform;
+  }
+
   /* Dotted backdrop for the wall canvas. Screen-fixed so the rising wave reads the
      same at any zoom; the note grid sits in the transformed world layer above it. */
   .wall-grid {
