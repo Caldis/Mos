@@ -74,7 +74,8 @@ scripts/qa/lint-agents.sh
 - 准备发布、更新 appcast、签名/notarization 或创建 GitHub release draft 时，必须使用 `release-preparation` skill，不要自行拼接发布流程。正式发布流程（Team `N7Z52F27XK`、Developer ID 云端签名、`com.apple.developer.hid.virtual.device`、Sparkle appcast 签名及 `Caldis/Mos` GitHub Release）仅限项目维护者（`@Caldis`）；外部贡献者或普通 clone 用户仅需默认 `Debug` 构建，无需也不可执行发布流程，受限能力缺失时按 `Config/MosDebug.xcconfig` 自动降级。
 - 处理社区 PR（评估/审查/合并/关闭/批量扫描）与发版后回访 issue 时，必须使用 `community-pr-loop` skill（`.agents/skills/community-pr-loop/SKILL.md`），不要自行拼接处理流程。
 
-最终汇报只列出已执行的相关验证、与本次改动直接相关但无法执行的验证，以及真实剩余风险。
+- 最终汇报只列出已执行的相关验证、与本次改动直接相关但无法执行的验证，以及真实剩余风险。
+- 当用户要求「可视化」改动内容、架构变更、事件流水线调整或性能优化（特别是用于宏观验收而非逐行审代码）时：禁止退化成“结构化文字卡片 / 列表套壳”；必须以一秒可读懂的图形和动态表达为主体——优先使用交互式图表、SVG/Canvas 动画线框图（如事件包沿流水线流动、旧链卡死节点与新链自愈分流对比、热路径开销/时序可视化对比），文字仅作简短标签与注脚，并在图面直接高亮改动边界、薄弱环节与核心取舍，便于维护者从宏观层面快速发现潜在问题。
 
 更完整的测试矩阵和代码质量规则见 `.agents/docs/testing.md` 与 `.agents/docs/quality-gates.md`。
 
