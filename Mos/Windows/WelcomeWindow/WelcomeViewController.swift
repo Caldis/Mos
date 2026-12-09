@@ -257,8 +257,8 @@ final class WelcomeViewController: NSViewController {
         actionDock.addArrangedSubview(footerStatus)
 
         NSLayoutConstraint.activate([
-            actionButton.heightAnchor.constraint(equalToConstant: 36),
-            actionButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 248),
+            actionButton.heightAnchor.constraint(equalToConstant: WelcomeActionButton.defaultSize.height),
+            actionButton.widthAnchor.constraint(greaterThanOrEqualToConstant: WelcomeActionButton.defaultSize.width),
             actionButton.widthAnchor.constraint(lessThanOrEqualTo: actionDock.widthAnchor),
             footerStatus.widthAnchor.constraint(equalTo: actionDock.widthAnchor)
         ])
