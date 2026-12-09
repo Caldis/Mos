@@ -501,10 +501,13 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
         }
         XCTAssertEqual(WelcomeMotion.speedMultiplier, baselineSpeed, accuracy: 0.001)
         XCTAssertTrue(artwork.isVectorArtworkVisible)
+        XCTAssertTrue(artwork.hasSettledAcrylicMaterial)
         artwork.triggerSuccessPulse()
         XCTAssertTrue(artwork.isVectorArtworkVisible)
+        XCTAssertTrue(artwork.hasSettledAcrylicMaterial)
         artwork.setReducedMotion(true)
         XCTAssertTrue(artwork.isVectorArtworkVisible)
+        XCTAssertTrue(artwork.hasSettledAcrylicMaterial)
         artwork.stop()
         window.close()
 
@@ -550,6 +553,407 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
         let tViewBacked = WelcomeMotion.centeredTransform(scale: 0.5, dy: 0, for: viewBacked)
         XCTAssertEqual(tViewBacked.m41, 24, accuracy: 0.001)
         XCTAssertEqual(tViewBacked.m42, 24, accuracy: 0.001)
+    }
+
+    func testWelcomeIntroAnimationZeroJumpContinuity() {
+        let stageSize = WelcomeWindowController.windowSize
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: stageSize),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+
+        let stage = NSView(frame: NSRect(origin: .zero, size: stageSize))
+        stage.wantsLayer = true
+        let artwork = WelcomeArtworkView(reduceMotion: false)
+        artwork.frame = NSRect(
+            x: round((stageSize.width - WelcomeArtworkView.stageSize.width) * 0.5),
+            y: stageSize.height - 20 - WelcomeArtworkView.stageSize.height,
+            width: WelcomeArtworkView.stageSize.width,
+            height: WelcomeArtworkView.stageSize.height
+        )
+        stage.addSubview(artwork)
+        window.contentView = stage
+        stage.layoutSubtreeIfNeeded()
+        defer {
+            artwork.stop()
+            window.close()
+        }
+
+        XCTAssertTrue(artwork.hasSettledAcrylicMaterial)
+
+        let introDelay: CFTimeInterval = 0.25
+        let flightDelay: CFTimeInterval = 3.60
+        let flightDuration: CFTimeInterval = 1.06
+        let centerOffsetY = (stage.bounds.midY + 14) - artwork.frame.midY
+        let startRef = CACurrentMediaTime()
+
+        artwork.playHeroEntrance(
+            fromCenterOffsetY: centerOffsetY,
+            heroScale: 1.95,
+            introDelay: introDelay,
+            flightDelay: flightDelay,
+            flightDuration: flightDuration,
+            stageBounds: stage.bounds,
+            force: true
+        )
+
+        guard let rootLayer = artwork.layer else {
+            XCTFail("Expected layer-backed artwork view")
+            return
+        }
+
+        // Recursively inspect every CAAnimation in the artwork hierarchy (including masks)
+        // to prove zero model-vs-toValue jumps AND zero nested CALayer.mask offscreen passes.
+        var totalAnimationCount = 0
+        var act1MaxEndOffset: CFTimeInterval = 0
+
+        func auditAnimations(on layer: CALayer, insideMask: Bool = false) {
+            if layer.mask != nil {
+                XCTAssertFalse(insideMask, "Nested CALayer.mask detected; keep masks flat to avoid WindowServer cursor flicker")
+            }
+            if let keys = layer.animationKeys() {
+                for key in keys {
+                    guard let anim = layer.animation(forKey: key) else { continue }
+                    totalAnimationCount += 1
+                    let effectiveDuration = anim.duration / Double(max(anim.speed, 0.001))
+                    let endOffset = (anim.beginTime - startRef) + effectiveDuration
+                    let isAct2OrPostLanding = key == "welcome.heroFlight"
+                        || key == "welcome.iconSheenMove"
+                        || key == "welcome.iconSheenOpacity"
+                    if !isAct2OrPostLanding {
+                        act1MaxEndOffset = max(act1MaxEndOffset, endOffset)
+                    }
+                    if let shape = layer as? CAShapeLayer, key.hasPrefix("welcome.wire") {
+                        XCTAssertEqual(shape.shadowOpacity, 0, "Animated wireframe CAShapeLayer must not use dynamic alpha shadows")
+                    }
+                    if let shape = layer as? CAShapeLayer,
+                       (key.contains("FaceRevealSweep") || key.contains("ReliefRevealSweep")) {
+                        XCTAssertEqual(shape.lineCap, .round, "Ring reveal mask \(key) must use round end caps")
+                        // Exact ring-width mask (~81.5-83.5px in 1024px space -> ~11.5-11.8pt at 144pt iconSize)
+                        // preserves a true semicircular cap rather than a flat wide-mask cut.
+                        XCTAssertLessThan(shape.lineWidth, 13.0, "Ring reveal mask \(key) lineWidth too wide for true round cap")
+                    }
+
+                    if let basic = anim as? CABasicAnimation {
+                        switch basic.keyPath {
+                        case "opacity":
+                            if let toOpacity = (basic.toValue as? NSNumber)?.floatValue {
+                                XCTAssertEqual(toOpacity, layer.opacity, accuracy: 0.001, "Opacity end mismatch on \(key)")
+                            }
+                        case "strokeEnd":
+                            if let shape = layer as? CAShapeLayer,
+                               let toStroke = (basic.toValue as? NSNumber)?.doubleValue {
+                                XCTAssertEqual(CGFloat(toStroke), shape.strokeEnd, accuracy: 0.001, "strokeEnd mismatch on \(key)")
+                            }
+                        case "position.y":
+                            if let toY = (basic.toValue as? NSNumber)?.doubleValue {
+                                XCTAssertEqual(CGFloat(toY), layer.position.y, accuracy: 0.01, "position.y mismatch on \(key)")
+                            }
+                        case "transform":
+                            if let toTransform = (basic.toValue as? NSValue)?.caTransform3DValue {
+                                XCTAssertTrue(CATransform3DEqualToTransform(toTransform, layer.transform), "transform mismatch on \(key)")
+                            }
+                        default:
+                            break
+                        }
+                    } else if let keyframe = anim as? CAKeyframeAnimation, keyframe.keyPath == "opacity" {
+                        if let last = (keyframe.values?.last as? NSNumber)?.floatValue {
+                            XCTAssertEqual(last, layer.opacity, accuracy: 0.001, "Keyframe final opacity mismatch on \(key)")
+                        }
+                    } else if let group = anim as? CAAnimationGroup {
+                        for child in group.animations ?? [] {
+                            guard let basic = child as? CABasicAnimation else { continue }
+                            if basic.keyPath == "cornerRadius",
+                               let toR = (basic.toValue as? NSNumber)?.doubleValue {
+                                XCTAssertEqual(CGFloat(toR), layer.cornerRadius, accuracy: 0.01, "cornerRadius mismatch on \(key)")
+                            }
+                            if basic.keyPath == "bounds",
+                               let toRect = (basic.toValue as? NSValue)?.rectValue {
+                                XCTAssertEqual(toRect.width, layer.bounds.width, accuracy: 0.01, "bounds.width mismatch on \(key)")
+                                XCTAssertEqual(toRect.height, layer.bounds.height, accuracy: 0.01, "bounds.height mismatch on \(key)")
+                            }
+                            if basic.keyPath == "position",
+                               let toPt = (basic.toValue as? NSValue)?.pointValue {
+                                XCTAssertEqual(toPt.x, layer.position.x, accuracy: 0.01, "position.x mismatch on \(key)")
+                                XCTAssertEqual(toPt.y, layer.position.y, accuracy: 0.01, "position.y mismatch on \(key)")
+                            }
+                        }
+                    }
+                }
+            }
+            let childInsideMask = insideMask || (layer.mask != nil)
+            if let mask = layer.mask {
+                auditAnimations(on: mask, insideMask: childInsideMask)
+            }
+            layer.sublayers?.forEach { auditAnimations(on: $0, insideMask: childInsideMask) }
+        }
+
+        auditAnimations(on: rootLayer, insideMask: false)
+
+        XCTAssertGreaterThan(totalAnimationCount, 20, "Expected layered intro choreography animations")
+        // All Act 1 forming animations (including the damped Mint capstone spring) must finish
+        // cleanly before Act 2 Hero Flight begins, avoiding both dead pauses and mid-flight pops.
+        XCTAssertLessThan(act1MaxEndOffset, flightDelay, "Act 1 animations must settle before Act 2 flight begins")
+
+        // Pixel-level final-frame continuity check: compare the presentation right after Act 2 landing
+        // (`flightDelay + flightDuration + 0.02s`) against the resting settled model (`snapToSettledIcon`),
+        // proving zero contour, position, or brightness jump on the final frames.
+        window.orderBack(nil)
+        rootLayer.speed = 0
+        let postLandingBytes = captureStageBytes(stage: stage, artworkLayer: rootLayer, timeOffset: startRef + flightDelay + flightDuration + 0.02)
+        let preSheenBytes = captureStageBytes(stage: stage, artworkLayer: rootLayer, timeOffset: startRef + flightDelay + flightDuration + 0.08)
+        rootLayer.speed = 1
+        rootLayer.timeOffset = 0
+
+        if let renderDir = ProcessInfo.processInfo.environment["MOS_UI_RENDER_DIR"].map({ URL(fileURLWithPath: $0, isDirectory: true) }) {
+            try? FileManager.default.createDirectory(at: renderDir, withIntermediateDirectories: true)
+            renderIntroFrameStrip(
+                stage: stage,
+                artworkLayer: rootLayer,
+                startRef: startRef,
+                to: renderDir.appendingPathComponent("welcome-intro-frames.png")
+            )
+            renderMaterialCloseups(
+                stage: stage,
+                artworkLayer: rootLayer,
+                startRef: startRef,
+                to: renderDir.appendingPathComponent("welcome-material-closeups.png")
+            )
+        }
+
+        artwork.setReducedMotion(true) // snaps cleanly to settled resting model
+        let settledBytes = captureStageBytes(stage: stage, artworkLayer: rootLayer, timeOffset: nil)
+        XCTAssertEqual(postLandingBytes.count, settledBytes.count)
+        let landingVsSettledDiff = meanRGBDiff(postLandingBytes, settledBytes)
+        let preSheenVsSettledDiff = meanRGBDiff(preSheenBytes, settledBytes)
+        XCTAssertLessThan(landingVsSettledDiff, 0.35, "Final landing frame must match settled icon with zero jump (diff=\(landingVsSettledDiff))")
+        XCTAssertLessThan(preSheenVsSettledDiff, 0.35, "Pre-sheen frame must match settled icon with zero jump (diff=\(preSheenVsSettledDiff))")
+    }
+
+    private func captureStageBytes(stage: NSView, artworkLayer: CALayer, timeOffset: CFTimeInterval?) -> [UInt8] {
+        if let timeOffset {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            artworkLayer.timeOffset = timeOffset
+            CATransaction.commit()
+            CATransaction.flush()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        } else {
+            CATransaction.flush()
+        }
+        let w = Int(stage.bounds.width)
+        let h = Int(stage.bounds.height)
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &bytes,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w * 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return bytes }
+        ctx.setFillColor(NSColor(srgbRed: 0.12, green: 0.13, blue: 0.17, alpha: 1.0).cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        if let root = stage.layer {
+            (timeOffset != nil ? (root.presentation() ?? root) : root).render(in: ctx)
+        }
+        return bytes
+    }
+
+    private func meanRGBDiff(_ lhs: [UInt8], _ rhs: [UInt8]) -> Double {
+        let count = min(lhs.count, rhs.count)
+        guard count >= 4 else { return 0 }
+        var sum = 0.0
+        var pixels = 0
+        var i = 0
+        while i + 3 < count {
+            sum += Double(abs(Int(lhs[i]) - Int(rhs[i])) + abs(Int(lhs[i + 1]) - Int(rhs[i + 1])) + abs(Int(lhs[i + 2]) - Int(rhs[i + 2]))) / 3.0
+            pixels += 1
+            i += 4
+        }
+        return sum / Double(max(pixels, 1))
+    }
+
+    private func renderMaterialCloseups(
+        stage: NSView,
+        artworkLayer: CALayer,
+        startRef: CFTimeInterval,
+        to url: URL
+    ) {
+        // Zoom tightly around the center-stage hero icon (Act 1) across round-cap ring sweeps and Mint spring drop.
+        let timestamps: [CFTimeInterval] = [
+            1.44, 1.50, 1.58, 1.68, 1.84,
+            2.04, 2.28, 2.54, 2.90, 3.56
+        ]
+        let cols = 5
+        let rows = 2
+        let cell: CGFloat = 280
+        let sheetW = Int(CGFloat(cols) * cell)
+        let sheetH = Int(CGFloat(rows) * cell)
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: sheetW,
+            height: sheetH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return }
+
+        ctx.setFillColor(NSColor(srgbRed: 0.11, green: 0.12, blue: 0.16, alpha: 1.0).cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: sheetW, height: sheetH))
+
+        // Crop window around center-stage icon (428×636, icon centered at (214, 332), ~220pt wide)
+        let cropSize: CGFloat = 260
+        let cropOrigin = CGPoint(x: stage.bounds.midX - cropSize * 0.5, y: stage.bounds.midY + 14 - cropSize * 0.5)
+        let zoom = cell / cropSize
+
+        artworkLayer.speed = 0
+        for (index, elapsed) in timestamps.enumerated() {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            artworkLayer.timeOffset = startRef + elapsed
+            CATransaction.commit()
+            CATransaction.flush()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+
+            let col = index % cols
+            let row = index / cols
+            let x = CGFloat(col) * cell
+            let y = CGFloat(rows - 1 - row) * cell
+
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: x, y: y, width: cell, height: cell))
+            ctx.setFillColor(NSColor(srgbRed: 0.12, green: 0.13, blue: 0.17, alpha: 1.0).cgColor)
+            ctx.fill(CGRect(x: x, y: y, width: cell, height: cell))
+            ctx.translateBy(x: x - cropOrigin.x * zoom, y: y - cropOrigin.y * zoom)
+            ctx.scaleBy(x: zoom, y: zoom)
+            if let root = stage.layer {
+                (root.presentation() ?? root).render(in: ctx)
+            }
+            ctx.restoreGState()
+
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.18).cgColor)
+            ctx.setLineWidth(1)
+            ctx.stroke(CGRect(x: x + 0.5, y: y + 0.5, width: cell - 1, height: cell - 1))
+            let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = nsCtx
+            let label = String(format: "t = %.2fs", elapsed)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.92)
+            ]
+            (label as NSString).draw(at: NSPoint(x: x + 10, y: y + 10), withAttributes: attrs)
+            NSGraphicsContext.restoreGraphicsState()
+            ctx.restoreGState()
+        }
+        artworkLayer.speed = 1
+        artworkLayer.timeOffset = 0
+
+        if let cgImage = ctx.makeImage() {
+            let rep = NSBitmapImageRep(cgImage: cgImage)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: url)
+            }
+        }
+    }
+
+    private func renderIntroFrameStrip(
+        stage: NSView,
+        artworkLayer: CALayer,
+        startRef: CFTimeInterval,
+        to url: URL
+    ) {
+        let timestamps: [CFTimeInterval] = [
+            0.05, 0.55, 0.85, 1.15, 1.48,
+            1.75, 2.02, 2.24, 2.45, 2.70,
+            3.00, 3.35, 3.54, 3.92, 4.30,
+            4.58, 4.63, 4.66, 4.72, 5.20
+        ]
+        let cols = 5
+        let rows = (timestamps.count + cols - 1) / cols
+        let cellW: CGFloat = 214
+        let cellH: CGFloat = 318
+        let sheetW = Int(CGFloat(cols) * cellW)
+        let sheetH = Int(CGFloat(rows) * cellH)
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: sheetW,
+            height: sheetH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return }
+
+        ctx.setFillColor(NSColor(srgbRed: 0.11, green: 0.12, blue: 0.16, alpha: 1.0).cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: sheetW, height: sheetH))
+
+        stage.window?.orderBack(nil)
+        artworkLayer.speed = 0
+
+        let scaleX = cellW / stage.bounds.width
+        let scaleY = cellH / stage.bounds.height
+
+        for (index, elapsed) in timestamps.enumerated() {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            artworkLayer.timeOffset = startRef + elapsed
+            CATransaction.commit()
+            CATransaction.flush()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+
+            let col = index % cols
+            let row = index / cols
+            let x = CGFloat(col) * cellW
+            let y = CGFloat(rows - 1 - row) * cellH
+
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: x, y: y, width: cellW, height: cellH))
+            ctx.setFillColor(NSColor(srgbRed: 0.12, green: 0.13, blue: 0.17, alpha: 1.0).cgColor)
+            ctx.fill(CGRect(x: x, y: y, width: cellW, height: cellH))
+            ctx.translateBy(x: x, y: y)
+            ctx.scaleBy(x: scaleX, y: scaleY)
+            if let root = stage.layer {
+                (root.presentation() ?? root).render(in: ctx)
+            }
+            ctx.restoreGState()
+
+            // Subtle cell border + timestamp label
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.16).cgColor)
+            ctx.setLineWidth(1)
+            ctx.stroke(CGRect(x: x + 0.5, y: y + 0.5, width: cellW - 1, height: cellH - 1))
+            let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = nsCtx
+            let label = String(format: "t = %.2fs", elapsed)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.88)
+            ]
+            (label as NSString).draw(at: NSPoint(x: x + 8, y: y + 8), withAttributes: attrs)
+            NSGraphicsContext.restoreGraphicsState()
+            ctx.restoreGState()
+        }
+
+        artworkLayer.speed = 1
+        artworkLayer.timeOffset = 0
+        if let cgImage = ctx.makeImage() {
+            let rep = NSBitmapImageRep(cgImage: cgImage)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: url)
+            }
+        }
     }
 
     func testWelcomeSimulatedOSFallbacksAcrossLegacyVersions() {
