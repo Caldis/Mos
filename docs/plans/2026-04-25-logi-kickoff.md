@@ -11,7 +11,7 @@
 
 ## Workflow contract
 
-Use the `superpowers:subagent-driven-development` skill. The user has explicitly chosen this option and confirmed:
+The original implementation used the following workflow.
 
 - **Implementer:** `Agent` tool with `subagent_type: "general-purpose"`. The implementer reads/writes/edits files, runs `xcodebuild`, runs tests, makes commits.
 - **Review:** Two stages per task, both via `codex` CLI (NOT Claude subagents). The user's `~/.codex/config.toml` defaults to `model = "gpt-5.5"` + `model_reasoning_effort = "xhigh"` — these are honored automatically when you invoke `codex exec` with no `-m` flag. Use `--dangerously-bypass-approvals-and-sandbox --skip-git-repo-check` to skip prompts. The user's max plan has effectively unlimited tokens — do not optimize for token consumption.
@@ -44,7 +44,6 @@ For each task in the plan (in order, Step 0 → Step 5):
 
 1. **Extract the full task text** from `docs/plans/2026-04-25-logi-module-consolidation.md`. Identify which spec sections (`§N.M`) it references; copy those sections in too.
 2. **Dispatch implementer** via `Agent` tool (`subagent_type: "general-purpose"`):
-   - Prompt template: `~/.claude/plugins/cache/claude-plugins-official/superpowers/5.0.7/skills/subagent-driven-development/implementer-prompt.md`.
    - Pass full task text + spec excerpts + the constraints above. Do NOT instruct the implementer to read the plan or spec files; provide the text inline.
    - Working dir: `/Users/caldis/Code/Mos`.
    - Tell the implementer it MUST commit on `refactor/logi-consolidation`. Verify after dispatch by `git log --oneline -3` on that branch.
