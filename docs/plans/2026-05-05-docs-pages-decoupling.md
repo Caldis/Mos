@@ -18,7 +18,7 @@
 **Steps:**
 - Create `assets/` and `release/` if needed.
 - Move the files with `git mv` when tracked.
-- Keep `docs/plans/` and `docs/superpowers/` in place.
+- Keep `docs/plans/` in place.
 
 ### Task 2: Remove Generated Pages Output From docs
 
