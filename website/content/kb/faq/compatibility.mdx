@@ -1,0 +1,34 @@
+---
+title: Compatibility
+description: Known conflicts, supported systems and environment caveats.
+---
+
+## System requirements
+
+Mos supports **macOS 10.13 High Sierra and later**, on any mouse with a scroll wheel. Trackpad events pass through untouched by design.
+
+## Known conflicts
+
+Other scroll-smoothing tools interfere with Mos. Symptoms include doubled smoothing, jumpy scrolling and laggy scrolling.
+
+<Callout type="warn">
+  Run only one wheel-smoothing tool at a time.
+</Callout>
+
+- **SmoothScroll and similar apps** — avoid running them alongside Mos.
+- **Logitech Options / Options+** — Logitech mice ship their own smooth-scrolling feature. Disable that feature in Logitech's software; Mos then performs all smoothing.
+- **Browser smooth-scrolling extensions** — these extensions conflict with Mos. Disabling the extension removes the conflict.
+- **Web pages with embedded smooth-scroll scripts** — some sites ship their own scroll animation, in conflict with Mos. Severe cases show delayed response or stuttering on the affected page.
+- **SteerMouse** — older versions could trigger unexpected zooming in Microsoft Office apps while Mos is active. Updating SteerMouse resolves the problem; details and fix progress are recorded in [issue #37](https://github.com/Caldis/Mos/issues/37).
+
+## Per-page and per-row applications
+
+Applications that scroll by whole pages or rows (PDF readers, some editors) can jump several pages per wheel tick under smoothing. The remedy is an exceptions-list entry with smoothing disabled for the application; details and the terminal command are in the [FAQ](/kb/en/faq/).
+
+## Hackintosh (OSx86)
+
+Some Hackintosh systems present the trackpad as an ordinary mouse. In this environment smoothing applies to both devices, and trackpad and mouse share one set of direction settings.
+
+## Remote desktops
+
+Mos is compatible with common remote-control software, including macOS Screen Sharing, Apple Remote Desktop, TeamViewer, AnyDesk, Parsec, RustDesk, Microsoft Remote Desktop and VNC viewers.

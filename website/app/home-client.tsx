@@ -112,7 +112,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
     <div className="min-h-[100dvh] text-[color:var(--fg0)]">
       <a
         href="#content"
-        className="sr-only focus:not-sr-only focus:fixed focus:z-[100] focus:top-4 focus:left-4 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-black/70 focus:text-white focus:outline-none"
+        className="sr-only focus:not-sr-only focus:fixed focus:z-[100] focus:top-4 focus:left-4 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-black/70 focus:text-white focus:outline-hidden"
       >
         {t.a11y.skipToContent}
       </a>
@@ -143,6 +143,15 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            <Magnetic strength={14}>
+              <Link
+                href={language.startsWith("zh") ? "/kb/zh/" : "/kb/en/"}
+                title={t.footer.kb}
+                className="inline-flex h-10 items-center gap-1.5 rounded-2xl border border-white/5 bg-white/4 px-3.5 font-mono text-xs text-white/75 transition-colors hover:border-white/9 hover:bg-white/7 hover:text-white"
+              >
+                <span aria-hidden>✦</span> {t.footer.kb}
+              </Link>
+            </Magnetic>
             <Magnetic strength={14}>
               <Link
                 href="/wall/"
@@ -348,7 +357,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
               <Link href="/about/" className="transition-colors hover:text-white/85">{t.footer.about}</Link>
               <Link href="/compare/" className="transition-colors hover:text-white/85">{t.footer.compare}</Link>
               <Link href="/privacy/" className="transition-colors hover:text-white/85">{t.footer.privacy}</Link>
-              <a href="https://github.com/Caldis/Mos/wiki" target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-white/85">{t.footer.wiki}</a>
+              <Link href={language.startsWith("zh") ? "/kb/zh/" : "/kb/en/"} className="transition-colors hover:text-white/85">{t.footer.kb}</Link>
               <a href="https://github.com/Caldis/Mos/releases" target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-white/85">{t.footer.releases}</a>
               <span aria-hidden="true" className="h-3 w-px shrink-0 bg-white/15" />
               <Link href="/wall/" className="transition-colors hover:text-white/85">{t.wall.title}</Link>

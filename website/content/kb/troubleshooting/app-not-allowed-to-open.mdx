@@ -1,0 +1,52 @@
+---
+title: Gatekeeper blocks the app launch
+description: Steps for launching a downloaded Mos build past the Gatekeeper prompts.
+---
+
+macOS Gatekeeper reviews every newly downloaded app and blocks anything it classifies as "unidentified". Gatekeeper is a normal security layer of macOS. The steps below bring Mos to a runnable state; they require Terminal access.
+
+<Callout>
+Starting from [4.0.0-beta-20251105](https://github.com/Caldis/Mos/releases/tag/4.0.0-beta-1105), Mos is signed and notarized. Newer builds launch free of malware warnings; the steps below apply mainly to older builds.
+</Callout>
+
+## Scenario 1: "The application can't be opened"
+
+This prompt appears with some older Mos builds. Run the following command, then launch Mos again:
+
+```bash
+# Assuming Mos lives in /Applications
+codesign --force --deep --sign - /Applications/Mos.app
+```
+
+After the command succeeds, macOS proceeds to the next Gatekeeper prompt.
+
+## Scenario 2: "Unable to verify the app for malicious software"
+
+This warning appears with apps downloaded from the internet. Three options exist:
+
+### Option 1: Approve the app in System Settings
+
+Follow Apple's official guide: [Open a Mac app from an unidentified developer](https://support.apple.com/guide/mac-help/mh40616/mac).
+
+### Option 2: Remove the quarantine flag via Terminal
+
+```bash
+# Assuming Mos lives in /Applications
+xattr -dr com.apple.quarantine /Applications/Mos.app
+```
+
+Launch Mos again after running the command.
+
+### Option 3: Lower Gatekeeper's security level (avoid where possible)
+
+macOS 10.15 hid the "Anywhere" option. The following command disables Gatekeeper temporarily:
+
+```bash
+sudo spctl --master-disable
+```
+
+Re-enable Gatekeeper afterwards:
+
+```bash
+sudo spctl --master-enable
+```

@@ -37,6 +37,33 @@
 - `Mos/Localizable.xcstrings` 和 `Mos/mul.lproj/Main.xcstrings` 保持分离。
 - 不重命名已被代码、持久化或 Interface Builder 使用的 key。
 - UI 改动检查长文本、Light/Dark Mode、Auto Layout 和 macOS 10.13 fallback。
+- **UI 布局改动(storyboard 或纯代码视图)必须跑 `scripts/qa/render-ui.sh`**
+  (= `MosTests/UILayoutSmokeTests`):全子树无约束歧义、无坍缩文本、高度区间
+  断言,并产出双外观渲染 PNG。仅构建通过不算验证,必须逐张目检 PNG;
+  改动涉及的界面未被该测试覆盖时,先补一个渲染用例再改布局。
+- AppKit 布局已踩坑备忘:NSBox 不要直接替换 `contentView`(高度坍缩、
+  内容叠压),应向默认 contentView 加子视图并用约束撑开;
+  `NSBitmapImageRep.draw(in:)` 默认 copy 语义,垫底色合成必须显式
+  `.sourceOver`;`NSImage.lockFocus` 在无头测试环境丢弃绘制。
+
+## CLI 同构
+
+Mos 的每个交互设置都必须可经内嵌 CLI（`mos get/set`、`mos app`）脚本化访问。机制与规则：
+
+- 单一信源链：`Mos/Options/OptionsSchema.swift`（存储绑定）→ `Mos/CLI/CLIOptionRegistry.swift`（CLI 元数据）→ help/schema 输出（生成式）。新增或修改交互设置时必须同步这条链。
+- 守门测试：`MosTests/CLIRegistryCoverageTests` 用 Mirror 对账容器 stored property 与 registry。漏加会红灯并给出修复指引；**空理由豁免属于违规绕过**（`coverageExemptions` 必须写明该设置只应存在于 GUI 的原因）。
+- 每个新设置条目要在 `MosTests/CLIRegistryRoundTripTests` 补一条写读往返用例。
+- help 文案英文单语、纯字符串（不走 `NSLocalizedString`，见 `LOCALIZATION.md` 豁免记录）。
+- 配套 skill（`Mos/CLI/Skill/SKILL.md` canonical，`.agents/skills/mos-cli/` 为仓库副本，`.claude/skills` 是指向 `.agents/skills` 的 symlink）只引用 `mos --help`；禁止复制命令表或 key 清单；`MosTests/CLISkillConsistencyTests` 机械守卫这两条。
+- 修改 CLI 输出信封、退出码语义或 IPC 帧格式属于对外契约变更，必须同步 `CLIArgumentParsingTests`/`CLIIPCProtocolTests` 并在说明中标注。
+
+## 知识库同步
+
+官网 `/kb`（website/content/kb, Fumadocs, en+zh 硬平价）是面向用户与 agent 的文档单一入口。机制与规则：
+
+- 判定与文件地图见 `.agents/skills/knowledge-sync/SKILL.md`；用户可见行为变更必须同步对应 KB 页面（en 与 zh 同改）。
+- CLI reference 由提交的 `website/lib/kb/cli-schema.json` 快照渲染；registry 变更后运行 `scripts/kb/sync-cli-schema.sh` 刷新。`MosTests/CLIKnowledgeSyncTests` 守门快照新鲜度（生成器与守门共用 `CLIOptionRegistry.schemaPayload()`，零漂移）。
+- `website/scripts/verify-kb.mjs`（`npm run check:kb`，build 前置 → Pages 部署门）强制 en/zh 平价、meta 完整性与快照可解析。
 
 ## 发布
 

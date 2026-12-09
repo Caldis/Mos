@@ -1,0 +1,49 @@
+---
+title: Tuning Recipes
+description: Starting-point parameter sets for adjusting the scroll feel.
+---
+
+Scroll feel is a personal preference; the parameter sets below serve as
+starting points. Adjustment happens in Preferences → Scrolling, and scrolling
+during adjustment verifies the effect. Changes apply on the next scroll
+gesture.
+
+## Long, smooth motion
+
+Extended scroll animations with gradual settling:
+
+- **Duration** toward the high end
+- **Step** and **Speed** near defaults
+
+This profile suits long-form reading and code review.
+
+## Fast response
+
+Quick settling with minimal trailing motion:
+
+- **Duration** toward the low end
+- A slight **Speed** increase compensates for the shorter perceived travel
+
+This profile suits precise positioning: spreadsheets, timelines, editors.
+
+## Applications that scroll by page or row
+
+PDF readers, terminals, and some editors scroll by whole pages or rows,
+and a single wheel tick occasionally jumps several pages there under
+smoothing. The remedy: add the application to the
+[exceptions list](/kb/en/features/per-app-profiles/) and disable smoothing
+for that entry.
+
+{/* Hidden until CLI ships in a public Mos release:
+## Expert parameter: the scroll dead zone
+
+Tiny residual scrolling after the wheel stops disappears with a higher
+scroll dead zone. The parameter has no GUI control; adjust it from the
+terminal:
+
+```bash
+mos set scroll.deadZone=2
+```
+
+The [CLI](/kb/en/cli/) section describes the full command-line surface.
+*/}

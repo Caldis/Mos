@@ -51,6 +51,15 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
         keyRecorder.delegate = self
         // 读取设置
         syncViewWithOptions()
+        // 外部通道 (CLI) 修改设置后刷新面板
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleExternalOptionsChange),
+            name: .mosOptionsChangedExternally, object: nil
+        )
+    }
+
+    @objc private func handleExternalOptionsChange() {
+        syncViewWithOptions()
     }
 
     override func prepare(for segue: NSStoryboardSegue, sender: Any?) {

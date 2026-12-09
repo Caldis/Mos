@@ -105,7 +105,7 @@ export const en = {
     latestVersion: "Latest {version}",
     requiresMacos: "Supports macOS 10.13 or later",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Wiki",
     releases: "Releases",
     language: "Language",
     about: "About Mos",
@@ -147,7 +147,7 @@ export const en = {
   },
   wall: {
     back: "Mos",
-    title: "The Wall",
+    title: "Guestbook",
     tagline: "leave your thoughts",
     empty: "be the first to leave a note",
     trayHint: "Drag a sticky onto the wall",

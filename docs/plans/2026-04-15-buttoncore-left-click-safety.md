@@ -1,7 +1,5 @@
 # ButtonCore Left Click Safety Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Make `ButtonCore` safe by default by removing real primary mouse button events from the global active tap while preserving synthetic left-click mappings, drag behavior, and keyboard virtual modifier passthrough.
 
 **Architecture:** Split `ButtonCore` into a safe active dispatch interceptor and a passive primary-button observer, then update tests to reflect the new default contract. Keep `ShortcutExecutor` and `MouseInteractionSessionController` as the owners of synthetic click and drag behavior.

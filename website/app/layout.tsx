@@ -113,7 +113,7 @@ export default function RootLayout({
         applicationCategory: "UtilitiesApplication",
         description: SITE_DESCRIPTION,
         downloadUrl: "https://github.com/Caldis/Mos/releases/latest",
-        softwareHelp: "https://github.com/Caldis/Mos/wiki",
+        softwareHelp: "https://mos.caldis.me/kb/en/",
         sameAs: [
           "https://github.com/Caldis/Mos",
           "https://www.producthunt.com/products/mos",
@@ -192,6 +192,8 @@ export default function RootLayout({
         <link rel="alternate" type="text/markdown" href="/index.md" title="Mos markdown homepage" />
         <link rel="alternate" type="text/plain" href="/llms.txt" title="Mos llms.txt" />
         <link rel="alternate" type="text/plain" href="/llms-full.txt" title="Mos full LLM context" />
+        <link rel="help" href="/kb/en/" title="Mos Knowledge Base" />
+        <link rel="help" href="/kb/zh/" title="Mos 知识库" />
         <link rel="help" href="/developers/" title="Mos developer resources" />
         <link rel="help" href="/api-docs/" title="Mos API docs" />
         <link rel="help" href="/auth/" title="Mos auth docs" />

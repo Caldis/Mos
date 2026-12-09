@@ -341,7 +341,7 @@ export const StickyNote = memo(function StickyNote({
               }}
               onKeyDown={onKey}
               placeholder={t.wall.bodyPlaceholder}
-              className="font-hand w-full resize-none select-text bg-transparent text-[23px] leading-[1.12] outline-none placeholder:opacity-60"
+              className="font-hand w-full resize-none select-text bg-transparent text-[23px] leading-[1.12] outline-hidden placeholder:opacity-60"
               style={{ color: palette.ink, minHeight: "2.24em" }}
             />
 
@@ -381,7 +381,7 @@ export const StickyNote = memo(function StickyNote({
               onChange={(e) => onNameChange?.(e.target.value)}
               onKeyDown={onKey}
               placeholder={t.wall.namePlaceholder}
-              className="mt-2 w-full select-text border-b bg-transparent pb-1 text-[13px] outline-none placeholder:opacity-60"
+              className="mt-2 w-full select-text border-b bg-transparent pb-1 text-[13px] outline-hidden placeholder:opacity-60"
               style={{ color: palette.ink, borderColor: "rgba(0,0,0,0.14)" }}
             />
 

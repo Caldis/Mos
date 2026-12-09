@@ -107,7 +107,7 @@ export const pl: Translations = {
     latestVersion: "Najnowsza {version}",
     requiresMacos: "Obsługuje macOS 10.13 lub nowszy",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Dokumentacja",
     language: "Język",
     releases: "Wydania",
     about: "O Mos",
@@ -149,7 +149,7 @@ export const pl: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "Ściana",
+    title: "Księga gości",
     tagline: "zostaw swoje myśli",
     empty: "bądź pierwszą osobą, która zostawi notatkę",
     trayHint: "Przeciągnij karteczkę na ścianę",

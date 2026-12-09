@@ -107,7 +107,7 @@ export const el: Translations = {
     latestVersion: "Τελευταίο {version}",
     requiresMacos: "Υποστηρίζει macOS 10.13 ή νεότερη",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Τεκμηρίωση",
     language: "Γλώσσα",
     releases: "Εκδόσεις",
     about: "Σχετικά",
@@ -149,7 +149,7 @@ export const el: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "Ο Τοίχος",
+    title: "Βιβλίο επισκεπτών",
     tagline: "άφησε τις σκέψεις σου",
     empty: "γίνε ο πρώτος που αφήνει σημείωμα",
     trayHint: "Σύρε ένα post-it στον τοίχο",

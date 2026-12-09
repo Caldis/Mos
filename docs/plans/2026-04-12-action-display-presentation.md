@@ -1,7 +1,5 @@
 # Unified Action Display Presentation Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Replace the scattered Action button display logic with a unified semantic presentation pipeline so predefined actions, custom bindings, Logi-branded actions, recording prompts, and unbound state all render consistently.
 
 **Architecture:** Introduce `ActionPresentation`, `ActionDisplayResolver`, and `ActionDisplayRenderer`. Keep `ButtonTableCellView` responsible only for local state and interaction, while resolution and rendering move into dedicated helpers.

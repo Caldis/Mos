@@ -23,7 +23,6 @@ sparkle_private_key.txt
 build/*.zip
 /build
 /spec
-.superpowers/
 /.agents/worktrees
 /.agents/scheduled_tasks.lock
 /.claude/worktrees
@@ -36,5 +35,9 @@ pnpm-lock.yaml
 yarn.lock
 bun.lockb
 
+# LLVM coverage artifacts from running instrumented binaries
+*.profraw
+website/.source
+website/.kb-drafts
 # Mos Debug 本地签名覆盖 (见 Config/MosDebug.xcconfig)
 /Config/MosDebug.local.xcconfig

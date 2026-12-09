@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Discussions | 使用提问与大功能讨论"
+    url: "https://github.com/Caldis/Mos/discussions"
+    about: "Ask usage questions or discuss larger feature ideas before opening an issue | 使用咨询或大型功能想法请先在此讨论"
+  - name: "Mos Homepage | 官网与文档"
+    url: "https://mos.caldis.me/"
+    about: "Visit the Mos homepage for downloads, guides, and FAQs | 访问官网获取下载、指南与常见说明"
+  - name: "Security Policy | 安全漏洞私密反馈"
+    url: "https://github.com/Caldis/Mos/blob/master/SECURITY.md"
+    about: "Do not report security vulnerabilities in public issues; follow SECURITY.md instead | 请勿在公开 Issue 中披露安全漏洞"

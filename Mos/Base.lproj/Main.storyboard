@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<document type="com.apple.InterfaceBuilder3.Cocoa.Storyboard.XIB" version="3.0" toolsVersion="24127" targetRuntime="MacOSX.Cocoa" propertyAccessControl="none" useAutolayout="YES">
+<document type="com.apple.InterfaceBuilder3.Cocoa.Storyboard.XIB" version="3.0" toolsVersion="24765" targetRuntime="MacOSX.Cocoa" propertyAccessControl="none" useAutolayout="YES">
     <dependencies>
         <deployment identifier="macosx"/>
-        <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="24127"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="24765"/>
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
     </dependencies>
     <scenes>
@@ -82,17 +82,17 @@
             <objects>
                 <viewController title="General" storyboardIdentifier="general" id="ITL-GD-CPd" customClass="PreferencesGeneralViewController" customModule="Mos" customModuleProvider="target" sceneMemberID="viewController">
                     <visualEffectView key="view" blendingMode="behindWindow" material="toolTip" state="followsWindowActiveState" id="LZw-qp-NWH">
-                        <rect key="frame" x="0.0" y="0.0" width="450" height="105"/>
+                        <rect key="frame" x="0.0" y="0.0" width="450" height="156"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxX="YES" flexibleMinY="YES" flexibleMaxY="YES"/>
                         <subviews>
                             <box hidden="YES" verticalHuggingPriority="750" verticalCompressionResistancePriority="751" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="vPz-kM-wAq">
-                                <rect key="frame" x="20" y="92" width="410" height="5"/>
+                                <rect key="frame" x="20" y="143" width="410" height="5"/>
                                 <constraints>
                                     <constraint firstAttribute="width" constant="410" id="KJL-ZZ-WMT"/>
                                 </constraints>
                             </box>
                             <textField wantsLayer="YES" focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" verifyAmbiguity="off" translatesAutoresizingMaskIntoConstraints="NO" id="WWH-56-xDd">
-                                <rect key="frame" x="18" y="37" width="140" height="14"/>
+                                <rect key="frame" x="18" y="88" width="140" height="14"/>
                                 <constraints>
                                     <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="136" id="W3A-cF-zN1"/>
                                 </constraints>
@@ -103,7 +103,7 @@
                                 </textFieldCell>
                             </textField>
                             <button translatesAutoresizingMaskIntoConstraints="NO" id="Xzk-6e-mKA">
-                                <rect key="frame" x="171" y="71" width="259" height="14"/>
+                                <rect key="frame" x="171" y="122" width="259" height="14"/>
                                 <buttonCell key="cell" type="check" title="Launch Mos at Login" bezelStyle="regularSquare" imagePosition="left" inset="2" id="xoR-7p-3qj">
                                     <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                     <font key="font" metaFont="system"/>
@@ -116,7 +116,7 @@
                                 </connections>
                             </button>
                             <button verticalHuggingPriority="751" translatesAutoresizingMaskIntoConstraints="NO" id="1OP-ac-77Z">
-                                <rect key="frame" x="171" y="37" width="146" height="14"/>
+                                <rect key="frame" x="171" y="88" width="146" height="14"/>
                                 <buttonCell key="cell" type="check" title="Hide Status Bar Icon" bezelStyle="regularSquare" imagePosition="left" inset="2" id="hGj-vV-zcY">
                                     <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                     <font key="font" metaFont="system"/>
@@ -129,22 +129,8 @@
                                     <action selector="hideStatusBarIconClick:" target="ITL-GD-CPd" id="b1n-8N-zLk"/>
                                 </connections>
                             </button>
-                            <button horizontalHuggingPriority="750" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="sTG-Fn-P3P">
-                                <rect key="frame" x="321" y="36" width="16" height="16"/>
-                                <buttonCell key="cell" type="help" bezelStyle="helpButton" alignment="center" controlSize="mini" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="q3R-0Q-jlP">
-                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                    <font key="font" metaFont="miniSystem"/>
-                                </buttonCell>
-                                <constraints>
-                                    <constraint firstAttribute="height" constant="16" id="SAG-IT-83w"/>
-                                    <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="16" id="YGZ-L6-Pta"/>
-                                </constraints>
-                                <connections>
-                                    <segue destination="3aa-uW-Wet" kind="popover" popoverAnchorView="sTG-Fn-P3P" popoverBehavior="t" preferredEdge="maxY" id="QkR-g6-VEC"/>
-                                </connections>
-                            </button>
                             <textField wantsLayer="YES" focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Gt2-mv-Ris" userLabel="Launch On Login Description">
-                                <rect key="frame" x="169" y="20" width="264" height="11"/>
+                                <rect key="frame" x="169" y="71" width="264" height="11"/>
                                 <textFieldCell key="cell" controlSize="small" sendsActionOnEndEditing="YES" title="Re-run Mos again to show the hidden Icon" id="bB5-2R-9Da">
                                     <font key="font" metaFont="miniSystem"/>
                                     <color key="textColor" name="secondaryLabelColor" catalog="System" colorSpace="catalog"/>
@@ -152,7 +138,7 @@
                                 </textFieldCell>
                             </textField>
                             <textField wantsLayer="YES" focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" verifyAmbiguity="off" translatesAutoresizingMaskIntoConstraints="NO" id="4ng-X7-dRa">
-                                <rect key="frame" x="18" y="71" width="140" height="14"/>
+                                <rect key="frame" x="18" y="122" width="140" height="14"/>
                                 <constraints>
                                     <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="136" id="TJD-cl-63A"/>
                                 </constraints>
@@ -162,24 +148,59 @@
                                     <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                 </textFieldCell>
                             </textField>
+                            <textField wantsLayer="YES" focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="cLb-01-kbA">
+                                <rect key="frame" x="18" y="40" width="140" height="14"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="136" id="cLw-01-kbA"/>
+                                </constraints>
+                                <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="right" title="Agent Integration" id="cLc-01-kbA">
+                                    <font key="font" metaFont="smallSystem"/>
+                                    <color key="textColor" name="secondaryLabelColor" catalog="System" colorSpace="catalog"/>
+                                    <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                </textFieldCell>
+                            </textField>
+                            <textField wantsLayer="YES" focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="cDs-02-kbB" userLabel="CLI Description">
+                                <rect key="frame" x="169" y="20" width="140" height="11"/>
+                                <textFieldCell key="cell" controlSize="small" sendsActionOnEndEditing="YES" title="Let AI agents configure Mos directly" id="cDc-02-kbB">
+                                    <font key="font" metaFont="miniSystem"/>
+                                    <color key="textColor" name="secondaryLabelColor" catalog="System" colorSpace="catalog"/>
+                                    <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                </textFieldCell>
+                            </textField>
+                            <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="cBt-03-kbC">
+                                <rect key="frame" x="171" y="37" width="103" height="20"/>
+                                <buttonCell key="cell" type="push" title="Show Me How…" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="cBc-03-kbC">
+                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                                    <font key="font" metaFont="smallSystem"/>
+                                </buttonCell>
+                                <connections>
+                                    <action selector="cliIntegrationClick:" target="ITL-GD-CPd" id="cAc-03-kbC"/>
+                                </connections>
+                            </button>
                         </subviews>
                         <constraints>
                             <constraint firstItem="WWH-56-xDd" firstAttribute="leading" secondItem="LZw-qp-NWH" secondAttribute="leading" constant="20" id="3Oo-fz-qqM"/>
                             <constraint firstItem="1OP-ac-77Z" firstAttribute="centerY" secondItem="WWH-56-xDd" secondAttribute="centerY" id="5aC-Pg-ol9"/>
                             <constraint firstAttribute="trailing" secondItem="vPz-kM-wAq" secondAttribute="trailing" constant="20" id="A6q-H4-qFP"/>
                             <constraint firstItem="1OP-ac-77Z" firstAttribute="leading" secondItem="Xzk-6e-mKA" secondAttribute="leading" id="BLN-CR-xdb"/>
-                            <constraint firstItem="sTG-Fn-P3P" firstAttribute="centerY" secondItem="1OP-ac-77Z" secondAttribute="centerY" id="CbM-Dv-tbc"/>
-                            <constraint firstItem="sTG-Fn-P3P" firstAttribute="leading" secondItem="1OP-ac-77Z" secondAttribute="trailing" constant="4" id="ECw-uh-DpE"/>
                             <constraint firstItem="Xzk-6e-mKA" firstAttribute="leading" secondItem="4ng-X7-dRa" secondAttribute="trailing" constant="15" id="Eea-ai-Voa"/>
                             <constraint firstItem="vPz-kM-wAq" firstAttribute="leading" secondItem="LZw-qp-NWH" secondAttribute="leading" constant="20" id="Hjc-z6-JQI"/>
                             <constraint firstItem="WWH-56-xDd" firstAttribute="trailing" secondItem="4ng-X7-dRa" secondAttribute="trailing" id="Ilv-kY-IzH"/>
-                            <constraint firstAttribute="bottom" secondItem="Gt2-mv-Ris" secondAttribute="bottom" constant="20" id="PEZ-EE-k79"/>
-                            <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="sTG-Fn-P3P" secondAttribute="trailing" constant="20" symbolic="YES" id="QCs-a8-qOl"/>
                             <constraint firstAttribute="trailing" secondItem="Gt2-mv-Ris" secondAttribute="trailing" constant="19" id="QIz-Bj-PTh"/>
                             <constraint firstItem="4ng-X7-dRa" firstAttribute="leading" secondItem="LZw-qp-NWH" secondAttribute="leading" constant="20" id="RNz-ur-say"/>
                             <constraint firstItem="1OP-ac-77Z" firstAttribute="top" secondItem="Xzk-6e-mKA" secondAttribute="bottom" constant="20" id="XQy-uw-780"/>
                             <constraint firstItem="Gt2-mv-Ris" firstAttribute="top" secondItem="1OP-ac-77Z" secondAttribute="bottom" constant="6" id="XY4-ay-hRV"/>
                             <constraint firstItem="Gt2-mv-Ris" firstAttribute="leading" secondItem="Xzk-6e-mKA" secondAttribute="leading" id="Yvi-cN-EWJ"/>
+                            <constraint firstItem="cBt-03-kbC" firstAttribute="top" secondItem="Gt2-mv-Ris" secondAttribute="bottom" constant="14" id="cCn-01-kbA"/>
+                            <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="cBt-03-kbC" secondAttribute="trailing" constant="20" id="cCn-02-kbB"/>
+                            <constraint firstItem="cLb-01-kbA" firstAttribute="leading" secondItem="LZw-qp-NWH" secondAttribute="leading" constant="20" id="cCn-03-kbC"/>
+                            <constraint firstItem="cLb-01-kbA" firstAttribute="trailing" secondItem="4ng-X7-dRa" secondAttribute="trailing" id="cCn-04-kbD"/>
+                            <constraint firstItem="cLb-01-kbA" firstAttribute="centerY" secondItem="cBt-03-kbC" secondAttribute="centerY" id="cCn-05-kbE"/>
+                            <constraint firstItem="cDs-02-kbB" firstAttribute="leading" secondItem="Xzk-6e-mKA" secondAttribute="leading" id="cCn-06-kbF"/>
+                            <constraint firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="cDs-02-kbB" secondAttribute="trailing" constant="19" id="cCn-08-kbH"/>
+                            <constraint firstAttribute="bottom" secondItem="cDs-02-kbB" secondAttribute="bottom" constant="20" id="cCn-09-kbI"/>
+                            <constraint firstItem="cBt-03-kbC" firstAttribute="leading" secondItem="Xzk-6e-mKA" secondAttribute="leading" id="cCn-10-kbJ"/>
+                            <constraint firstItem="cDs-02-kbB" firstAttribute="top" secondItem="cBt-03-kbC" secondAttribute="bottom" constant="6" id="cCn-11-kbK"/>
                             <constraint firstItem="Xzk-6e-mKA" firstAttribute="centerY" secondItem="4ng-X7-dRa" secondAttribute="centerY" id="gza-xU-tdS"/>
                             <constraint firstItem="Xzk-6e-mKA" firstAttribute="top" secondItem="LZw-qp-NWH" secondAttribute="top" constant="20" id="is7-Ds-fnD"/>
                             <constraint firstItem="vPz-kM-wAq" firstAttribute="top" secondItem="LZw-qp-NWH" secondAttribute="top" constant="10" id="k8K-MT-aLo"/>
@@ -434,7 +455,7 @@
                                         <rect key="frame" x="0.0" y="28" width="450" height="5"/>
                                     </box>
                                     <button imageHugsTitle="YES" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="4Ef-t4-sPm">
-                                        <rect key="frame" x="36" y="4" width="30.5" height="25"/>
+                                        <rect key="frame" x="36" y="4" width="30" height="25"/>
                                         <buttonCell key="cell" type="bevel" bezelStyle="regularSquare" image="NSRemoveTemplate" imagePosition="only" alignment="center" lineBreakMode="truncatingTail" enabled="NO" state="on" inset="2" id="SGK-IN-m4l">
                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                             <font key="font" metaFont="system"/>
@@ -448,7 +469,7 @@
                                         </connections>
                                     </button>
                                     <button imageHugsTitle="YES" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="xql-gm-0mI">
-                                        <rect key="frame" x="6" y="-0.5" width="30.5" height="34"/>
+                                        <rect key="frame" x="6" y="-1" width="30" height="34"/>
                                         <buttonCell key="cell" type="bevel" bezelStyle="regularSquare" image="NSAddTemplate" imagePosition="only" alignment="center" lineBreakMode="truncatingTail" state="on" inset="2" id="Io4-fW-e2U">
                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                             <font key="font" metaFont="system"/>
@@ -737,7 +758,7 @@
                                         <rect key="frame" x="0.0" y="28" width="450" height="5"/>
                                     </box>
                                     <button imageHugsTitle="YES" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="ceK-ED-PfL">
-                                        <rect key="frame" x="6" y="-0.5" width="30.5" height="34"/>
+                                        <rect key="frame" x="6" y="-1" width="30" height="34"/>
                                         <buttonCell key="cell" type="bevel" bezelStyle="regularSquare" image="NSAddTemplate" imagePosition="only" alignment="center" lineBreakMode="truncatingTail" state="on" inset="2" id="ivF-Bk-aLA">
                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                             <font key="font" metaFont="system"/>
@@ -751,7 +772,7 @@
                                         </connections>
                                     </button>
                                     <button imageHugsTitle="YES" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="HZK-yc-ptT">
-                                        <rect key="frame" x="36" y="4" width="30.5" height="25"/>
+                                        <rect key="frame" x="36" y="4" width="30" height="25"/>
                                         <buttonCell key="cell" type="bevel" bezelStyle="regularSquare" image="NSRemoveTemplate" imagePosition="only" alignment="center" lineBreakMode="truncatingTail" enabled="NO" state="on" inset="2" id="dnI-fa-wgE">
                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                             <font key="font" metaFont="system"/>
@@ -827,7 +848,7 @@
                                         </textFieldCell>
                                     </textField>
                                     <imageView wantsLayer="YES" horizontalHuggingPriority="251" verticalHuggingPriority="251" translatesAutoresizingMaskIntoConstraints="NO" id="5uX-Iz-YQ7">
-                                        <rect key="frame" x="330" y="15" width="20" height="31"/>
+                                        <rect key="frame" x="330" y="16" width="20" height="30"/>
                                         <constraints>
                                             <constraint firstAttribute="height" constant="20" id="ALi-rt-jUu"/>
                                             <constraint firstAttribute="width" constant="20" id="csf-6L-GKj"/>
@@ -2601,12 +2622,12 @@ Remove Mos from the list first, and then re-add Mos to authorize. (You can also 
         <image name="AlipayQR" width="256" height="256"/>
         <image name="BuyMeACoffee" width="195" height="40"/>
         <image name="MEOW" width="3024" height="4032"/>
-        <image name="NSAddTemplate" width="18" height="17"/>
+        <image name="NSAddTemplate" width="18" height="16"/>
         <image name="NSApplicationIcon" width="32" height="32"/>
-        <image name="NSIconViewTemplate" width="19" height="18"/>
-        <image name="NSRemoveTemplate" width="18" height="5"/>
-        <image name="NSStopProgressFreestandingTemplate" width="20" height="20"/>
-        <image name="NSTouchBarSearchTemplate" width="20" height="20"/>
+        <image name="NSIconViewTemplate" width="19" height="17"/>
+        <image name="NSRemoveTemplate" width="18" height="4"/>
+        <image name="NSStopProgressFreestandingTemplate" width="19" height="19"/>
+        <image name="NSTouchBarSearchTemplate" width="20" height="19"/>
         <image name="PaypalLogo" width="200" height="51"/>
         <image name="SF.app.background.dotted" width="135" height="135"/>
         <image name="SF.arrow.clockwise" width="135" height="135"/>

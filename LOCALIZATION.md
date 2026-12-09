@@ -181,3 +181,18 @@ as soon as you add UI copy, run the duplicate check before merging, and leave
 notes for community translators whenever the wording carries product context.
 That habit keeps all supported locales launch-ready the moment we ship a new
 build.
+
+## 8. CLI Text Exemption
+
+The embedded CLI (`Mos/CLI/*` — help output, command results, error messages,
+and the companion skill `Mos/CLI/Skill/SKILL.md`) is intentionally **English
+only** and does not use `NSLocalizedString`. This is a recorded deviation from
+the "all UI copy must be localized" rule:
+
+- The CLI is an agent/script-facing surface; its help output is the single
+  source of truth that AI agents and scripts parse. Locale-dependent output
+  would fragment that single source and break machine parsing.
+- This mirrors comparable tools (e.g. surge-cli), which are English-only.
+
+GUI copy rules in this document are unaffected. Do not add CLI strings to
+`Localizable.xcstrings`.

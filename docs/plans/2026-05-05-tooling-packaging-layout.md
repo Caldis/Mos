@@ -1,7 +1,5 @@
 # Tooling and Packaging Layout Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Organize packaging assets, automation scripts, and developer tools into explicit directories with all live path references updated.
 
 **Architecture:** `packaging/` owns app distribution packaging assets, `scripts/` owns repeatable project automation, and `tools/` owns manually run developer diagnostics/regression harnesses. Release automation scripts move from the agent skill bundle into `scripts/release/`, while the release skill keeps the process documentation and points to those repo-owned scripts.

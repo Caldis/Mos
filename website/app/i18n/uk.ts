@@ -107,7 +107,7 @@ export const uk: Translations = {
     latestVersion: "Остання {version}",
     requiresMacos: "Підтримує macOS 10.13 і новіші",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Документація",
     language: "Мова",
     releases: "Релізи",
     about: "Про Mos",
@@ -149,7 +149,7 @@ export const uk: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "Стіна",
+    title: "Гостьова книга",
     tagline: "залиш свої думки",
     empty: "будь першим, хто залишить нотатку",
     trayHint: "Перетягни стікер на стіну",

@@ -1,0 +1,142 @@
+name: "Bug report | 故障报告"
+description: "Report a reproducible Mos bug | 报告可复现的 Mos 问题"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please provide enough detail so maintainers can reproduce and diagnose the issue.
+        请尽可能提供完整信息，方便维护者复现与定位问题。
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: "Before submitting | 提交前自查"
+      options:
+        - label: "I searched existing issues and Discussions for similar reports | 我已搜索过现有 Issue 与 Discussions"
+          required: true
+        - label: "I confirmed Mos has Accessibility permission enabled in System Settings | 我已确认在系统设置中授予 Mos 辅助功能权限"
+          required: false
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: "Summary | 问题摘要"
+      description: "Briefly describe what went wrong | 简要描述遇到的问题"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to Reproduce | 复现步骤"
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected Behavior | 期望结果"
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Actual Behavior | 实际结果"
+    validations:
+      required: true
+
+  - type: input
+    id: mos_version
+    attributes:
+      label: "Mos version | Mos 版本"
+      placeholder: "e.g. 4.4.0 (20261202.1)"
+    validations:
+      required: true
+
+  - type: input
+    id: macos_version
+    attributes:
+      label: "macOS version | macOS 版本"
+      placeholder: "e.g. macOS 15.3 (Apple Silicon M3)"
+    validations:
+      required: true
+
+  - type: input
+    id: device_model
+    attributes:
+      label: "Mouse / trackpad model | 鼠标 / 触控板型号"
+      placeholder: "e.g. Logitech MX Master 3S / Apple Magic Trackpad"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection_type
+    attributes:
+      label: "Connection type | 连接方式"
+      options:
+        - "Bluetooth | 蓝牙"
+        - "USB receiver (Logi Bolt / Unifying / 2.4G) | USB 接收器"
+        - "Wired (USB-C / USB-A) | 有线"
+        - "Built-in Trackpad | 内置触控板"
+        - "Other | 其他"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: accessibility_permission
+    attributes:
+      label: "Accessibility permission | 辅助功能权限状态"
+      options:
+        - "Granted | 已授予"
+        - "Not granted | 未授予"
+        - "Granted but Mos still prompts | 已授予但仍提示无权限"
+        - "Not sure | 不确定"
+    validations:
+      required: true
+
+  - type: input
+    id: affected_app
+    attributes:
+      label: "Affected application | 受影响应用"
+      placeholder: "Whole system or specific app name (e.g. Safari, iPhone Mirroring)"
+    validations:
+      required: true
+
+  - type: input
+    id: conflict_tools
+    attributes:
+      label: "Other input / mouse / window tools | 其他输入、鼠标或窗口管理工具"
+      description: "List any running tools that intercept mouse or keyboard events | 列出同时运行的同类工具"
+      placeholder: "e.g. Logi Options+, LinearMouse, BetterTouchTool, SteerMouse, Karabiner-Elements, or None"
+
+  - type: checkboxes
+    id: involved_settings
+    attributes:
+      label: "Mos features involved | 涉及的 Mos 功能"
+      options:
+        - label: "Smooth scrolling | 平滑滚动"
+        - label: "Reverse scrolling | 反转滚动方向"
+        - label: "Per-app settings | 按应用配置"
+        - label: "Application scroll compatibility (e.g. iPhone Mirroring) | 特殊应用滚动兼容"
+        - label: "Button bindings | 按钮绑定"
+        - label: "Open app / script / file action | 打开 App、脚本或文件动作"
+        - label: "Logi device integration | Logi 设备集成"
+        - label: "Event Monitor | 事件监视器"
+        - label: "Updates / Sparkle | 应用更新"
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "Logs, Screenshots, or Recordings | 日志、截图或录屏"
+      description: "Paste relevant logs or drag and drop screenshots/recordings here | 粘贴日志或直接拖入截图、录屏"
+
+  - type: textarea
+    id: additional_context
+    attributes:
+      label: "Additional Context | 额外说明"

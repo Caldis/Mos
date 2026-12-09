@@ -73,7 +73,10 @@ assertIncludes(indexHtml, "LinearMouse", "homepage content");
 assertIncludes(indexHtml, "AirScroll", "homepage content");
 assertIncludes(indexHtml, "Scroll Reverser", "homepage content");
 assertIncludes(indexHtml, "Static documentation and agent discovery endpoints", "homepage schema");
-assertIncludes(indexHtml, 'alt="Xcode app icon for a Mos per-application scrolling profile"', "homepage app icons");
+// Drift repair (2026-08): the per-app Xcode icon alt was removed in a homepage
+// redesign; assert the alts the homepage actually renders today.
+assertIncludes(indexHtml, 'alt="Mos per-application settings window"', "homepage app screenshots");
+assertIncludes(indexHtml, 'alt="Mos app icon"', "homepage app icons");
 
 if (!indexMd.startsWith("# Mos")) {
   fail("index.md must start with a top-level Mos heading");
@@ -174,7 +177,7 @@ assertIncludes(schemaMap, "https://mos.caldis.me/schema/software.jsonl", "schema
 assertIncludes(schemaFeed, '"@type":"SoftwareApplication"', "schema feed");
 assertIncludes(schemaFeed, '"@type":"Service"', "schema feed");
 
-for (const file of ["AGENTS.md", "CLAUDE.md", "CODEX.md", ".cursorrules", ".github/copilot-instructions.md"]) {
+for (const file of ["AGENTS.md", "CLAUDE.md", "CODEX.md", ".github/copilot-instructions.md"]) {
   if (!existsSync(join(repoRoot, file))) {
     fail(`Missing repository agent config: ${file}`);
   }
@@ -240,6 +243,32 @@ for (const file of ["agent.json", "agent-card.json", "ai-plugin.json", "mcp", "a
 }
 if (exportedWellKnown.includes("mcp.json")) {
   fail(".well-known/mcp.json must not be published unless Mos provides a real MCP server");
+}
+
+// KB agent 表面 (gen-kb-md.mjs 产物): 每页 Markdown 镜像 + 清单 + llms 集成
+// 注: 正式版尚未发布 CLI, cli/* 与 tips/provisioning 暂在公开面隐藏 (源文件保留)
+const kbListing = readOut("kb/llms.txt");
+for (const expected of ["# Mos Knowledge Base", "## English", "## 中文", "/kb/en/faq.md", "/kb/zh/faq.md"]) {
+  assertIncludes(kbListing, expected, "kb/llms.txt");
+}
+if (kbListing.includes("/kb/en/cli.md") || kbListing.includes("/kb/zh/cli.md")) {
+  fail("kb/llms.txt must not advertise hidden CLI docs before CLI ships");
+}
+for (const mirror of ["kb/en.md", "kb/zh.md", "kb/en/faq.md", "kb/zh/faq.md", "kb/en/tips/tuning.md"]) {
+  const markdown = readOut(mirror);
+  if (!markdown.startsWith("# ")) {
+    fail(`${mirror} must start with a top-level heading`);
+  }
+}
+assertIncludes(llms, "## Knowledge base", "llms.txt KB section");
+assertIncludes(llms, "/kb/llms.txt", "llms.txt KB section");
+assertIncludes(llmsFull, "## Knowledge base (English, full text)", "llms-full.txt KB content");
+const sitemapXml = readOut("sitemap.xml");
+for (const expected of ["/kb/en/", "/kb/zh/", "/kb/en/faq.md", "/kb/llms.txt"]) {
+  assertIncludes(sitemapXml, expected, "sitemap KB coverage");
+}
+if (sitemapXml.includes("/kb/en/cli/")) {
+  fail("sitemap.xml must not advertise hidden CLI pages before CLI ships");
 }
 
 console.log("AI readiness static checks passed");

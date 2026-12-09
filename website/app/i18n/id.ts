@@ -107,7 +107,7 @@ export const id: Translations = {
     latestVersion: "Terbaru {version}",
     requiresMacos: "Mendukung macOS 10.13 atau lebih baru",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Dokumentasi",
     language: "Bahasa",
     releases: "Rilis",
     about: "Tentang",
@@ -149,7 +149,7 @@ export const id: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "Dinding",
+    title: "Buku tamu",
     tagline: "tinggalkan pikiranmu",
     empty: "jadilah yang pertama meninggalkan catatan",
     trayHint: "Seret sticky ke dinding",

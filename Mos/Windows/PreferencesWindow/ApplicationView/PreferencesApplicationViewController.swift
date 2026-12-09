@@ -41,6 +41,18 @@ class PreferencesApplicationViewController: NSViewController {
         syncViewWithOptions()
         // 初始化按钮状态
         updateDelButtonState()
+        // 外部通道 (CLI) 修改设置后刷新面板与列表
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleExternalOptionsChange),
+            name: .mosOptionsChangedExternally, object: nil
+        )
+    }
+
+    @objc private func handleExternalOptionsChange() {
+        syncViewWithOptions()
+        tableView.reloadData()
+        toggleNoDataHint()
+        updateDelButtonState()
     }
     override func viewWillAppear() {
         // 检查表格数据
@@ -243,9 +255,9 @@ extension PreferencesApplicationViewController: NSMenuDelegate {
         applicationSourceMenuControl.popUp(positioning: nil, at: targetPosition, in: targetView)
     }
     
-    // 添加应用
+    // 添加应用 (Copy-on-Fork: 以当前全局滚动设置作为初始值)
     func appendApplicationWith(path: String) {
-        let application = Application(path: path)
+        let application = Application(path: path, scroll: Options.shared.scroll)
         Options.shared.application.applications.append(application)
         tableView.reloadData()
         toggleNoDataHint()

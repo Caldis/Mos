@@ -1,0 +1,68 @@
+---
+title: Mos CLI
+description: 在终端里控制 Mos 的每一项设置。
+---
+
+## 安装
+
+打开 Mos 偏好设置,进入「基础」页,在 CLI 一行点按「查看方法…」,再点按「添加」。Mos 会在 `/usr/local/bin/mos` 创建 `mos` 命令(macOS 可能请求一次管理员授权)。
+
+终端可以达成同样的结果:
+
+```bash
+ln -s "/Applications/Mos.app/Contents/MacOS/Mos" /usr/local/bin/mos
+```
+
+验证安装:
+
+```bash
+mos status
+mos --json get
+```
+
+`mos status` 输出当前工作模式;`mos get` 列出全部全局设置。
+
+## 修改的生效时机
+
+- Mos 正在运行:修改立即生效(滚动参数在下一次滚动时生效)。
+- Mos 未运行:修改在下次启动时生效,stderr 输出 `applied on next launch`。
+- 命令以退出码 2 结束:重启 Mos 后重试。
+- 需要保证立即生效时,为命令追加 `--live`;此时 Mos 未运行则命令以退出码 3 结束,启动应用后重试。
+
+## 机器可读输出
+
+自动化场景加 `--json`。结果以单行 JSON 输出到 stdout:
+
+```json
+{"ok": true, "error": null, "data": { "...": "..." }}
+```
+
+人类可读提示输出到 stderr;stdout 仅承载这一行 JSON,适合直接进入管道处理。运行 `mos help exit-codes` 查看每个退出码的含义。
+
+## 命令与设置键查询
+
+帮助文本随应用同版本发布,内容与应用行为一致:
+
+```bash
+mos --help            # 命令总览
+mos help settings     # 每个设置键的类型、范围、默认值
+mos help <command>    # 单个命令的详细说明
+mos schema --json     # 供脚本与 AI agent 使用的机器可读 schema
+```
+
+知识库承担概念说明;运行 `mos help settings` 可列出当前版本支持的设置。完整对照表见 [CLI 参考](/kb/zh/cli/reference/)。
+
+## 面向 AI agent
+
+Mos 提供一份 agent skill,为 AI 助手(例如 Claude)提供 CLI 操作规范:
+
+```bash
+mos skill install     # 写入 ~/.claude/skills/mos-cli/SKILL.md
+mos skill print       # 打印 skill 文本
+```
+
+Mos 偏好设置的 CLI 页面同时提供一段可复制的 prompt。发送这段 prompt 给任意 AI agent,agent 会通过 `mos skill print` 读取 skill,并安装到它自己的 skill 目录。
+
+skill 内置在应用中,与安装的 Mos 版本一一配对。Mos 更新后,再执行一次 `mos skill install` 即可刷新;已安装副本落后于应用期间,`mos status` 会报告 `installedSkill: out-of-sync`。
+
+skill 覆盖发现机制、先读后写流程与写后校验;命令细节以 `mos --help` 为准。

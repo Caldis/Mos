@@ -107,7 +107,7 @@ export const ja: Translations = {
     latestVersion: "最新 {version}",
     requiresMacos: "macOS 10.13 以降に対応",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "ドキュメント",
     language: "言語",
     releases: "リリース",
     about: "Mos について",
@@ -149,7 +149,7 @@ export const ja: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "ウォール",
+    title: "ゲストブック",
     tagline: "あなたの思いを残そう",
     empty: "最初の一枚を貼ってみよう",
     trayHint: "付箋をウォールにドラッグ",

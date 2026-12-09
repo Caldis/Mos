@@ -1,6 +1,7 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+/* Knowledge Base (fumadocs) — 样式必须在任何规则之前 import */
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
 
 :root {
   --bg0: #000000;
@@ -248,10 +249,6 @@ body::before {
       monospace;
   }
 
-  .text-balance {
-    text-wrap: balance;
-  }
-
   .font-hand {
     font-family: var(--font-hand), "HandCJKAdjust", var(--font-cjk), "Bradley Hand", "Comic Sans MS", cursive;
   }
@@ -471,4 +468,69 @@ body::before {
   .wall-stars-in {
     animation: none;
   }
+}
+
+/* ============================================================= */
+/* Knowledge Base (/kb) 主题: 站点永久深色单色, 直接把 fumadocs 令牌 */
+/* 钉在站点设计令牌上 (无 .dark 切换, 主题开关已在 RootProvider 禁用) */
+/* ============================================================= */
+:root {
+  --color-fd-background: var(--bg0);
+  --color-fd-foreground: var(--fg0);
+  --color-fd-muted: rgba(255, 255, 255, 0.06);
+  --color-fd-muted-foreground: var(--fg2);
+  --color-fd-popover: #0b0b0c;
+  --color-fd-popover-foreground: var(--fg0);
+  --color-fd-card: var(--bg1);
+  --color-fd-card-foreground: var(--fg0);
+  --color-fd-border: var(--border);
+  --color-fd-primary: #ffffff;
+  --color-fd-primary-foreground: #000000;
+  --color-fd-secondary: rgba(255, 255, 255, 0.08);
+  --color-fd-secondary-foreground: var(--fg0);
+  --color-fd-accent: rgba(255, 255, 255, 0.1);
+  --color-fd-accent-foreground: #ffffff;
+  --color-fd-ring: rgba(255, 255, 255, 0.28);
+  --color-fd-overlay: rgba(0, 0, 0, 0.6);
+}
+
+/* KB 代码高亮: 站点无 .dark 类切换, 直接激活 shiki 暗色主题变量以保证深色背景对比度 */
+.shiki:not(.not-fumadocs-codeblock *) code span,
+code.shiki:not(.not-fumadocs-code *) span {
+  color: var(--shiki-dark);
+  font-style: var(--shiki-dark-font-style);
+}
+
+/* KB Callout: 去左侧竖线, 与大圆角统一为 hairline 边框 + 类型色微底 */
+[style*="--callout-color"] {
+  padding-inline-start: 0.875rem;
+  box-shadow: none;
+  border-color: color-mix(in srgb, var(--callout-color) 24%, var(--border));
+  background: color-mix(in srgb, var(--callout-color) 5%, var(--bg1));
+}
+[style*="--callout-color"] > .w-0\.5 {
+  display: none;
+}
+
+/* KB 引用块: 与 Callout 同语言 (hairline 圆角容器, 无左竖线) */
+.prose blockquote {
+  border-inline-start: none;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 0.625rem 1rem;
+  font-style: normal;
+  color: var(--fg1);
+}
+
+/* KB 侧栏收起态浮动面板: 内层按钮 active/hover 态为圆形 */
+[data-sidebar-panel] > button,
+[data-sidebar-panel] > a {
+  border-radius: 9999px;
+}
+
+/* Tailwind v4 preflight 移除了按钮 pointer, 恢复 v3 行为 (全站按钮统一) */
+button:not(:disabled),
+[role="button"]:not(:disabled) {
+  cursor: pointer;
 }

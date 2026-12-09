@@ -1,0 +1,58 @@
+name: "Feature request | 功能请求"
+description: "Propose a focused improvement for Mos | 为 Mos 提出聚焦的改进建议"
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Large new features, modules, or architectural changes should start in [Discussions](https://github.com/Caldis/Mos/discussions) first.
+        较大的新增功能、模块或架构调整，请先在 [Discussions](https://github.com/Caldis/Mos/discussions) 发起讨论。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem | 问题背景"
+      description: "What user problem does this solve? If this is caused by a bug, please open a Bug report instead. | 这个改进要解决什么用户问题？若源自缺陷，请改用故障报告。"
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposed Solution | 期望方案"
+      description: "Describe the behavior or improvement you want | 描述你期望的行为或改进"
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "Alternatives Considered | 备选方案"
+      description: "Any workarounds or alternative designs you considered | 你考虑过的其他做法或临时替代方案"
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: "Scope | 改动范围"
+      options:
+        - "UI / UX polish | 界面或体验优化"
+        - "Documentation / localization | 文档或本地化"
+        - "Existing feature improvement | 现有功能改进"
+        - "Larger feature or module | 较大的新增功能或模块"
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: "Environment (optional) | 环境信息（可选）"
+      placeholder: |
+        - Mos version:
+        - macOS version:
+        - Mouse / trackpad model (if relevant):
+        - Affected application (if relevant):
+
+  - type: textarea
+    id: additional_context
+    attributes:
+      label: "Additional Context | 额外说明"

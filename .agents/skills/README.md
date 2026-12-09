@@ -20,6 +20,36 @@
 - 不要在用户确认前发布 GitHub release。
 - 不要在用户确认前推送发布分支。
 
+## mos-cli
+
+路径：`.agents/skills/mos-cli/SKILL.md`
+
+触发场景：
+
+- 通过 `mos` CLI 操作或排查 Mos：读取/修改设置、per-app 例外配置、批量预配置（config export/import）。
+- 面向所有 Mos 用户对外分发（`mos skill install` 安装到 `~/.claude/skills/mos-cli/`）。
+
+约束：
+
+- canonical 文件是 `Mos/CLI/Skill/SKILL.md`（随 app 资源打包），本目录持有唯一仓库副本（`.claude/skills`、`.codex/skills` 是指向 `.agents/skills` 的 symlink）；修改后用 `cp Mos/CLI/Skill/SKILL.md .agents/skills/mos-cli/SKILL.md` 同步，`MosTests/CLISkillConsistencyTests` 守卫一致性。
+- skill 只引用 `mos --help` / `mos schema --json` 作为发现机制；禁止复制命令表或 setting key 清单（测试守卫同步强制）。
+
+## knowledge-sync
+
+路径：`.agents/skills/knowledge-sync/SKILL.md`
+
+触发场景：
+
+- 用户可见的行为变更、新增功能、默认值调整或废弃。
+- OptionsSchema / CLIOptionRegistry 变更（需刷新 CLI schema 快照）。
+- 发版（回查相关 KB 页面）。
+
+约束：
+
+- KB 内容 en/zh 硬平价（`npm run check:kb` 强制）。
+- CLI schema 快照只经 `scripts/kb/sync-cli-schema.sh` 生成；禁止手改。
+- 对外部署（push master）必须用户确认。
+
 ## community-pr-loop
 
 路径：`.agents/skills/community-pr-loop/SKILL.md`

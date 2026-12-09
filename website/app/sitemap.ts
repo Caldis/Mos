@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "./site";
+import { source } from "@/lib/kb/source";
 
 export const dynamic = "force-static";
 
@@ -7,7 +8,41 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const siteOrigin = SITE_URL.toString().replace(/\/$/, "");
   const now = new Date();
 
+  // Knowledge Base: 两语言全部页面 (fumadocs source 为单一信源)
+  const kbEntries: MetadataRoute.Sitemap = [
+    {
+      url: `${siteOrigin}/kb/`,
+      lastModified: now,
+      changeFrequency: "weekly" as const,
+      priority: 0.8,
+    },
+    ...(["en", "zh"] as const).flatMap((lang) =>
+      source.getPages(lang).flatMap((page) => [
+        {
+          url: `${siteOrigin}${page.url}${page.url.endsWith("/") ? "" : "/"}`,
+          lastModified: now,
+          changeFrequency: "weekly" as const,
+          priority: 0.7,
+        },
+        // gen-kb-md.mjs 在 build 时为每页产出的 Markdown 镜像
+        {
+          url: `${siteOrigin}${page.url.replace(/\/$/, "")}.md`,
+          lastModified: now,
+          changeFrequency: "weekly" as const,
+          priority: 0.5,
+        },
+      ]),
+    ),
+    {
+      url: `${siteOrigin}/kb/llms.txt`,
+      lastModified: now,
+      changeFrequency: "weekly" as const,
+      priority: 0.6,
+    },
+  ];
+
   return [
+    ...kbEntries,
     {
       url: `${siteOrigin}/`,
       lastModified: now,

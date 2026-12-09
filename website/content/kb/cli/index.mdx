@@ -1,0 +1,68 @@
+---
+title: Mos CLI
+description: Control every Mos setting from the terminal.
+---
+
+## Setup
+
+Open Mos preferences, go to General, and click "Show Me How…" in the CLI row. Click Add, and Mos creates the `mos` command at `/usr/local/bin/mos` (macOS may request administrator authorization once).
+
+The terminal offers the same result:
+
+```bash
+ln -s "/Applications/Mos.app/Contents/MacOS/Mos" /usr/local/bin/mos
+```
+
+Verify the installation:
+
+```bash
+mos status
+mos --json get
+```
+
+`mos status` reports the current operating mode; `mos get` prints every global setting.
+
+## When changes take effect
+
+- Mos is running: changes take effect immediately (scroll parameters apply on the next scroll gesture).
+- Mos is closed: changes apply on the next launch; the CLI prints `applied on next launch` on stderr.
+- The command ends with exit code 2: restart Mos, then retry.
+- Append `--live` to require immediate effect; with Mos closed the command then ends with exit code 3 — launch the app and retry.
+
+## Machine-readable output
+
+Add `--json` for automation. Results arrive as a single JSON line on stdout:
+
+```json
+{"ok": true, "error": null, "data": { "...": "..." }}
+```
+
+Human-readable notes go to stderr; stdout carries only the JSON line, ready for pipeline processing. `mos help exit-codes` explains every exit code.
+
+## Command and key discovery
+
+The help text ships with the app and always matches its behavior:
+
+```bash
+mos --help            # command overview
+mos help settings     # every setting key, type, range, default
+mos help <command>    # details for one command
+mos schema --json     # machine-readable schema for scripts and agents
+```
+
+The Knowledge Base covers the concepts; `mos help settings` lists the settings the installed version supports. A full table is available at [CLI reference](/kb/en/cli/reference/).
+
+## For AI agents
+
+Mos provides an agent skill that supplies AI assistants (for example Claude) with operating rules for the CLI:
+
+```bash
+mos skill install     # writes ~/.claude/skills/mos-cli/SKILL.md
+mos skill print       # prints the skill text
+```
+
+The CLI page in Mos preferences also offers a copyable prompt. Send the prompt to any AI agent, and the agent reads the skill through `mos skill print` and installs the skill into its own skill directory.
+
+The skill ships inside the app and stays paired with the installed Mos version. After a Mos update, run `mos skill install` again; `mos status` reports `installedSkill: out-of-sync` while the installed copy lags behind the app.
+
+The skill covers discovery, the read-before-write workflow and post-write verification, and defers to `mos --help` for command details.
