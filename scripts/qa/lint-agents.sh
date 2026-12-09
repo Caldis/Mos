@@ -158,6 +158,7 @@ require_contains .agents/skills/release-preparation/SKILL.md 'run `git push` as 
 
 # Regression guards against stale paths and split doc directories
 require_absent_dir .agents/evals
+require_absent_dir .superpowers
 require_absent_dir docs/superpowers
 require_absent_dir website/docs
 require_absent_dir website/archive
