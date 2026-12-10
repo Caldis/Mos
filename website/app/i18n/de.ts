@@ -107,7 +107,7 @@ export const de: Translations = {
     latestVersion: "Neueste {version}",
     requiresMacos: "Unterstützt macOS 10.13 oder neuer",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Doku",
     language: "Sprache",
     releases: "Releases",
     about: "Über Mos",
@@ -149,7 +149,7 @@ export const de: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "The Wall",
+    title: "Gästebuch",
     tagline: "hinterlass deine Gedanken",
     empty: "sei die erste Person, die eine Notiz hinterlässt",
     trayHint: "Zieh einen Zettel auf die Wand",

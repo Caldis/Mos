@@ -1,0 +1,47 @@
+---
+title: FAQ
+description: Answers to common questions about Mos.
+---
+
+## Multi-page jumps in page-scrolling applications
+
+Some applications scroll by whole pages or rows (PDF readers, paged applications, zoom in Photoshop). With smoothing enabled, a single wheel tick occasionally produces a large jump in such applications.
+
+Two remedies exist: add the application to the exceptions list and disable smooth scrolling for it (paged applications rely on discrete scrolling by nature), or switch the application's own scroll mode from paged to normal where the application offers that option.
+{/* Hidden until CLI ships in a public Mos release:
+Terminal command:
+
+```bash
+mos app add "/Applications/Some App.app" inherit=false scroll.smooth=false
+```
+*/}
+
+## Trackpad passthrough
+
+Mos changes the mouse wheel only; trackpad scrolling and gestures keep the system's native behavior. The scroll directions of the two devices stay independently configurable.
+
+## Supported mice
+
+Any mouse with a scroll wheel works with Mos. Logitech devices additionally receive deeper button integration in the Buttons preferences.
+
+## Scrolling failure in a single application
+
+1. Check the **allowlist mode** state and the application's list membership. In allowlist mode, Mos processes listed applications only.
+2. Check the **exceptions list** entry for the application and its scrolling switch.
+3. With both checks clear, [open an issue](https://github.com/Caldis/Mos/issues).
+
+Steam games install under `~/Library/Application Support/Steam/steamapps/common/`; the entry in /Applications is a shortcut only. Add the real application from that path, or from a custom Steam library folder.
+
+{/* Hidden until CLI ships in a public Mos release:
+## Configuration backup and restore
+
+The CLI exports and re-imports the full configuration:
+
+```bash
+mos config export --file mos-config.json
+```
+*/}
+
+## License and cost
+
+Mos is free and open-source software. Source code, releases and the issue tracker live on [GitHub](https://github.com/Caldis/Mos).

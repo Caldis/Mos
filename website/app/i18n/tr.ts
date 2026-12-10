@@ -107,7 +107,7 @@ export const tr: Translations = {
     latestVersion: "En son {version}",
     requiresMacos: "macOS 10.13 ve üzerini destekler",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "Belgeler",
     language: "Dil",
     releases: "Sürümler",
     about: "Hakkında",
@@ -149,7 +149,7 @@ export const tr: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "Duvar",
+    title: "Ziyaretçi defteri",
     tagline: "düşünceni bırak",
     empty: "ilk notu bırakan sen ol",
     trayHint: "Bir yapışkanı duvara sürükle",

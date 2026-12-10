@@ -13,6 +13,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StickyNote } from "@/app/components/Wall/StickyNote";
 import { Magnetic } from "@/app/components/Magnetic/Magnetic";
 import { Minimap } from "@/app/components/Wall/Minimap";
+import { NotesCanvas, type HoveredDeletable } from "@/app/components/Wall/NotesCanvas";
+import { CARD_W } from "@/app/components/Wall/noteLayout";
 import { Starfield, DEFAULT_STAR_CONFIG, type StarfieldConfig } from "@/app/components/Wall/Starfield";
 import { StarPanel } from "@/app/components/Wall/StarPanel";
 import { WallReview } from "@/app/components/Wall/WallReview";
@@ -73,8 +75,9 @@ const FIT_MIN_READABLE = 0.75;
 const DRAFT_FOCUS_SCALE = 0.95;
 
 export function WallClient() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { admin } = useWallAdmin();
+  const reduceMotion = useHydratedReducedMotion();
   // Debug-only: render the live production wall (read-only) instead of local seed.
   // Off by default so e2e runs never touch real notes; toggled via the dev pill.
   const isDev = process.env.NODE_ENV === "development";
@@ -121,6 +124,19 @@ export function WallClient() {
   const [postError, setPostError] = useState<string | null>(null);
   const dragRef = useRef<{ startX: number; startY: number; color: NoteColor; moved: boolean } | null>(null);
   const ghostBaseRot = useRef(0);
+
+  // Single on-demand DOM overlay for the currently hovered deletable note (mine/admin).
+  const [hoveredDeletable, setHoveredDeletable] = useState<HoveredDeletable | null>(null);
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  const deleteButtonHoveredRef = useRef(false);
+
+  const handleHoverDeletable = useCallback((target: HoveredDeletable | null) => {
+    setHoveredDeletable((prev) => {
+      if (prev?.note.id === target?.note.id && prev?.cardH === target?.cardH) return prev;
+      return target;
+    });
+    setConfirmingDeleteId((cur) => (target && cur === target.note.id ? cur : null));
+  }, []);
 
   // Ghost (sticky following the pointer while dragging from the tray) shares the
   // same velocity → spring → tilt physics as a placed note. It lives in SCREEN
@@ -185,8 +201,8 @@ export function WallClient() {
     () => {
       const el = canvasRef.current;
       if (!el) return;
+      const rect = el.getBoundingClientRect();
       const move = (ev: PointerEvent) => {
-        const rect = el.getBoundingClientRect();
         const wpt = vp.screenToWorld(ev.clientX - rect.left, ev.clientY - rect.top);
         const c = clampToWorld(wpt.x, wpt.y + HALF, HALF);
         setDraft((d) => (d ? { ...d, x: c.x / WORLD_W, y: c.y / WORLD_H } : d));
@@ -298,7 +314,11 @@ export function WallClient() {
     return () => cancelAnimationFrame(raf);
   }, [isLoading, notes, liveDebug, vp, canvasRef]);
 
-  const toggleLive = useCallback(() => setLiveDebug((v) => !v), []);
+  const toggleLive = useCallback(() => {
+    setHoveredDeletable(null);
+    setConfirmingDeleteId(null);
+    setLiveDebug((v) => !v);
+  }, []);
 
   const fitAll = useCallback(() => {
     cameraMovedRef.current = true;
@@ -367,6 +387,9 @@ export function WallClient() {
 
   const removeNote = useCallback(
     (id: string) => {
+      deleteButtonHoveredRef.current = false;
+      setHoveredDeletable((cur) => (cur?.note.id === id ? null : cur));
+      setConfirmingDeleteId((cur) => (cur === id ? null : cur));
       mutate((cur) => (cur ?? []).filter((n) => n.id !== id), { revalidate: false });
       deleteNote(id).catch(() => mutate());
     },
@@ -376,6 +399,7 @@ export function WallClient() {
   const hidePanelNote = useCallback(
     async (id: string) => {
       await deleteNote(id);
+      setHoveredDeletable((cur) => (cur?.note.id === id ? null : cur));
       mutate((cur) => (cur ?? []).filter((n) => n.id !== id), { revalidate: false });
       mutateAdmin(
         (cur) => (cur ?? []).map((n) => (n.id === id ? { ...n, hidden: true, hideReason: "admin-del" } : n)),
@@ -420,6 +444,7 @@ export function WallClient() {
     );
     if (ids.size === 0) return;
     await hideAllFlagged();
+    setHoveredDeletable((cur) => (cur && ids.has(cur.note.id) ? null : cur));
     mutate((cur) => (cur ?? []).filter((n) => !ids.has(n.id)), { revalidate: false });
     mutateAdmin(
       (cur) => (cur ?? []).map((n) => (ids.has(n.id) ? { ...n, hidden: true, hideReason: "admin-del" } : n)),
@@ -427,8 +452,8 @@ export function WallClient() {
     );
   }, [adminNotes, mutate, mutateAdmin]);
 
-  // Sorted once per dataset, not on every render — with hundreds of notes the
-  // per-render copy+sort (plus the child diff it caused) was measurable.
+  // Sorted once per dataset (oldest → newest) so GPU painter's order matches the
+  // original DOM stacking order.
   const sortedNotes = useMemo(
     () => [...(notes ?? [])].sort((a, b) => a.createdAt - b.createdAt),
     [notes],
@@ -438,6 +463,10 @@ export function WallClient() {
   // While dragging a sticky out of the tray or composing one, tuck the bottom
   // controls away (in step with the dock) so they don't crowd the placement.
   const interacting = !!draft || ghostColor !== null;
+  const datasetKey = liveDebug ? "live" : "seed";
+  const showDeleteOverlay = !liveDebug && hoveredDeletable && (hoveredDeletable.note.mine || admin);
+  const isConfirmingHovered =
+    showDeleteOverlay && confirmingDeleteId === hoveredDeletable.note.id;
 
   return (
     <div className="relative h-full w-full select-none overflow-hidden">
@@ -447,40 +476,74 @@ export function WallClient() {
         className="absolute inset-0 cursor-grab overflow-hidden bg-black active:cursor-grabbing"
         style={{ touchAction: "none" }}
       >
-        {/* Screen-fixed real-star backdrop (HYG catalogue) with per-star twinkle. */}
+        {/* Screen-fixed real-star backdrop (HYG catalogue) rendered on GPU. */}
         {!plain && <Starfield vp={vp} config={starCfg} />}
 
-        {/* World layer — one transform pans/zooms every note. Intentionally has NO
-            width/height or boxShadow: a 7200×4500 transformed element becomes a
-            ~32 Mpx (~130MB) compositor layer that iOS must re-rasterise on every zoom
-            step — the prime cause of the mobile zoom crash. Notes are absolutely
-            positioned from this layer's top-left origin, so it needs no intrinsic
-            size; it is purely a pan/zoom transform holder. */}
+        {/* GPU-accelerated placed notes canvas — instanced WebGL cards with analytic
+            Gaussian shadows, multi-tier LRU text atlases, and spatial grid culling. */}
+        <NotesCanvas
+          vp={vp}
+          notes={sortedNotes}
+          datasetKey={datasetKey}
+          language={language}
+          anonymousLabel={t.wall.anonymous}
+          reduceMotion={reduceMotion}
+          canDeleteAny={!liveDebug && admin}
+          onHoverDeletable={handleHoverDeletable}
+          deleteButtonHoveredRef={deleteButtonHoveredRef}
+        />
+
+        {/* Lightweight world overlay — holds ONLY the active compose draft (0 or 1)
+            and at most 1 hovered delete button for own/admin notes. */}
         <motion.div
           className="absolute left-0 top-0 origin-top-left"
-          // willChange flips to "transform" only while the zoom scale is changing
-          // (see useViewport.worldWillChange): 60fps zooming without giving up any
-          // resolution at rest — the layer re-rasterises as soon as the zoom settles.
-          style={{ x: vp.tx, y: vp.ty, scale: vp.scale, willChange: vp.worldWillChange }}
+          style={{ x: vp.tx, y: vp.ty, scale: vp.scale }}
         >
-          {/* No AnimatePresence here on purpose: placed notes define no exit
-              animation (removal is instant either way), so wrapping hundreds of
-              children only paid presence-diffing on every render. The entrance
-              spring lives on each note's own initial/animate. */}
-          {sortedNotes.map((n, i) => (
-            <StickyNote
-              key={n.id}
-              note={n}
-              index={i}
-              count={sortedNotes.length}
-              mine={n.mine}
-              admin={admin}
-              size={WORLD_NOTE_SIZE}
-              canvasW={WORLD_W}
-              canvasH={WORLD_H}
-              onDelete={liveDebug ? undefined : removeNote}
-            />
-          ))}
+          {showDeleteOverlay && (
+            <div
+              className="pointer-events-none absolute left-0 top-0"
+              style={{
+                width: CARD_W,
+                height: hoveredDeletable.cardH,
+                transform: `translate3d(${hoveredDeletable.left}px, ${hoveredDeletable.top}px, 0) rotate(${hoveredDeletable.rot}deg)`,
+                zIndex: 30,
+              }}
+            >
+              <button
+                type="button"
+                data-no-pan=""
+                onPointerEnter={() => {
+                  deleteButtonHoveredRef.current = true;
+                }}
+                onPointerLeave={() => {
+                  deleteButtonHoveredRef.current = false;
+                  setConfirmingDeleteId(null);
+                  setHoveredDeletable(null);
+                }}
+                onClick={() =>
+                  isConfirmingHovered
+                    ? removeNote(hoveredDeletable.note.id)
+                    : setConfirmingDeleteId(hoveredDeletable.note.id)
+                }
+                aria-label={isConfirmingHovered ? t.wall.deleteConfirm : t.wall.delete}
+                className={`pointer-events-auto absolute -right-2.5 -top-2.5 z-30 grid h-6 place-items-center rounded-full shadow-md transition ${
+                  isConfirmingHovered
+                    ? "px-2 text-[10px] font-semibold"
+                    : "w-6 text-[14px] leading-none hover:scale-110"
+                }`}
+                style={
+                  isConfirmingHovered || (admin && !hoveredDeletable.note.mine)
+                    ? { background: "#c0392b", color: "#fff" }
+                    : {
+                        background: NOTE_COLORS[hoveredDeletable.note.color].ink,
+                        color: NOTE_COLORS[hoveredDeletable.note.color].bg,
+                      }
+                }
+              >
+                {isConfirmingHovered ? t.wall.deleteConfirm : "×"}
+              </button>
+            </div>
+          )}
 
           <AnimatePresence>
             {draft && (
@@ -566,7 +629,7 @@ export function WallClient() {
       {!isLoading && hasNotes && (
         <Minimap
           vp={vp}
-          notes={notes ?? []}
+          notes={sortedNotes}
           viewportSize={vpSize}
           hidden={interacting}
           onInteract={() => {
@@ -658,27 +721,53 @@ function computeScaleBar(s: number): { w: number; label: string } {
 }
 
 // Google-Maps-style scale bar (snaps to a round world-unit length as you zoom) with
-// the star-catalogue attribution beneath it.
+// the star-catalogue attribution beneath it. Uses compositor-only transforms inside
+// a fixed-size slot so continuous zoom incurs zero DOM layouts and zero React renders.
 function ScaleBar({ vp }: { vp: UseViewport }) {
-  const [bar, setBar] = useState(() => computeScaleBar(vp.scale.get()));
-  // Returning the previous object when nothing changed lets React bail out of the
-  // update entirely — otherwise every zoom frame re-rendered this component.
-  useMotionValueEvent(vp.scale, "change", (s) =>
-    setBar((prev) => {
-      const next = computeScaleBar(s);
-      return next.w === prev.w && next.label === prev.label ? prev : next;
-    }),
-  );
+  const initial = useMemo(() => computeScaleBar(vp.scale.get()), [vp.scale]);
+  const labelRef = useRef<HTMLDivElement | null>(null);
+  const lineRef = useRef<HTMLSpanElement | null>(null);
+  const rightTickRef = useRef<HTMLSpanElement | null>(null);
+  const lastRef = useRef(initial);
+
+  useMotionValueEvent(vp.scale, "change", (s) => {
+    const next = computeScaleBar(s);
+    const prev = lastRef.current;
+    if (next.w === prev.w && next.label === prev.label) return;
+    lastRef.current = next;
+    if (labelRef.current) {
+      if (next.label !== prev.label) labelRef.current.textContent = next.label;
+      if (next.w !== prev.w) labelRef.current.style.transform = `translate3d(${next.w * 0.5}px, 0, 0) translateX(-50%)`;
+    }
+    if (next.w !== prev.w) {
+      if (lineRef.current) lineRef.current.style.transform = `scaleX(${next.w})`;
+      if (rightTickRef.current) rightTickRef.current.style.transform = `translate3d(${next.w - 1}px, 0, 0)`;
+    }
+  });
 
   return (
-    <div className="pointer-events-none select-none pb-1">
-      <div className="mb-1 whitespace-nowrap text-center font-mono text-[10px] leading-none text-white/55" style={{ width: bar.w }}>
-        {bar.label}
+    <div className="pointer-events-none select-none pb-1" style={{ contain: "layout style" }}>
+      <div className="relative mb-1 h-[10px]">
+        <div
+          ref={labelRef}
+          className="absolute left-0 top-0 whitespace-nowrap font-mono text-[10px] leading-none text-white/55"
+          style={{ transform: `translate3d(${initial.w * 0.5}px, 0, 0) translateX(-50%)` }}
+        >
+          {initial.label}
+        </div>
       </div>
-      <div className="relative" style={{ width: bar.w, height: 6 }}>
-        <span className="absolute bottom-0 left-0 right-0 h-px bg-white/40" />
+      <div className="relative h-[6px] w-[160px]">
+        <span
+          ref={lineRef}
+          className="absolute bottom-0 left-0 h-px w-px origin-left bg-white/40"
+          style={{ transform: `scaleX(${initial.w})` }}
+        />
         <span className="absolute bottom-0 left-0 h-1.5 w-px bg-white/40" />
-        <span className="absolute bottom-0 right-0 h-1.5 w-px bg-white/40" />
+        <span
+          ref={rightTickRef}
+          className="absolute bottom-0 left-0 h-1.5 w-px bg-white/40"
+          style={{ transform: `translate3d(${initial.w - 1}px, 0, 0)` }}
+        />
       </div>
       <div className="mt-1.5 text-[9px] leading-none text-white/35">
         Stellar data:{" "}
@@ -705,37 +794,8 @@ function Tray({
   const { t } = useI18n();
   const reduceMotion = useHydratedReducedMotion();
   const mid = (NOTE_COLOR_KEYS.length - 1) / 2;
-
-  const [sweep, setSweep] = useState(-1);
   const [hovering, setHovering] = useState(false);
   const paused = hidden || hovering || reduceMotion;
-  const activeSweep = paused ? -1 : sweep;
-  const firstSweepRef = useRef(true);
-
-  useEffect(() => {
-    if (paused) return;
-    const COUNT = NOTE_COLOR_KEYS.length;
-    const STEP_MS = 200;
-    const CYCLE_STEPS = Math.round(5000 / STEP_MS);
-    let step = 0;
-    let intervalId = 0;
-    const tick = () => {
-      setSweep(step < COUNT ? step : -1);
-      step = (step + 1) % CYCLE_STEPS;
-    };
-    const startId = window.setTimeout(
-      () => {
-        firstSweepRef.current = false;
-        tick();
-        intervalId = window.setInterval(tick, STEP_MS);
-      },
-      firstSweepRef.current ? 3000 : 0,
-    );
-    return () => {
-      window.clearTimeout(startId);
-      window.clearInterval(intervalId);
-    };
-  }, [paused]);
 
   return (
     <div className="wall-enter-up pointer-events-none absolute inset-x-0 bottom-6 z-40 flex justify-center">
@@ -752,28 +812,32 @@ function Tray({
       >
         <div className="flex items-end gap-2.5">
           {NOTE_COLOR_KEYS.map((c, i) => (
-            <motion.button
+            <div
               key={c}
-              type="button"
-              onPointerDown={(e) => onPointerDownSticky(e, c)}
-              aria-label={format(t.wall.trayDragAria, { color: c })}
-              animate={{ y: activeSweep === i ? -8 : 0, scale: activeSweep === i ? 1.08 : 1 }}
-              whileHover={{ y: -8, scale: 1.08 }}
-              transition={{ type: "spring", stiffness: 320, damping: 17 }}
-              style={{
-                rotate: (i - mid) * 4,
-                background: NOTE_COLORS[c].bg,
-                boxShadow: "0 5px 12px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.3)",
-                touchAction: "none",
-              }}
-              className="relative h-[46px] w-[46px] shrink-0 cursor-grab rounded-[4px] active:cursor-grabbing"
+              className={paused ? undefined : "wall-tray-wave"}
+              style={paused ? undefined : { animationDelay: `${3 + i * 0.2}s` }}
             >
-              <span
-                aria-hidden
-                className="absolute -top-[5px] left-1/2 h-2.5 w-7 -translate-x-1/2 rounded-[1px]"
-                style={{ background: "rgba(255,255,255,0.32)" }}
-              />
-            </motion.button>
+              <motion.button
+                type="button"
+                onPointerDown={(e) => onPointerDownSticky(e, c)}
+                aria-label={format(t.wall.trayDragAria, { color: c })}
+                whileHover={{ y: -8, scale: 1.08 }}
+                transition={{ type: "spring", stiffness: 320, damping: 17 }}
+                style={{
+                  rotate: (i - mid) * 4,
+                  background: NOTE_COLORS[c].bg,
+                  boxShadow: "0 5px 12px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.3)",
+                  touchAction: "none",
+                }}
+                className="relative h-[46px] w-[46px] shrink-0 cursor-grab rounded-[4px] active:cursor-grabbing"
+              >
+                <span
+                  aria-hidden
+                  className="absolute -top-[5px] left-1/2 h-2.5 w-7 -translate-x-1/2 rounded-[1px]"
+                  style={{ background: "rgba(255,255,255,0.32)" }}
+                />
+              </motion.button>
+            </div>
           ))}
         </div>
       </motion.div>

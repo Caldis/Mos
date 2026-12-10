@@ -1,0 +1,34 @@
+---
+title: Permissions
+description: The purpose of the Accessibility permission and the steps to grant it.
+---
+
+## Purpose of the Accessibility permission
+
+Smooth scrolling and button bindings require the **Accessibility**
+permission: macOS gates the ability to adjust mouse input behind it. Mos
+limits its use of the permission to scroll-wheel and mouse-button
+processing.
+
+## Granting the permission
+
+1. Launch Mos. The app opens a prompt that leads to the permission settings.
+2. Go to **System Settings → Privacy & Security → Accessibility**.
+3. Unlock the panel, then enable the switch next to **Mos**.
+
+Mos detects the grant automatically and starts processing scrolling
+immediately; the app keeps running throughout.
+
+If you turn off Accessibility permission while Mos is running, Mos
+pauses smooth scrolling and button bindings and shows a brief warning.
+Turn the permission back on to resume without restarting Mos.
+
+## Granted yet inactive
+
+After an app update, a move to another folder, or a macOS upgrade, the
+grant occasionally fails: Mos still appears in the permission list, but the
+switch has lost its effect. Mos detects this state, pauses, and guides the
+re-authorization.
+
+[Mos launches but stays inactive](/kb/en/troubleshooting/app-not-working/)
+documents the full recovery steps.

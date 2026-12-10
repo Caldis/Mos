@@ -1,0 +1,43 @@
+---
+title: Sync & Provisioning
+description: Configuration sync across machines, and configuration management through AI agents.
+---
+
+## Export and import
+
+The entire configuration — global settings and the per-app exceptions list —
+exports as a single JSON document:
+
+```bash
+# On the source machine
+mos config export --file mos-config.json
+
+# On each target machine
+mos config import --file mos-config.json
+```
+
+A document that fails validation leaves every existing setting in place,
+and the import ends with an error. Import also works while Mos is closed;
+settings apply on the next launch. Importing on a brand-new machine before
+the first launch is safe: the first start reads the imported values
+directly.
+
+The `--replace` flag performs an exact clone (settings absent from the
+document reset to defaults). The `--lenient` flag skips settings that older
+Mos versions lack.
+
+[CLI Workflows](/kb/en/cli/workflows/) contains the full provisioning
+walkthrough.
+
+## For AI agents
+
+Mos ships a companion skill that supplies AI agents (such as Claude) with
+a safe CLI workflow: read before write, verification after write:
+
+```bash
+mos skill install
+```
+
+The command installs the skill to `~/.claude/skills/mos-cli/`. Agents
+discover every command and setting from `mos --help` and
+`mos schema --json`, so their knowledge matches the installed version.

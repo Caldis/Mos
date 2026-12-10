@@ -1,0 +1,267 @@
+{
+  "commands" : [
+    {
+      "name" : "help",
+      "summary" : "Show help; 'help settings' lists every setting key",
+      "usage" : "help [<command>|settings|exit-codes]"
+    },
+    {
+      "name" : "version",
+      "summary" : "Show app version, build and CLI protocol version",
+      "usage" : "version"
+    },
+    {
+      "name" : "status",
+      "summary" : "Show mode (ipc\/offline), app state, accessibility and config domain",
+      "usage" : "status"
+    },
+    {
+      "name" : "get",
+      "summary" : "Read settings (all global settings when no key is given)",
+      "usage" : "get [<key> ...]"
+    },
+    {
+      "name" : "set",
+      "summary" : "Write settings; validates everything before applying anything",
+      "usage" : "set <key>=<value> ..."
+    },
+    {
+      "name" : "app",
+      "summary" : "Manage per-application exception entries",
+      "usage" : "app list|add|get|set|remove ..."
+    },
+    {
+      "name" : "config",
+      "summary" : "Export or import the full configuration as JSON",
+      "usage" : "config export|import ..."
+    },
+    {
+      "name" : "schema",
+      "summary" : "Machine-readable registry dump (keys, types, ranges, defaults)",
+      "usage" : "schema [--json]"
+    },
+    {
+      "name" : "skill",
+      "summary" : "Install or print the companion agent skill",
+      "usage" : "skill install|print"
+    }
+  ],
+  "protocolVersion" : 1,
+  "settings" : [
+    {
+      "default" : false,
+      "help" : "Launch Mos at login (state lives in macOS login items)",
+      "keyPath" : "general.autoLaunch",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "global"
+    },
+    {
+      "default" : false,
+      "help" : "Hide the menu bar icon",
+      "keyPath" : "general.hideStatusItem",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "global"
+    },
+    {
+      "default" : false,
+      "help" : "Check for updates when the app starts",
+      "keyPath" : "update.checkOnAppStart",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "global"
+    },
+    {
+      "default" : false,
+      "help" : "Include beta versions when checking for updates",
+      "keyPath" : "update.includingBetaVersion",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "global"
+    },
+    {
+      "default" : true,
+      "help" : "Enable smooth scrolling",
+      "keyPath" : "scroll.smooth",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "both"
+    },
+    {
+      "default" : true,
+      "help" : "Enable scroll direction reversal",
+      "keyPath" : "scroll.reverse",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "both"
+    },
+    {
+      "default" : true,
+      "help" : "Reverse the vertical axis (effective while reverse is on)",
+      "keyPath" : "scroll.reverseVertical",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "both"
+    },
+    {
+      "default" : true,
+      "help" : "Reverse the horizontal axis (effective while reverse is on)",
+      "keyPath" : "scroll.reverseHorizontal",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "both"
+    },
+    {
+      "default" : {
+        "code" : 58,
+        "type" : "keyboard"
+      },
+      "help" : "Hold-to-accelerate hotkey; null clears it",
+      "keyPath" : "scroll.dash",
+      "kind" : "hotkey",
+      "nullable" : true,
+      "scope" : "both"
+    },
+    {
+      "default" : {
+        "code" : 56,
+        "type" : "keyboard"
+      },
+      "help" : "Hold-to-toggle-smoothing hotkey; null clears it",
+      "keyPath" : "scroll.toggle",
+      "kind" : "hotkey",
+      "nullable" : true,
+      "scope" : "both"
+    },
+    {
+      "default" : {
+        "code" : 55,
+        "type" : "keyboard"
+      },
+      "help" : "Hold-to-bypass-Mos hotkey; null clears it",
+      "keyPath" : "scroll.block",
+      "kind" : "hotkey",
+      "nullable" : true,
+      "scope" : "both"
+    },
+    {
+      "default" : 33.600000000000001,
+      "help" : "Scroll distance per wheel tick (larger = scrolls farther per tick)",
+      "keyPath" : "scroll.step",
+      "kind" : "double",
+      "nullable" : false,
+      "range" : {
+        "max" : 100,
+        "min" : 0.01
+      },
+      "scope" : "both"
+    },
+    {
+      "default" : 2.7000000000000002,
+      "help" : "Scroll speed multiplier (larger = faster acceleration)",
+      "keyPath" : "scroll.speed",
+      "kind" : "double",
+      "nullable" : false,
+      "range" : {
+        "max" : 10,
+        "min" : 1
+      },
+      "scope" : "both"
+    },
+    {
+      "default" : 4.3499999999999996,
+      "help" : "Scroll animation duration factor (smaller = snappier stop, larger = longer glide)",
+      "keyPath" : "scroll.duration",
+      "kind" : "double",
+      "nullable" : false,
+      "range" : {
+        "max" : 5,
+        "min" : 1
+      },
+      "scope" : "both"
+    },
+    {
+      "default" : 1,
+      "help" : "Residual momentum dead zone (expert; no GUI control, advisory range)",
+      "keyPath" : "scroll.deadZone",
+      "kind" : "double",
+      "nullable" : false,
+      "range" : {
+        "max" : 100,
+        "min" : 0
+      },
+      "scope" : "both"
+    },
+    {
+      "default" : false,
+      "help" : "Emit trackpad-like phase events while smooth scrolling",
+      "keyPath" : "scroll.smoothSimTrackpad",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "both"
+    },
+    {
+      "default" : true,
+      "help" : "Apply smooth scrolling to the vertical axis",
+      "keyPath" : "scroll.smoothVertical",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "both"
+    },
+    {
+      "default" : true,
+      "help" : "Apply smooth scrolling to the horizontal axis",
+      "keyPath" : "scroll.smoothHorizontal",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "both"
+    },
+    {
+      "default" : [
+
+      ],
+      "help" : "Mouse button bindings array (per-app: null restores inheriting the global list)",
+      "keyPath" : "buttons.binding",
+      "kind" : "bindings",
+      "nullable" : false,
+      "scope" : "both"
+    },
+    {
+      "default" : false,
+      "help" : "Allowlist mode: only listed applications get processed",
+      "keyPath" : "application.allowlist",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "global"
+    },
+    {
+      "default" : null,
+      "help" : "Display name shown in the applications list; null resets it",
+      "keyPath" : "displayName",
+      "kind" : "string",
+      "nullable" : true,
+      "scope" : "perApp"
+    },
+    {
+      "default" : true,
+      "help" : "Inherit global scroll settings (false = use this app's own scroll.* values)",
+      "keyPath" : "inherit",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "perApp"
+    },
+    {
+      "default" : null,
+      "help" : "Expert: per-app duration used before the simulated-trackpad lock engages; null unsets it",
+      "keyPath" : "scroll.durationBeforeSimTrackpadLock",
+      "kind" : "double",
+      "nullable" : true,
+      "range" : {
+        "max" : 10,
+        "min" : 0
+      },
+      "scope" : "perApp"
+    }
+  ]
+}

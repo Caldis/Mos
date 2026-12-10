@@ -78,15 +78,15 @@ struct REMOTE_CONTROL_APPLICATION {
 
 /// 默认设置项
 // 常规
+// 纯数据容器: 系统副作用 (登录项/状态栏图标) 由 GeneralOptionsEffects 订阅 .general 组对账执行,
+// 保证非 GUI 进程 (如 CLI 模式) 可安全实例化与赋值
 class OPTIONS_GENERAL_DEFAULT {
-    // 自启
+    // 自启 (不持久化到 UserDefaults, 状态源是系统登录项)
     var autoLaunch = false {
-        willSet {Utils.launchAtStartup(on: newValue)}
         didSet {Options.shared.markChanged(.general)}
     }
     // 隐藏
     var hideStatusItem = false {
-        willSet {newValue ? StatusItemManager.hideStatusItem() : StatusItemManager.showStatusItem()}
         didSet {Options.shared.markChanged(.general)}
     }
 }
@@ -215,4 +215,6 @@ class OPTIONS_APPLICATION_DEFAULT {
 extension Notification.Name {
     /// 辅助功能权限在运行时被撤销
     static let mosAccessibilityPermissionLost = Notification.Name("mosAccessibilityPermissionLost")
+    /// 外部通道 (CLI/IPC) 修改了 Options, 可见的偏好面板应重新同步
+    static let mosOptionsChangedExternally = Notification.Name("mosOptionsChangedExternally")
 }

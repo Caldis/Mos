@@ -107,7 +107,7 @@ export const ko: Translations = {
     latestVersion: "최신 {version}",
     requiresMacos: "macOS 10.13 이상 지원",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "문서",
     language: "언어",
     releases: "릴리스",
     about: "Mos 소개",
@@ -149,7 +149,7 @@ export const ko: Translations = {
   },
   wall: {
     back: "Mos",
-    title: "더 월",
+    title: "방명록",
     tagline: "당신의 생각을 남겨요",
     empty: "첫 번째 메모를 남겨보세요",
     trayHint: "메모지를 벽으로 드래그하세요",

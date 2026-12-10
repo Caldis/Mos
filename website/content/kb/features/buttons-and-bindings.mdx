@@ -1,0 +1,41 @@
+---
+title: Buttons & Bindings
+description: Mouse-button mappings for system actions, custom shortcuts, and app launches.
+---
+
+## Binding types
+
+Preferences → Buttons records a mouse button (with optional modifier keys)
+and attaches an action to it:
+
+- **System actions** — a catalog of built-in macOS actions, including
+  Mission Control, App Exposé, and the media keys.
+- **Custom shortcuts** — replay of a specified key combination.
+- **Open a target** — an application launch, a script run, or a file open.
+
+Each binding supports individual enabling and disabling. Disabled bindings
+remain stored, which preserves alternative configurations.
+
+When a side button is assigned to switch Spaces, Mos handles both the press
+and release. This prevents accidental Back or Forward navigation in a
+browser when you are already at the first or last Space.
+
+## Recording
+
+Click the record button, then press the mouse button (plus optional
+modifiers) intended for the binding. A binding also supports restriction to
+one specific mouse.
+
+## Per-app overrides
+
+An application in the [exceptions list](/kb/en/features/per-app-profiles/)
+supports its own binding list, which replaces the global list while that
+application is frontmost. Removal of the override restores the global
+bindings.
+
+## Logitech devices
+
+Mos recognizes the additional buttons of supported Logitech mice.
+Logitech's own software carries a smooth-scrolling feature of its own;
+disable that feature to avoid conflicts — see
+[Compatibility](/kb/en/faq/compatibility/).

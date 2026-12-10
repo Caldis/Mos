@@ -106,7 +106,7 @@ export const zh: Translations = {
     latestVersion: "最新 {version}",
     requiresMacos: "支持 macOS 10.13 或更高版本",
     github: "GitHub",
-    wiki: "Wiki",
+    kb: "知识库",
     language: "语言",
     releases: "历史版本",
     about: "关于 Mos",

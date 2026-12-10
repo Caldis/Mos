@@ -13,7 +13,8 @@
 - `Mos/Logi/`：Logi/HID++ 集成、设备会话、功能注册、divert、usage registry 和 debug 工具。
 - `Mos/Integration/`：Logi 与应用其他层之间的桥接边界。
 - `Mos/Managers/`：窗口、状态栏、快捷键等应用级单例管理器。
-- `Mos/Options/`：UserDefaults 配置、应用例外规则和持久化模型。
+- `Mos/Options/`：UserDefaults 配置、应用例外规则和持久化模型。`OptionsSchema.swift` 是设置持久化的声明式描述表（readOptions/save 表驱动），`OptionsCodec.swift` 是无状态编解码 helper。
+- `Mos/CLI/`：内嵌 CLI（argv 分发、设置 registry、IPC server/client、离线存储、help 生成、配套 skill 资源）。help/schema 由 `CLIOptionRegistry` 生成；app 内表面仅 `CLIRemoteServer` 的 start/stop（AppDelegate 调用）。CLI 不得触碰 `Mos/ScrollCore/` 热路径类型，Logi 仅经 `LogiCenter`。
 - `Mos/Components/`：可复用 UI 组件，包含 Toast。
 - `Mos/Windows/`：欢迎、介绍、偏好设置和监视器窗口。
 - `MosTests/`：XCTest 测试；`MosTests/LogiTestDoubles/` 存放 Logi 测试替身。

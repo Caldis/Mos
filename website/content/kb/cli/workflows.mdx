@@ -1,0 +1,80 @@
+---
+title: CLI Workflows
+description: Terminal procedures for tuning, per-app profiles and machine provisioning.
+---
+
+This page collects terminal procedures for common tasks. All commands below use the `mos` symlink created in [Mos CLI](/kb/en/cli/index/).
+
+## Read before write
+
+Export the current state first as a baseline for later comparison:
+
+```bash
+mos --json get > mos-before.json
+```
+
+An invalid value leaves every setting unchanged and ends the command with exit code 1.
+
+## Batch tuning
+
+One invocation accepts several settings at once:
+
+```bash
+mos set scroll.speed=3 scroll.duration=3.5
+```
+
+The reply echoes the effective values; a mismatch is immediately visible. With Mos running, the parameters take effect on the next scroll.
+
+## Per-app profiles from the terminal
+
+The terminal configures per-app scrolling behavior directly:
+
+```bash
+# Safari keeps native scrolling
+mos app add /Applications/Safari.app inherit=false scroll.smooth=false
+
+# inspect and adjust later
+mos app list
+mos app get /Applications/Safari.app inherit scroll.smooth
+mos app set /Applications/Safari.app scroll.speed=2
+mos app remove /Applications/Safari.app
+```
+
+`inherit=false` switches the entry to its own `scroll.*` values in place of the global settings.
+
+## Clearing a hotkey
+
+Setting a hotkey to `null` clears it:
+
+```bash
+mos set scroll.dash=null
+```
+
+## Provisioning a new machine
+
+Export the full configuration (settings and per-app entries) on the reference machine:
+
+```bash
+mos config export --file mos-config.json
+```
+
+Import it on the target machine:
+
+```bash
+mos config import --file mos-config.json
+```
+
+Importing before the first launch is safe: the first launch reads the imported values directly. Two optional flags:
+
+- `--replace` performs an exact clone: settings outside the file fall back to defaults, and the file's per-app list replaces the existing one.
+- `--lenient` skips settings that older Mos versions lack, prints a warning, and continues the import.
+
+## Requiring the live app
+
+Some scripts require changes to reach the running instance immediately; `--live` enforces that:
+
+```bash
+mos --live set scroll.smooth=false
+```
+
+Exit code 3 indicates the app is offline; start Mos and retry.

@@ -1,0 +1,53 @@
+---
+title: Per-app Profiles
+description: Independent scrolling behavior for individual applications, including full exclusion.
+---
+
+## The exceptions list
+
+Preferences → Applications holds a list of applications with their own
+scrolling rules. Each entry either **inherits** the global settings or, with
+inherit turned off, adjusts every scrolling setting independently for that
+application — smooth, reverse, step, speed, duration, hotkeys.
+
+To find an app you have already added, type part of its display name into the
+search field at the top of the list. Clear the field to show all entries again.
+
+Typical uses:
+
+- Disabled smoothing for applications that scroll by page or row (PDF
+  readers, terminals, spreadsheet applications); the background is described
+  in [Compatibility](/kb/en/faq/compatibility/).
+- An independent scroll speed for a game or design tool.
+- Direction reversal for a single application.
+
+## Adding applications
+
+Click the add button and pick from **running applications**, or choose the
+application bundle from Finder.
+
+<Callout>
+  Steam places only a shortcut in `/Applications`; the actual game bundle is
+  located under `~/Library/Application Support/Steam/steamapps/common/` (or
+  the configured Steam library folder). Add the application from the bundle
+  path.
+</Callout>
+
+## Allowlist mode
+
+Mos applies to every application in the default mode; the configured entries
+act as exceptions. With the **allowlist** switch enabled, Mos applies to the
+listed applications only. Allowlist mode suits configurations where smoothing
+applies to a small set of programs.
+
+## Button overrides
+
+An entry also supports application-specific mouse-button bindings; see
+[Buttons & Bindings](/kb/en/features/buttons-and-bindings/).
+
+{/* Hidden until CLI ships in a public Mos release:
+## Scripting
+
+The whole list is scriptable: `mos app add/list/set/remove`; see
+[CLI](/kb/en/cli/).
+*/}

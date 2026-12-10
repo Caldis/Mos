@@ -55,7 +55,12 @@ class PreferencesScrollingWithApplicationViewController: NSViewController {
     // Logi divert 用量同步由 LogiUsageBootstrap 的 Options 订阅自动完成 (inherit didSet → .application)
     @IBAction func inheritGlobalSettingClick(_ sender: NSButton) {
         if let vaildContentViewController = currentContentViewController, let validTargetApplication = currentTargetApplication {
-            validTargetApplication.inherit = sender.state.rawValue==0 ? false : true
+            let newInherit = sender.state.rawValue == 0 ? false : true
+            // Copy-on-Fork: 关闭继承时先承接当前全局滚动配置, 避免未改项跳回出厂默认值
+            if validTargetApplication.inherit && !newInherit {
+                validTargetApplication.scroll = Options.shared.scroll
+            }
+            validTargetApplication.inherit = newInherit
             vaildContentViewController.syncViewWithOptions()
         }
     }

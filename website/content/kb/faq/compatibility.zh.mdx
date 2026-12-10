@@ -1,0 +1,34 @@
+---
+title: 兼容性
+description: 已知冲突、支持的系统与环境注意事项。
+---
+
+## 系统要求
+
+Mos 支持 **macOS 10.13 High Sierra 及以上**,适用于任何带滚轮的鼠标。触控板事件按设计原样直通。
+
+## 已知冲突
+
+其他滚动平滑类工具会与 Mos 相互干扰,症状包括双重平滑、滚动跳动与卡顿。
+
+<Callout type="warn">
+  同一时间只运行一个滚轮平滑工具。
+</Callout>
+
+- **SmoothScroll 等同类应用** —— 避免与 Mos 同时运行。
+- **Logitech Options / Options+** —— 罗技鼠标自带平滑滚动功能。在罗技软件中关闭该功能后,Mos 负责全部平滑处理。
+- **浏览器平滑滚动插件** —— 此类插件与 Mos 冲突,禁用相应插件即可消除。
+- **内嵌平滑滚动脚本的网页** —— 部分网站自带滚动动画,与 Mos 冲突;严重情况下页面出现响应迟滞或滚动卡顿。
+- **SteerMouse** —— 旧版本可能在 Mos 运行时于 Microsoft Office 系列应用中触发意外缩放,升级 SteerMouse 即可解决;细节与修复进展见 [issue #37](https://github.com/Caldis/Mos/issues/37)。
+
+## 按页/按行滚动的应用
+
+以整页或整行为单位滚动的应用(PDF 阅读器、部分编辑器)在平滑处理下可能一次跳过多页。处理方式是在例外列表中为该应用禁用平滑滚动;具体步骤与终端命令见[常见问题](/kb/zh/faq/)。
+
+## 黑苹果(OSx86)
+
+部分黑苹果环境中,系统视触控板为普通鼠标。此环境下平滑处理作用于两类设备,触控板与鼠标共用同一套方向设置。
+
+## 远程桌面
+
+Mos 与常见远程控制软件兼容,包括 macOS 屏幕共享、Apple Remote Desktop、TeamViewer、AnyDesk、Parsec、RustDesk、Microsoft Remote Desktop 与各类 VNC。

@@ -1,0 +1,44 @@
+---
+title: Smooth Scrolling
+description: Smooth scrolling behavior and the meaning of each parameter.
+---
+
+## Behavior
+
+A mouse wheel scrolls the page in coarse jumps. With Mos enabled, the page
+moves in continuous motion instead. Trackpad scrolling keeps the system's
+native behavior throughout.
+
+## Parameters
+
+All three parameters are located in Preferences → Scrolling and apply on the
+next scroll gesture:
+
+| Parameter | Effect |
+| --- | --- |
+| **Step** | The base distance a single wheel tick travels. |
+| **Speed** | A multiplier applied on top of the step distance. |
+| **Duration** | The length of the scroll animation. Higher values produce longer, smoother motion; lower values produce faster settling. |
+
+## Axis switches
+
+Smoothing supports single-axis operation: **vertical** and **horizontal**
+smoothing each have an independent switch, located in the smooth option's
+detail popover. Single-axis smoothing suits applications with abnormal
+horizontal scrolling behavior.
+
+## Simulated trackpad
+
+The **simulate trackpad** option lets wheel scrolling trigger trackpad-style
+effects, such as elastic bounce, in applications that reserve them for
+trackpads. The option defaults to off. Turn the option off again in
+applications that scroll abnormally with it enabled.
+
+{/* Hidden until CLI ships in a public Mos release:
+<Callout>
+  Scroll parameters are also readable and writable from the terminal; see
+  [CLI](/kb/en/cli/). The scroll dead zone lives there exclusively: raise it
+  with `mos set scroll.deadZone=2` to suppress tiny residual scrolling after
+  the wheel stops.
+</Callout>
+*/}

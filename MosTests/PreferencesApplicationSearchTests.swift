@@ -48,6 +48,22 @@ final class PreferencesApplicationSearchTests: XCTestCase {
         XCTAssertEqual(controller.tableView.numberOfRows, 2)
     }
 
+    func testExternalChangesRefreshTheListWithoutClearingSearch() {
+        search("browser")
+        XCTAssertEqual(controller.tableView.numberOfRows, 1)
+
+        let addedApp = Application(path: "/Applications/Firefox.app")
+        addedApp.displayName = "Personal Browser"
+        Options.shared.application.applications = EnhanceArray(withArray: [addedApp], matchKey: "path")
+        NotificationCenter.default.post(name: .mosOptionsChangedExternally, object: nil)
+
+        XCTAssertEqual(controller.searchField.stringValue, "browser")
+        XCTAssertEqual(controller.tableView.numberOfRows, 1)
+        controller.tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        controller.removeItemClick(controller.delButton)
+        XCTAssertEqual(Options.shared.application.applications.count, 0)
+    }
+
     func testRemovingAFilteredRowRemovesTheDisplayedApplication() throws {
         search("browser")
         controller.tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)

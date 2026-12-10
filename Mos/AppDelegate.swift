@@ -49,6 +49,8 @@ enum AppRuntime {
     }
 }
 
+// 入口在 main.swift (先拦截 CLI 调用再进入 NSApplicationMain)
+
 struct InputPermissionFeedback {
     enum Prompt: Equatable {
         case welcome
@@ -69,7 +71,7 @@ struct InputPermissionFeedback {
     }
 }
 
-@main
+// 入口在 main.swift (先拦截 CLI 调用再进入 NSApplicationMain)
 class AppDelegate: NSObject, NSApplicationDelegate {
     // 防抖定时器: 显示器参数变化通知
     private var screenChangeTimer: Timer?
@@ -99,6 +101,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         // 读取用户设置
         Options.shared.readOptions()
+
+        // 注册常规设置副作用观察者, 并做首次对账 (readOptions 期间变更通知被抑制)
+        GeneralOptionsEffects.installOptionsObservers()
+        GeneralOptionsEffects.applyAll()
         
         // DEBUG: 直接弹出设置窗口
         #if DEBUG
@@ -178,6 +184,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         guard AppRuntime.shouldRunAppStartupSideEffects else { return }
+        // CLI 端口最早启动 (权限检查之前, onboarding 期间即可用)
+        CLIRemoteServer.shared.start()
         LogiCenter.shared.installBridge(LogiIntegrationBridge.shared)
         ShortcutExecutor.shared.scrollActionPort = ScrollCore.shared
         ShortcutExecutor.shared.modifierFlagsProvider = InputProcessor.shared
@@ -185,6 +193,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         LogiUsageBootstrap.refreshAll()
         InputPermissionMonitor.shared.start()
         UpdateManager.shared.scheduleCheckOnAppStartIfNeeded()
+    }
+
+    // 处理 mos:// 外部预设导入链接 (强校验 + 弹窗二次确认)
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard AppRuntime.shouldRunAppStartupSideEffects, !AppRuntime.isOnboardingPreview else { return }
+        CLIDeeplinkHandler.handle(urls: urls)
     }
 
     // 用户双击打开应用程序
@@ -202,6 +216,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // 关闭前停止滚动处理
     func applicationWillTerminate(_ aNotification: Notification) {
         guard AppRuntime.shouldRunAppStartupSideEffects, !AppRuntime.isOnboardingPreview else { return }
+        CLIRemoteServer.shared.stop()
         DistributedNotificationCenter.default().removeObserver(self)
         CFNotificationCenterRemoveObserver(
             CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque(), tccChange, nil

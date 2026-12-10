@@ -1,0 +1,47 @@
+---
+title: 常见问题
+description: Mos 常见问题的说明与处理方式。
+---
+
+## 按页滚动应用中的多页跳转
+
+部分应用按整页或整行滚动(PDF 阅读器、翻页式应用、Photoshop 的缩放)。开启平滑后,此类应用中单次滚动偶尔会产生大幅跳转。
+
+处理方式有两种:在例外列表中加入该应用并禁用平滑滚动(按页滚动的应用本身依赖离散滚动);或在应用自身设置中改用普通滚动模式(以应用提供该选项为前提)。
+{/* 正式版尚未发布 CLI, 暂隐藏:
+终端命令:
+
+```bash
+mos app add "/Applications/Some App.app" inherit=false scroll.smooth=false
+```
+*/}
+
+## 触控板直通
+
+Mos 仅改变鼠标滚轮;触控板的滚动与手势保持系统原生行为。两类设备的滚动方向可以分开设置。
+
+## 支持的鼠标范围
+
+任何带滚轮的鼠标均可使用 Mos。罗技设备还可在「按键」偏好中获得更深入的按键集成。
+
+## 单个应用内失效的排查
+
+1. 检查**白名单模式**的开关状态与该应用的列表归属。白名单模式下 Mos 仅处理列表内的应用。
+2. 检查**例外列表**中该应用条目的滚动处理开关。
+3. 以上两项排除后,[提交 issue](https://github.com/Caldis/Mos/issues) 反馈。
+
+Steam 游戏的真实安装位置是 `~/Library/Application Support/Steam/steamapps/common/`;/Applications 中的条目仅为快捷方式。请从真实路径(或自定义的 Steam 库目录)添加应用。
+
+{/* 正式版尚未发布 CLI, 暂隐藏:
+## 配置的备份与恢复
+
+CLI 支持完整配置的导出与导入:
+
+```bash
+mos config export --file mos-config.json
+```
+*/}
+
+## 许可与费用
+
+Mos 是自由开源软件,可免费使用。源码、发布版本与问题反馈均在 [GitHub](https://github.com/Caldis/Mos)。

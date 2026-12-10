@@ -28,9 +28,10 @@ class Application: Codable, Equatable {
     var buttons: OPTIONS_BUTTONS_DEFAULT? {
         didSet { Options.shared.markChanged(.application) }
     }
-    // 初始化
-    init(path: String) {
+    // 初始化 (支持 Copy-on-Fork 从当前全局滚动配置初始化)
+    init(path: String, scroll: OPTIONS_SCROLL_DEFAULT = OPTIONS_SCROLL_DEFAULT()) {
         self.path = path
+        self.scroll = scroll
     }
     
     // Codable

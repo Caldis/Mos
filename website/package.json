@@ -4,23 +4,31 @@
   "private": true,
   "scripts": {
     "preinstall": "node scripts/only-npm.mjs",
-    "dev": "next dev --turbopack",
-    "build": "next build && node scripts/prepare-pages-artifact.mjs",
+    "postinstall": "fumadocs-mdx",
+    "dev": "node scripts/dev-with-kb-editor.mjs",
+    "build": "node scripts/verify-kb.mjs && next build && node scripts/gen-kb-md.mjs && node scripts/prepare-pages-artifact.mjs",
     "start": "next start",
     "lint": "eslint .",
     "test:appcast": "node --test scripts/*appcast*.test.mjs",
     "check:ai": "node scripts/verify-ai-readiness.mjs",
+    "check:i18n": "node scripts/verify-i18n-gate.mjs",
     "check:motion": "node scripts/verify-motion-hydration.mjs",
-    "check:wheel": "node scripts/verify-wheel-gesture.mjs"
+    "check:wheel": "node scripts/verify-wheel-gesture.mjs",
+    "check:kb": "node scripts/verify-kb.mjs"
   },
   "dependencies": {
     "framer-motion": "^11.18.2",
+    "fumadocs-core": "^16.15.4",
+    "fumadocs-mdx": "^15.4.0",
+    "fumadocs-ui": "^16.15.4",
     "next": "16.2.7",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
     "swr": "^2.3.0"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.3",
+    "@types/mdx": "^2.0.14",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -30,7 +38,7 @@
     "eslint-config-next": "^16.1.6",
     "markdown-it": "15.0.3",
     "postcss": "^8",
-    "tailwindcss": "^3.4.1",
+    "tailwindcss": "^4.3.3",
     "typescript": "^5"
   },
   "overrides": {

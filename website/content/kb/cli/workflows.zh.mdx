@@ -1,0 +1,80 @@
+---
+title: CLI 工作流
+description: 终端操作指南:参数调整、例外应用配置与新机器批量预配置。
+---
+
+本页收录常见任务的终端操作。以下命令均基于 [Mos CLI](/kb/zh/cli/index/) 中创建的 `mos` 符号链接。
+
+## 先读后写
+
+修改前先导出当前状态,作为后续对照的基准:
+
+```bash
+mos --json get > mos-before.json
+```
+
+存在非法值时,全部设置保持原样,命令以退出码 1 结束。
+
+## 批量调参
+
+一条命令可同时修改多个设置:
+
+```bash
+mos set scroll.speed=3 scroll.duration=3.5
+```
+
+命令回显实际生效值,偏差立即可见。Mos 运行中时,参数在下一次滚动时生效。
+
+## 在终端配置例外应用
+
+终端可直接为单个应用配置独立的滚动行为:
+
+```bash
+# 让 Safari 保持原生滚动
+mos app add /Applications/Safari.app inherit=false scroll.smooth=false
+
+# 之后随时查看与调整
+mos app list
+mos app get /Applications/Safari.app inherit scroll.smooth
+mos app set /Applications/Safari.app scroll.speed=2
+mos app remove /Applications/Safari.app
+```
+
+`inherit=false` 使该条目采用自身的 `scroll.*` 值,替代全局滚动设置。
+
+## 清除热键
+
+热键设为 `null` 即完成清除:
+
+```bash
+mos set scroll.dash=null
+```
+
+## 批量预配置新机器
+
+在基准机器上导出完整配置(全部设置与例外应用):
+
+```bash
+mos config export --file mos-config.json
+```
+
+在目标机器上导入:
+
+```bash
+mos config import --file mos-config.json
+```
+
+首次启动前导入同样安全:应用首次启动直接读取导入结果。两个可选参数:
+
+- `--replace` 执行精确克隆:配置文件之外的设置回落默认值,例外应用列表整体替换。
+- `--lenient` 跳过旧版本 Mos 缺少的设置并输出警告,导入流程继续执行。
+
+## 要求应用在线
+
+部分脚本要求修改立即作用于运行中的实例,此时使用 `--live`:
+
+```bash
+mos --live set scroll.smooth=false
+```
+
+退出码 3 表示 Mos 处于未运行状态,启动应用后重试即可。
