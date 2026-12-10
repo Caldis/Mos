@@ -21,44 +21,8 @@ import {
 } from "@/app/services/wall";
 import { useI18n } from "@/app/i18n/context";
 import { format } from "@/app/i18n/format";
+import { getDtf, relativeTime } from "./noteFormat";
 import { TurnstileWidget, WALL_TURNSTILE_ENABLED } from "./TurnstileWidget";
-
-// Intl formatters are expensive to construct (~0.1–1ms each); with hundreds of
-// placed notes, building them inside render multiplied into a visible stall on
-// every wall re-render. One formatter per language is enough — cache them.
-const rtfCache = new Map<string, Intl.RelativeTimeFormat>();
-function getRtf(lang: string): Intl.RelativeTimeFormat {
-  let f = rtfCache.get(lang);
-  if (!f) {
-    f = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
-    rtfCache.set(lang, f);
-  }
-  return f;
-}
-
-const dtfCache = new Map<string, Intl.DateTimeFormat>();
-function getDtf(lang: string): Intl.DateTimeFormat {
-  let f = dtfCache.get(lang);
-  if (!f) {
-    f = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" });
-    dtfCache.set(lang, f);
-  }
-  return f;
-}
-
-// Localized relative time ("2h ago" / "2小时前") via Intl — no extra i18n keys.
-// Computed at render; runs client-side only (placed notes never render on the server).
-function relativeTime(ms: number, lang: string): string {
-  const rtf = getRtf(lang);
-  const sec = Math.round((ms - Date.now()) / 1000); // negative = past
-  const a = Math.abs(sec);
-  if (a < 60) return rtf.format(sec, "second");
-  if (a < 3600) return rtf.format(Math.round(sec / 60), "minute");
-  if (a < 86400) return rtf.format(Math.round(sec / 3600), "hour");
-  if (a < 2592000) return rtf.format(Math.round(sec / 86400), "day");
-  if (a < 31536000) return rtf.format(Math.round(sec / 2592000), "month");
-  return rtf.format(Math.round(sec / 31536000), "year");
-}
 
 interface StickyNoteProps {
   note: WallNote;
@@ -134,10 +98,10 @@ function Card({
   );
 }
 
-// memo: placed notes receive stable props (note objects keep identity across SWR
-// mutations, callbacks are useCallback'd in wall-client), so wall-level state
-// changes — every compose keystroke, every draft-drag pointermove — no longer
-// re-render all several-hundred placed notes, only the draft.
+// Renders the active compose draft in DOM (and serves as the reference spec for
+// placed-note visual geometry). Placed notes on /wall are GPU-rendered via
+// NotesCanvas.tsx + noteLayout.ts — keep card geometry, typography, tape, and
+// shadow constants aligned with noteLayout.ts / NotesCanvas.tsx when editing styles.
 export const StickyNote = memo(function StickyNote({
   note,
   composing = false,
@@ -264,7 +228,7 @@ export const StickyNote = memo(function StickyNote({
       // its own GPU compositor layer (≈50 viewport-sized layers that iOS re-rasterises
       // on each zoom step). The only thing needing 3D is the tape's rotateX, so the
       // perspective lives on the tape itself (transformPerspective) instead.
-      style={{ x, y, rotate, zIndex: composing ? 60 : 2 }}
+      style={{ x, y, rotate, zIndex: composing ? 60 : 2, contain: composing ? "layout style" : undefined }}
       initial={{ opacity: 0, scale: composing ? 0.6 : 0.7 }}
       animate={{ opacity: 1, scale: dragging ? 1.05 : 1 }}
       exit={composing ? { opacity: 0, scale: 0.66, transition: { duration: 0.16 } } : undefined}

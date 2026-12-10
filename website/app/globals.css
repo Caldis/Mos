@@ -253,6 +253,10 @@ body::before {
     font-family: var(--font-hand), "HandCJKAdjust", var(--font-cjk), "Bradley Hand", "Comic Sans MS", cursive;
   }
 
+  .hero-stroke-in {
+    animation: stroke-in 900ms var(--ease-out) 350ms both;
+  }
+
   /* Wall control entrance: each floating control slides/fades in from its own edge.
      Done in CSS (not framer initial/animate) so it plays reliably under React
      StrictMode's double-mount in dev, identically to production. */
@@ -297,6 +301,18 @@ body::before {
     to { opacity: 1; }
   }
   .wall-stars-in { animation: wall-stars-in 2.4s ease-out both; }
+
+  /* Tray sticky wave sweep: compositor-only CSS animation (replaces 200ms React
+     setInterval + 6 framer springs). 5s cycle with a 400ms lift window per card. */
+  @keyframes wall-tray-wave {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    4% { transform: translate3d(0, -8px, 0) scale(1.08); }
+    9% { transform: translate3d(0, 0, 0) scale(1); }
+  }
+  .wall-tray-wave {
+    animation: wall-tray-wave 5s cubic-bezier(0.22, 1.4, 0.36, 1) infinite;
+    will-change: transform;
+  }
 
   /* Dotted backdrop for the wall canvas. Screen-fixed so the rising wave reads the
      same at any zoom; the note grid sits in the transformed world layer above it. */
@@ -451,7 +467,32 @@ body::before {
   }
 }
 
+/* Pre-paint i18n gate: non-English visitors keep gated copy hidden until React
+   commits the resolved locale, then fade in without flashing English or causing CLS. */
+[data-i18n-gated] {
+  transition: opacity 180ms var(--ease-out);
+}
+
+html[data-i18n-pending] [data-i18n-gated] {
+  visibility: hidden;
+  opacity: 0;
+  transition: none;
+}
+
+html[data-i18n-pending] [data-i18n-gated] .hero-stroke-in,
+html[data-i18n-pending] [data-i18n-gated] .wall-enter-tl,
+html[data-i18n-pending] [data-i18n-gated] .wall-enter-tr {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  [data-i18n-gated] {
+    transition: none;
+  }
+  .hero-stroke-in {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
   .homebrew-highlight {
     animation: none;
     border-color: rgba(255, 255, 255, 0.22);

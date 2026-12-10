@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "test:appcast": "node --test scripts/*appcast*.test.mjs",
     "check:ai": "node scripts/verify-ai-readiness.mjs",
+    "check:i18n": "node scripts/verify-i18n-gate.mjs",
     "check:motion": "node scripts/verify-motion-hydration.mjs",
     "check:wheel": "node scripts/verify-wheel-gesture.mjs",
     "check:kb": "node scripts/verify-kb.mjs"

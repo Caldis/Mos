@@ -82,6 +82,8 @@ export interface UseViewport {
   zoomBy: (factor: number) => void;
   /** Read the current viewport synchronously. */
   get: () => Viewport;
+  /** Subscribe to any tx/ty/scale camera mutation (for demand-driven canvas redraws). */
+  subscribeCamera: (cb: () => void) => () => void;
 }
 
 export function useViewport(opts?: {
@@ -112,23 +114,9 @@ export function useViewport(opts?: {
   // at 0 and keeps the sky at 60fps for parallax that tracks the hand.
   const animating = useMotionValue(0);
 
-  // Zoom-in-flight hint for the world layer (see the interface doc). Keyed off ANY
-  // scale change — interactive pinch/wheel, the wheel smoother, zoom buttons and
-  // programmatic eases (intro fit, draft focus) all re-raster the same way — with a
-  // trailing reset once the scale has been still for a beat.
+  // Kept on the interface for compatibility; placed notes now render via WebGL
+  // NotesCanvas so the DOM world overlay only hosts the active compose draft.
   const worldWillChange = useMotionValue<"auto" | "transform">("auto");
-  useEffect(() => {
-    let timer = 0;
-    const unsub = scale.on("change", () => {
-      if (worldWillChange.get() !== "transform") worldWillChange.set("transform");
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => worldWillChange.set("auto"), 180);
-    });
-    return () => {
-      window.clearTimeout(timer);
-      unsub();
-    };
-  }, [scale, worldWillChange]);
   // Zoom the backdrop about (cx,cy) by an attenuated factor, keeping the star under
   // the cursor fixed — identical zoom-about-a-point math as the notes layer.
   const applyStarZoom = useCallback((cx: number, cy: number, f: number) => {
@@ -173,9 +161,57 @@ export function useViewport(opts?: {
     }
   }, []);
 
-  const size = useCallback(() => {
+  // Cached container rect kept fresh via ResizeObserver so wheel/pointer hot paths
+  // never trigger synchronous layout reads (getBoundingClientRect / clientWidth).
+  const rectRef = useRef({ left: 0, top: 0, w: 0, h: 0 });
+  useEffect(() => {
     const el = containerRef.current;
-    return { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 };
+    if (!el) return;
+    const sync = () => {
+      const r = el.getBoundingClientRect();
+      rectRef.current = { left: r.left, top: r.top, w: el.clientWidth, h: el.clientHeight };
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    window.addEventListener("resize", sync, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, []);
+
+  const size = useCallback(() => {
+    const cached = rectRef.current;
+    if (cached.w && cached.h) return { w: cached.w, h: cached.h };
+    const el = containerRef.current;
+    if (!el) return { w: 0, h: 0 };
+    const r = el.getBoundingClientRect();
+    const next = { left: r.left, top: r.top, w: el.clientWidth, h: el.clientHeight };
+    if (next.w && next.h) rectRef.current = next;
+    return { w: next.w, h: next.h };
+  }, []);
+
+  // Demand-driven camera listeners (NotesCanvas, Minimap) so resting frames cost 0 CPU.
+  const camListenersRef = useRef<Set<() => void>>(new Set());
+  const emitCamera = useCallback(() => {
+    for (const cb of camListenersRef.current) cb();
+  }, []);
+  useEffect(() => {
+    const u1 = tx.on("change", emitCamera);
+    const u2 = ty.on("change", emitCamera);
+    const u3 = scale.on("change", emitCamera);
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
+  }, [tx, ty, scale, emitCamera]);
+  const subscribeCamera = useCallback((cb: () => void) => {
+    camListenersRef.current.add(cb);
+    return () => {
+      camListenersRef.current.delete(cb);
+    };
   }, []);
 
   // Pan clamp: a large world may pan until its far edge is `over` past the
@@ -417,9 +453,9 @@ export function useViewport(opts?: {
       e.preventDefault();
       stopAnims();
       onUserInteractRef.current?.();
-      const rect = el.getBoundingClientRect();
-      const cx = e.clientX - rect.left;
-      const cy = e.clientY - rect.top;
+      const cached = rectRef.current;
+      const cx = e.clientX - cached.left;
+      const cy = e.clientY - cached.top;
       // Classify per GESTURE, not per event: ctrl/⌘+wheel is a trackpad pinch; a
       // purely-vertical chunky wheel locks the whole gesture to zoom (per product
       // choice, no modifier needed); everything else pans (trackpad swipe, keeping
@@ -465,11 +501,11 @@ export function useViewport(opts?: {
 
     const pinchState = () => {
       const [a, b] = [...pts.values()];
-      const rect = el.getBoundingClientRect();
+      const cached = rectRef.current;
       return {
         dist: Math.hypot(a.x - b.x, a.y - b.y),
-        cx: (a.x + b.x) / 2 - rect.left,
-        cy: (a.y + b.y) / 2 - rect.top,
+        cx: (a.x + b.x) / 2 - cached.left,
+        cy: (a.y + b.y) / 2 - cached.top,
       };
     };
 
@@ -539,8 +575,9 @@ export function useViewport(opts?: {
       fitToBounds,
       zoomBy,
       get,
+      subscribeCamera,
     }),
-    [tx, ty, scale, panning, starScale, starOffX, starOffY, animating, worldWillChange, screenToWorld, worldToScreen, visibleWorldRect, setViewport, animateTo, fitToBounds, zoomBy, get],
+    [tx, ty, scale, panning, starScale, starOffX, starOffY, animating, worldWillChange, screenToWorld, worldToScreen, visibleWorldRect, setViewport, animateTo, fitToBounds, zoomBy, get, subscribeCamera],
   );
 }
 

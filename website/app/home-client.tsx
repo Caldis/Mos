@@ -127,7 +127,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
         <FlowField className="absolute inset-0" />
       </div>
 
-      <header className="fixed left-0 right-0 top-0 z-50 px-4 sm:px-6">
+      <header data-i18n-gated="" className="fixed left-0 right-0 top-0 z-50 px-4 sm:px-6">
         <nav
           className="mx-auto mt-4 flex max-w-6xl items-center justify-between rounded-2xl border border-white/[0.06] px-4 py-2.5 backdrop-blur-xl sm:mt-5 sm:px-5"
           style={{
@@ -181,7 +181,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
         </nav>
       </header>
 
-      <main id="content" className="mx-auto max-w-5xl px-4 sm:px-6">
+      <main id="content" data-i18n-gated="" className="mx-auto max-w-5xl px-4 sm:px-6">
         {/* ---------- hero (English) ---------- */}
         <section className="flex min-h-[100dvh] flex-col justify-center pt-28 sm:pt-36">
           <motion.h1
@@ -204,7 +204,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
                   pathLength={1}
                   strokeDasharray={1}
                   strokeDashoffset={1}
-                  style={{ animation: "stroke-in 900ms var(--ease-out) 350ms both" }}
+                  className="hero-stroke-in"
                 />
               </svg>
             </span>
