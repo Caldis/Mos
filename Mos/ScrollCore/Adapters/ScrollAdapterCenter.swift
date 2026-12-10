@@ -179,7 +179,7 @@ final class ScrollAdapterCenter {
                 for: .defaultTap
             )
             tap.onRestart = {
-                ScrollPoster.shared.stop(.TrackingEnd)
+                ScrollCore.shared.interruptScrollOutput()
             }
             // 闸门关闭时 keeper 不应自动恢复 tap
             tap.shouldRestart = { ScrollAdapterCenter.shared.isGateOpen }
@@ -248,7 +248,7 @@ final class ScrollAdapterCenter {
         let center = ScrollAdapterCenter.shared
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // 系统禁用了 tap: 标记闸门关闭, 由标准路径接手, 下一次窗口内滚动重新启用
-            ScrollPoster.shared.stop(.TrackingEnd)
+            ScrollCore.shared.interruptScrollOutput()
             center.closeGate()
             return Unmanaged.passUnretained(event)
         }

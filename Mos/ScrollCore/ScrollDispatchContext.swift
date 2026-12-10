@@ -153,6 +153,14 @@ final class ScrollDispatchContext {
         }
     }
 
+    func enqueuePinchEvents(_ events: [PinchGesture.OutputEvent]) {
+        postQueue.async {
+            for output in events {
+                output.event.postToPid(output.pid)
+            }
+        }
+    }
+
     private func postGestureCompanions(for snapshot: PostingSnapshot) {
         let pid = snapshot.targetPID
         let sender = snapshot.event.getIntegerValueField(TrackpadEventField.sender)

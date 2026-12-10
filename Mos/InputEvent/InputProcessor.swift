@@ -126,6 +126,14 @@ class InputProcessor: ModifierFlagsProviding {
 
         // Down 事件: 完整匹配 (type + code + modifiers + deviceFilter)
         let key = TriggerKey(type: event.type, code: event.code)
+        var isKeyboardRepeat: Bool {
+            guard event.type == .keyboard, case .cgEvent(let cgEvent) = event.source else { return false }
+            return cgEvent.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        }
+        // A held key repeats independently of whether its original modifiers are still held.
+        if case .mosScroll(role: .pinch)? = activeBindings[key]?.action, isKeyboardRepeat {
+            return .consumed
+        }
         guard let binding = ButtonUtils.shared.getBestMatchingBinding(for: event) else {
             return .passthrough
         }
@@ -133,6 +141,10 @@ class InputProcessor: ModifierFlagsProviding {
                 named: binding.systemShortcutName,
                 binding: binding
               ) else {
+            return .passthrough
+        }
+
+        if case .mosScroll(role: .pinch) = action, isKeyboardRepeat {
             return .passthrough
         }
 

@@ -38,6 +38,8 @@ class ScrollCore: ScrollActionPort {
     private var mosDashActionCount = 0
     private var mosToggleActionCount = 0
     private var mosBlockActionCount = 0
+    private var mosPinchActionCount = 0
+    private var pinchGesture = PinchGesture()
     // 例外应用数据
     var application: Application?
     var currentApplication: Application? // 用于区分按下热键及抬起时的作用目标
@@ -68,7 +70,7 @@ class ScrollCore: ScrollActionPort {
         _ = refcon
         // Tap 被系统禁用或重启边界时，强制清理 poster 上下文并失效历史异步帧
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            ScrollPoster.shared.stop(.TrackingEnd)
+            ScrollCore.shared.interruptScrollOutput()
             return Unmanaged.passUnretained(event)
         }
         if type != .scrollWheel {
@@ -123,6 +125,17 @@ class ScrollCore: ScrollActionPort {
         case .adapter(let adapterRoute):
             targetRunningApplication = adapterRoute.application
             adapterSink = adapterRoute.sink
+        }
+        if mosPinchActionCount > 0, hasVerticalDelta {
+            if let pid = targetRunningApplication?.processIdentifier, pid > 0,
+               let output = pinchGesture.advance(by: scrollEvent.Y.usableValue, at: event.location, to: pid) {
+                if output.startsGesture {
+                    ScrollPoster.shared.stop(.TrackingEnd)
+                }
+                ScrollDispatchContext.shared.enqueuePinchEvents(output.events)
+                return nil
+            }
+            endPinchGesture()
         }
         // 获取列表中应用程序的列外设置信息
         ScrollCore.shared.application = ScrollUtils.shared.getTargetApplication(from: targetRunningApplication)
@@ -266,7 +279,7 @@ class ScrollCore: ScrollActionPort {
     private var hidToggleHeldCode: UInt16?
     private var hidBlockHeldCode: UInt16?
 
-    func handleMosScrollAction(role: ScrollRole, isDown: Bool) {
+    func handleMosScrollAction(role: MosScrollActionKind, isDown: Bool) {
         assertMainThread()
         switch role {
         case .dash:
@@ -278,7 +291,23 @@ class ScrollCore: ScrollActionPort {
         case .block:
             mosBlockActionCount = updatedActionCount(mosBlockActionCount, isDown: isDown)
             refreshBlockState()
+        case .pinch:
+            mosPinchActionCount = updatedActionCount(mosPinchActionCount, isDown: isDown)
+            if mosPinchActionCount == 0 {
+                endPinchGesture()
+            }
         }
+    }
+
+    private func endPinchGesture() {
+        if let event = pinchGesture.end() {
+            ScrollDispatchContext.shared.enqueuePinchEvents([event])
+        }
+    }
+
+    func interruptScrollOutput() {
+        endPinchGesture()
+        ScrollPoster.shared.stop(.TrackingEnd)
     }
 
     private func updatedActionCount(_ count: Int, isDown: Bool) -> Int {
@@ -454,7 +483,8 @@ class ScrollCore: ScrollActionPort {
     
     // MARK: - 鼠标事件处理
     let mouseLeftEventCallBack: CGEventTapCallBack = { (proxy, type, event, refcon) in
-        // 如果点击左键则停止滚动
+        // 如果点击左键则结束当前手势并停止滚动
+        ScrollCore.shared.endPinchGesture()
         ScrollPoster.shared.stop()
         return nil
     }
@@ -475,7 +505,7 @@ class ScrollCore: ScrollActionPort {
                 for: .defaultTap
             )
             scrollEventInterceptor?.onRestart = {
-                ScrollPoster.shared.stop(.TrackingEnd)
+                ScrollCore.shared.interruptScrollOutput()
             }
             hotkeyEventInterceptor = try Interceptor(
                 event: hotkeyEventMask,
@@ -514,6 +544,8 @@ class ScrollCore: ScrollActionPort {
         mosDashActionCount = 0
         mosToggleActionCount = 0
         mosBlockActionCount = 0
+        mosPinchActionCount = 0
+        endPinchGesture()
         currentApplication = nil
         refreshDashState()
         refreshToggleState()

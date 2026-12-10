@@ -3,9 +3,9 @@ import XCTest
 
 /// 记录端口调用的测试替身, 证明 ShortcutExecutor 经协议派发, 不依赖 ScrollCore 具体类型。
 private final class FakeScrollActionPort: ScrollActionPort {
-    struct Call: Equatable { let role: ScrollRole; let isDown: Bool }
+    struct Call: Equatable { let role: MosScrollActionKind; let isDown: Bool }
     var calls: [Call] = []
-    func handleMosScrollAction(role: ScrollRole, isDown: Bool) {
+    func handleMosScrollAction(role: MosScrollActionKind, isDown: Bool) {
         calls.append(Call(role: role, isDown: isDown))
     }
 }
@@ -48,6 +48,40 @@ final class ScrollActionPortTests: XCTestCase {
         XCTAssertEqual(fake.calls, [
             .init(role: .dash, isDown: true),
             .init(role: .dash, isDown: false)
+        ])
+    }
+
+    func testPinchBindingIgnoresKeyboardRepeatAndReleasesAfterModifiersChange() throws {
+        let fake = FakeScrollActionPort()
+        ShortcutExecutor.shared.scrollActionPort = fake
+        let savedBindings = Options.shared.buttons.binding
+        defer {
+            Options.shared.buttons.binding = savedBindings
+            ButtonUtils.shared.invalidateCache()
+        }
+
+        let code: UInt16 = 6 // Z
+        let down = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true))
+        down.flags = .maskAlternate
+        let trigger = RecordedEvent(from: down)
+        Options.shared.buttons.binding = [
+            ButtonBinding(triggerEvent: trigger, systemShortcutName: "mosScrollPinch", isEnabled: true)
+        ]
+        ButtonUtils.shared.invalidateCache()
+
+        let repeated = try XCTUnwrap(down.copy())
+        repeated.flags = []
+        repeated.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+        let up = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false))
+        up.flags = []
+
+        let processor = InputProcessor()
+        XCTAssertEqual(processor.process(InputEvent(fromCGEvent: down)), .consumed)
+        XCTAssertEqual(processor.process(InputEvent(fromCGEvent: repeated)), .consumed)
+        XCTAssertEqual(processor.process(InputEvent(fromCGEvent: up)), .consumed)
+        XCTAssertEqual(fake.calls, [
+            .init(role: .pinch, isDown: true),
+            .init(role: .pinch, isDown: false)
         ])
     }
 
