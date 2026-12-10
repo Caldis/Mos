@@ -54,7 +54,6 @@ enum MosScrollActionKind {
     case dash
     case toggle
     case block
-    case pinch
 
     init?(shortcutIdentifier: String) {
         switch shortcutIdentifier {
@@ -64,10 +63,19 @@ enum MosScrollActionKind {
             self = .toggle
         case "mosScrollBlock":
             self = .block
-        case "mosScrollPinch":
-            self = .pinch
         default:
             return nil
+        }
+    }
+
+    var role: ScrollRole {
+        switch self {
+        case .dash:
+            return .dash
+        case .toggle:
+            return .toggle
+        case .block:
+            return .block
         }
     }
 }
@@ -76,7 +84,7 @@ enum ResolvedAction {
     case customKey(code: UInt16, modifiers: UInt64)
     case customMouseButton(buttonNumber: UInt16, modifiers: UInt64)
     case mouseButton(kind: MouseButtonActionKind)
-    case mosScroll(role: MosScrollActionKind)
+    case mosScroll(role: ScrollRole)
     case systemShortcut(identifier: String)
     case logiAction(identifier: String)
     case openTarget(payload: OpenTargetPayload)
@@ -261,7 +269,7 @@ class ShortcutExecutor {
             return .mouseButton(kind: kind)
         }
         if let scrollAction = MosScrollActionKind(shortcutIdentifier: shortcutName) {
-            return .mosScroll(role: scrollAction)
+            return .mosScroll(role: scrollAction.role)
         }
         if shortcutName.hasPrefix("logi") {
             return .logiAction(identifier: shortcutName)

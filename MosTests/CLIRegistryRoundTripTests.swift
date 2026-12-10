@@ -87,27 +87,6 @@ final class CLIRegistryRoundTripTests: XCTestCase {
         }
     }
 
-    func testPinchActionRoundTripsThroughButtonBindings() throws {
-        let entry = setting("buttons.binding")
-        let trigger = RecordedEvent(type: .mouse, code: 3, modifiers: 0, deviceFilter: nil)
-        let binding = ButtonBinding(triggerEvent: trigger, systemShortcutName: "mosScrollPinch", isEnabled: true)
-        let encoded = try JSONEncoder().encode([binding])
-        let json = try JSONSerialization.jsonObject(with: encoded)
-        let canonical = try CLIOptionRegistry.validate(jsonValue: json, for: entry).get()
-        XCTAssertNil(store.writeValue(canonical, for: entry))
-
-        let saved = try JSONSerialization.data(withJSONObject: store.readValue(for: entry))
-        let restored = try XCTUnwrap(JSONDecoder().decode([ButtonBinding].self, from: saved).first)
-        XCTAssertEqual(restored.id, binding.id)
-        XCTAssertEqual(restored.triggerEvent, trigger)
-        XCTAssertTrue(restored.isEnabled)
-        guard case .mosScroll(role: .pinch)? = ShortcutExecutor.shared.resolveAction(
-            named: restored.systemShortcutName, binding: restored
-        ) else {
-            return XCTFail("Expected the restored binding to resolve as pinch")
-        }
-    }
-
     /// bindings 写入保留既有 blob 中的未知元素 (未来版本数据不丢)
     func testBindingsWritePreservesUnknownElements() {
         let unknownElement: [String: Any] = ["futureField": "keep-me", "id": "F0000000-0000-0000-0000-000000000000"]

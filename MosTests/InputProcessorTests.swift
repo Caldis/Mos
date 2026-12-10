@@ -420,7 +420,7 @@ final class InputProcessorTests: XCTestCase {
     }
 
     func testResolveAction_mosScrollActionsAreStateful() {
-        for identifier in ["mosScrollDash", "mosScrollToggle", "mosScrollBlock", "mosScrollPinch"] {
+        for identifier in ["mosScrollDash", "mosScrollToggle", "mosScrollBlock"] {
             guard let action = ShortcutExecutor.shared.resolveAction(named: identifier) else {
                 return XCTFail("Expected \(identifier) action to resolve")
             }

@@ -20,7 +20,12 @@ struct PinchGesture {
 
     private static let magnificationField = CGEventField(rawValue: 113)!
     private static let zoomSubtype: Int64 = 8
+    private static let shortcutModifiers: CGEventFlags = [.maskCommand, .maskShift, .maskControl, .maskAlternate, .maskSecondaryFn]
     private var target: Target?
+
+    static func matchesModifiers(_ flags: CGEventFlags) -> Bool {
+        flags.intersection(shortcutModifiers) == .maskCommand
+    }
 
     mutating func advance(by wheelDelta: Double, at location: CGPoint, to pid: pid_t)
         -> (events: [OutputEvent], startsGesture: Bool)? {

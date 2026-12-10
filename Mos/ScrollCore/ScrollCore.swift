@@ -38,7 +38,6 @@ class ScrollCore: ScrollActionPort {
     private var mosDashActionCount = 0
     private var mosToggleActionCount = 0
     private var mosBlockActionCount = 0
-    private var mosPinchActionCount = 0
     private var pinchGesture = PinchGesture()
     // 例外应用数据
     var application: Application?
@@ -126,8 +125,12 @@ class ScrollCore: ScrollActionPort {
             targetRunningApplication = adapterRoute.application
             adapterSink = adapterRoute.sink
         }
-        if mosPinchActionCount > 0, hasVerticalDelta {
-            if let pid = targetRunningApplication?.processIdentifier, pid > 0,
+        // 获取列表中应用程序的列外设置信息
+        ScrollCore.shared.application = ScrollUtils.shared.getTargetApplication(from: targetRunningApplication)
+        if hasVerticalDelta {
+            if PinchGesture.matchesModifiers(event.flags),
+               ScrollCore.shared.application != nil || !Options.shared.application.allowlist,
+               let pid = targetRunningApplication?.processIdentifier, pid > 0,
                let output = pinchGesture.advance(by: scrollEvent.Y.usableValue, at: event.location, to: pid) {
                 if output.startsGesture {
                     ScrollPoster.shared.stop(.TrackingEnd)
@@ -137,8 +140,6 @@ class ScrollCore: ScrollActionPort {
             }
             endPinchGesture()
         }
-        // 获取列表中应用程序的列外设置信息
-        ScrollCore.shared.application = ScrollUtils.shared.getTargetApplication(from: targetRunningApplication)
         // 平滑/翻转
         var enableSmooth = false,
             enableSmoothVertical = false,
@@ -279,7 +280,7 @@ class ScrollCore: ScrollActionPort {
     private var hidToggleHeldCode: UInt16?
     private var hidBlockHeldCode: UInt16?
 
-    func handleMosScrollAction(role: MosScrollActionKind, isDown: Bool) {
+    func handleMosScrollAction(role: ScrollRole, isDown: Bool) {
         assertMainThread()
         switch role {
         case .dash:
@@ -291,11 +292,6 @@ class ScrollCore: ScrollActionPort {
         case .block:
             mosBlockActionCount = updatedActionCount(mosBlockActionCount, isDown: isDown)
             refreshBlockState()
-        case .pinch:
-            mosPinchActionCount = updatedActionCount(mosPinchActionCount, isDown: isDown)
-            if mosPinchActionCount == 0 {
-                endPinchGesture()
-            }
         }
     }
 
@@ -394,6 +390,9 @@ class ScrollCore: ScrollActionPort {
         // 跳过 Mos 合成事件, 避免 executeCustom 的 flagsChanged 误触发 dash/toggle/block
         if event.getIntegerValueField(.eventSourceUserData) == MosEventMarker.syntheticCustom {
             return nil  // listenOnly tap 返回值无影响
+        }
+        if type == .flagsChanged, !PinchGesture.matchesModifiers(event.flags) {
+            ScrollCore.shared.endPinchGesture()
         }
         if type == .keyDown || type == .flagsChanged || type == .otherMouseDown,
            ScrollCore.shared.shouldDeferToMosScrollButtonBinding(event) {
@@ -544,7 +543,6 @@ class ScrollCore: ScrollActionPort {
         mosDashActionCount = 0
         mosToggleActionCount = 0
         mosBlockActionCount = 0
-        mosPinchActionCount = 0
         endPinchGesture()
         currentApplication = nil
         refreshDashState()

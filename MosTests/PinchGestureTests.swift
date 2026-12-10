@@ -3,6 +3,16 @@ import Cocoa
 @testable import Mos_Debug
 
 final class PinchGestureTests: XCTestCase {
+    func testShortcutMatchesCommandAloneAmongShortcutModifiers() {
+        XCTAssertTrue(PinchGesture.matchesModifiers(.maskCommand))
+        XCTAssertTrue(PinchGesture.matchesModifiers([.maskCommand, .maskAlphaShift]))
+        XCTAssertFalse(PinchGesture.matchesModifiers([]))
+        XCTAssertFalse(PinchGesture.matchesModifiers(.maskShift))
+        for modifier: CGEventFlags in [.maskShift, .maskControl, .maskAlternate, .maskSecondaryFn] {
+            XCTAssertFalse(PinchGesture.matchesModifiers([.maskCommand, modifier]))
+        }
+    }
+
     func testWheelProducesAppKitMagnifyPhasesAtOriginalLocation() throws {
         var gesture = PinchGesture()
         let anchor = CGPoint(x: 120, y: 250)
