@@ -562,8 +562,7 @@ final class WelcomeArtworkView: NSView {
         vectorHostLayer.addSublayer(squircle)
         squircleLayer = squircle
 
-        // 2. Native rounded-rect clip container (NO CALayer.mask -> eliminates nested mask offscreen passes
-        //    that contend with macOS WindowServer hardware cursor compositing over translucent windows).
+        // 2. Clip the emblem to the plate's rounded corners without nesting another layer mask.
         let emblemClip = CALayer()
         emblemClip.frame = plateRect
         emblemClip.cornerRadius = IconSpec.plateCornerRadius * s
@@ -845,7 +844,7 @@ final class WelcomeArtworkView: NSView {
         emblemContent.addSublayer(mintPuck)
         mintPuckLayer = mintPuck
 
-        // 2h. Exact silhouette wireframe contours (zero dynamic shadow blurs for smooth 60fps cursor compositing).
+        // 2h. Trace the silhouette with wireframe strokes that have no dynamic shadow blur.
         let wireHost = CALayer()
         wireHost.frame = rootBounds
         wireHost.opacity = 0
