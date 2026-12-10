@@ -15,6 +15,8 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         window.title = "Mos"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        // AppKit's window transition can briefly drop the cursor as the custom intro starts.
+        window.animationBehavior = .none
         window.isMovableByWindowBackground = true
         window.isOpaque = false
         window.backgroundColor = .clear

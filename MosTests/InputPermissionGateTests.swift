@@ -403,6 +403,12 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
         XCTAssertFalse(state.update(authorized: true))
     }
 
+    func testWelcomeWindowSkipsSystemOrderingAnimation() throws {
+        let controller = WelcomeWindowController()
+        let window = try XCTUnwrap(controller.window)
+        XCTAssertEqual(window.animationBehavior, .none)
+    }
+
     func testWelcomeLayoutHasNoAmbiguityAcrossStatesAndAppearances() {
         let controller = WelcomeViewController(initialAuthorized: false)
         let window = NSWindow(
@@ -605,14 +611,13 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
             return
         }
 
-        // Recursively inspect every CAAnimation in the artwork hierarchy (including masks)
-        // to prove zero model-vs-toValue jumps AND zero nested CALayer.mask offscreen passes.
+        // Check the artwork's animation endpoints and mask hierarchy, including animations on masks.
         var totalAnimationCount = 0
         var act1MaxEndOffset: CFTimeInterval = 0
 
         func auditAnimations(on layer: CALayer, insideMask: Bool = false) {
             if layer.mask != nil {
-                XCTAssertFalse(insideMask, "Nested CALayer.mask detected; keep masks flat to avoid WindowServer cursor flicker")
+                XCTAssertFalse(insideMask, "Artwork layers must keep a flat mask hierarchy")
             }
             if let keys = layer.animationKeys() {
                 for key in keys {
