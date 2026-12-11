@@ -173,13 +173,13 @@ class ScrollCore: ScrollActionPort {
         lastScrollTargetRunningApplication = targetRunningApplication
         application = ScrollUtils.shared.getTargetApplication(from: targetRunningApplication)
         let targetAppChanged = application != previousApplication
-        reconcileHotkeyStatesForScroll(
+        let scrollModifiers = reconcileHotkeyStatesForScroll(
             event: event,
             application: application,
             syncPosterShifting: !targetAppChanged
         )
         if hasVerticalDelta {
-            if PinchGesture.matchesModifiers(event.flags),
+            if PinchGesture.matchesModifiers(scrollModifiers),
                application != nil || !Options.shared.application.allowlist,
                let pid = targetRunningApplication?.processIdentifier, pid > 0,
                let output = pinchGesture.advance(
@@ -455,11 +455,12 @@ class ScrollCore: ScrollActionPort {
 
     /// Reconciles CGEventTap hotkey states against the scroll event's live modifier flags and
     /// active non-modifier/mouse holds so dropped or malformed releases cannot latch scroll modes.
+    @discardableResult
     func reconcileHotkeyStatesForScroll(
         event: CGEvent,
         application targetApplication: Application?,
         syncPosterShifting: Bool = true
-    ) {
+    ) -> CGEventFlags {
         let rawScrollModifiers = event.flags.intersection(Self.trackedModifierMasks)
         // Clear any deferred modifier once the scroll event flags no longer contain it.
         deferredCGModifierFlags.formIntersection(rawScrollModifiers)
@@ -510,6 +511,7 @@ class ScrollCore: ScrollActionPort {
         }
         defer { suppressPosterShiftingSync = previousSuppress }
         refreshHotkeyStates(for: targetApplication, useExplicitTarget: true)
+        return effectiveScrollModifiers
     }
 
     private func isCGMouseButtonPressed(_ buttonNumber: UInt16, in pressedMask: Int) -> Bool {

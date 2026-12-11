@@ -1,6 +1,6 @@
 import Cocoa
 
-/// Converts mouse wheel deltas into a magnification gesture anchored at the first wheel event.
+/// Converts mouse wheel deltas into a magnification gesture.
 struct PinchGesture {
     struct OutputEvent {
         let event: CGEvent
@@ -23,7 +23,12 @@ struct PinchGesture {
     private static let magnificationField = CGEventField(rawValue: 113)!
     private static let zoomSubtype: Int64 = 8
     private static let shortcutModifiers: CGEventFlags = [.maskCommand, .maskShift, .maskControl, .maskAlternate, .maskSecondaryFn]
+    private let createEvent: () -> CGEvent?
     private var target: Target?
+
+    init(createEvent: @escaping () -> CGEvent? = { CGEvent(source: nil) }) {
+        self.createEvent = createEvent
+    }
 
     static func matchesModifiers(_ flags: CGEventFlags) -> Bool {
         flags.intersection(shortcutModifiers) == .maskCommand
@@ -76,9 +81,13 @@ struct PinchGesture {
 
     // AppKit decodes magnify phases from the same private Quartz gesture fields as phased trackpad scrolling.
     private func makeEvent(_ phase: Phase, magnification: Double = 0, target: Target) -> OutputEvent? {
-        guard let event = CGEvent(source: nil), let type = CGEventType.appKitGesture else { return nil }
+        guard let event = createEvent(), let type = CGEventType.appKitGesture else { return nil }
         event.type = type
-        event.location = target.location
+        // HID posting moves the cursor to event.location. Keep the location
+        // sampled by CGEvent at creation time for HID events.
+        if !target.usesHIDTap {
+            event.location = target.location
+        }
         event.flags = []
         event.setIntegerValueField(TrackpadEventField.gestureSubtype, value: Self.zoomSubtype)
         event.setIntegerValueField(TrackpadEventField.gesturePhase, value: phase.rawValue)

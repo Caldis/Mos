@@ -91,6 +91,29 @@ final class PinchGestureTests: XCTestCase {
         XCTAssertEqual(events[1].magnification, expm1(0.03), accuracy: 0.000001)
     }
 
+    func testHIDGestureDoesNotReplaceTheLiveCursorLocationWithItsAnchor() throws {
+        for bundleID in ["com.google.Chrome", "com.tencent.xinWeChat"] {
+            let anchor = CGPoint(x: 60, y: 80)
+            var cursor = anchor
+            var gesture = PinchGesture {
+                let event = CGEvent(source: nil)
+                event?.location = cursor
+                return event
+            }
+            _ = try XCTUnwrap(gesture.advance(by: 3, at: anchor, to: 101, bundleIdentifier: bundleID))
+
+            let changedLocation = CGPoint(x: 110, y: 160)
+            cursor = changedLocation
+            let change = try XCTUnwrap(gesture.advance(by: 3, at: changedLocation, to: 101))
+            XCTAssertEqual(change.events.map { $0.event.location }, [changedLocation])
+
+            let releasedLocation = CGPoint(x: 140, y: 170)
+            cursor = releasedLocation
+            let ended = try XCTUnwrap(gesture.end())
+            XCTAssertEqual(ended.event.location, releasedLocation)
+        }
+    }
+
     func testInvalidDeltaDoesNotStartGesture() {
         var gesture = PinchGesture()
         XCTAssertNil(gesture.advance(by: 0, at: .zero, to: 101))
