@@ -50,6 +50,7 @@ final class ScrollDispatchContext {
     // The active series belongs to the process and sender that received its first companion.
     private var gestureCompanions = TrackpadGestureCompanions()
     private var gestureDestination: (pid: pid_t, sender: Int64)?
+    private var hidPinchDelivery = HIDPinchDelivery()
     // TTL 仅作为 enqueue 投递时的兜底安全网, 不用于快照创建门控
     // 需覆盖最长惯性减速阶段 (通常 1-3s, 极端 ~5s)
 #if DEBUG
@@ -154,15 +155,35 @@ final class ScrollDispatchContext {
     }
 
     func enqueuePinchEvents(_ events: [PinchGesture.OutputEvent]) {
-        postQueue.async {
+        postQueue.async { [self] in
+            // Resolve the current cursor's window once per HID batch, off the input tap.
+            let destination = events.contains(where: \.usesHIDTap) ? Self.currentHIDDestination() : nil
             for output in events {
                 if output.usesHIDTap {
+                    guard self.hidPinchDelivery.canDeliver(output, to: destination?.pid),
+                          let destination else { continue }
+                    output.event.location = destination.location
                     output.event.post(tap: .cghidEventTap)
                 } else {
                     output.event.postToPid(output.pid)
                 }
             }
         }
+    }
+
+    private static func currentHIDDestination() -> (pid: pid_t, location: CGPoint)? {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]],
+              let cursor = CGEvent(source: nil)?.location else { return nil }
+        // Quartz lists windows front to back; an overlapping window must win.
+        for window in windows {
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds),
+                  frame.contains(cursor) else { continue }
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t else { return nil }
+            return (pid, cursor)
+        }
+        return nil
     }
 
     private func postGestureCompanions(for snapshot: PostingSnapshot) {

@@ -114,6 +114,46 @@ final class PinchGestureTests: XCTestCase {
         }
     }
 
+    func testHIDDeliveryDropsOldEndWhenWheelTargetsAnotherApp() throws {
+        var gesture = PinchGesture()
+        var delivery = HIDPinchDelivery()
+        let chrome = try XCTUnwrap(gesture.advance(
+            by: 3, at: .zero, to: 101, bundleIdentifier: "com.google.Chrome"
+        ))
+        XCTAssertTrue(chrome.events.allSatisfy { delivery.canDeliver($0, to: 101) })
+
+        let wechat = try XCTUnwrap(gesture.advance(
+            by: 3, at: .zero, to: 102, bundleIdentifier: "com.tencent.xinWeChat"
+        ))
+        XCTAssertEqual(wechat.events.map(\.phase), [.ended, .began, .changed])
+        XCTAssertEqual(wechat.events.map { delivery.canDeliver($0, to: 102) }, [false, true, true])
+        XCTAssertTrue(delivery.canDeliver(try XCTUnwrap(gesture.end()), to: 102))
+    }
+
+    func testHIDDeliveryDoesNotSendOrphanedPhasesAfterLeavingTarget() throws {
+        var gesture = PinchGesture()
+        var delivery = HIDPinchDelivery()
+        let opening = try XCTUnwrap(gesture.advance(
+            by: 3, at: .zero, to: 101, bundleIdentifier: "com.tencent.xinWeChat"
+        ))
+        XCTAssertTrue(opening.events.allSatisfy { delivery.canDeliver($0, to: 101) })
+
+        let update = try XCTUnwrap(gesture.advance(by: 3, at: .zero, to: 101))
+        XCTAssertFalse(delivery.canDeliver(update.events[0], to: 102))
+        XCTAssertFalse(delivery.canDeliver(update.events[0], to: 101))
+        XCTAssertFalse(delivery.canDeliver(try XCTUnwrap(gesture.end()), to: 101))
+    }
+
+    func testHIDEndIsDroppedIfPointerLeavesBeforeCommandRelease() throws {
+        var gesture = PinchGesture()
+        var delivery = HIDPinchDelivery()
+        let opening = try XCTUnwrap(gesture.advance(
+            by: 3, at: .zero, to: 101, bundleIdentifier: "com.tencent.xinWeChat"
+        ))
+        XCTAssertTrue(opening.events.allSatisfy { delivery.canDeliver($0, to: 101) })
+        XCTAssertFalse(delivery.canDeliver(try XCTUnwrap(gesture.end()), to: 102))
+    }
+
     func testInvalidDeltaDoesNotStartGesture() {
         var gesture = PinchGesture()
         XCTAssertNil(gesture.advance(by: 0, at: .zero, to: 101))

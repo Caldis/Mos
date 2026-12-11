@@ -6,6 +6,7 @@ struct PinchGesture {
         let event: CGEvent
         let pid: pid_t
         let usesHIDTap: Bool
+        let phase: Phase
     }
 
     private struct Target {
@@ -14,7 +15,7 @@ struct PinchGesture {
         let usesHIDTap: Bool
     }
 
-    private enum Phase: Int64 {
+    enum Phase: Int64 {
         case began = 1
         case changed = 2
         case ended = 4
@@ -83,8 +84,8 @@ struct PinchGesture {
     private func makeEvent(_ phase: Phase, magnification: Double = 0, target: Target) -> OutputEvent? {
         guard let event = createEvent(), let type = CGEventType.appKitGesture else { return nil }
         event.type = type
-        // HID posting moves the cursor to event.location. Keep the location
-        // sampled by CGEvent at creation time for HID events.
+        // HID posting moves the cursor. The posting queue supplies the live
+        // position after checking which application owns the destination.
         if !target.usesHIDTap {
             event.location = target.location
         }
@@ -92,6 +93,28 @@ struct PinchGesture {
         event.setIntegerValueField(TrackpadEventField.gestureSubtype, value: Self.zoomSubtype)
         event.setIntegerValueField(TrackpadEventField.gesturePhase, value: phase.rawValue)
         event.setDoubleValueField(Self.magnificationField, value: magnification)
-        return OutputEvent(event: event, pid: target.pid, usesHIDTap: target.usesHIDTap)
+        return OutputEvent(event: event, pid: target.pid, usesHIDTap: target.usesHIDTap, phase: phase)
+    }
+}
+
+/// Tracks only gestures whose began event was delivered to the intended process.
+struct HIDPinchDelivery {
+    private var activePID: pid_t?
+
+    mutating func canDeliver(_ output: PinchGesture.OutputEvent, to windowPID: pid_t?) -> Bool {
+        guard windowPID == output.pid else {
+            if activePID == output.pid { activePID = nil }
+            return false
+        }
+        switch output.phase {
+        case .began:
+            activePID = output.pid
+        case .changed:
+            guard activePID == output.pid else { return false }
+        case .ended:
+            guard activePID == output.pid else { return false }
+            activePID = nil
+        }
+        return true
     }
 }
