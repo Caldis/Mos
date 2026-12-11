@@ -11,7 +11,7 @@ struct PinchGesture {
     private struct Target {
         let pid: pid_t
         let location: CGPoint
-        let isChrome: Bool
+        let usesHIDTap: Bool
     }
 
     private enum Phase: Int64 {
@@ -45,13 +45,16 @@ struct PinchGesture {
             return ([changed], false)
         }
 
-        let destination = Target(pid: pid, location: location, isChrome: Self.isChrome(bundleIdentifier))
+        let isChrome = Self.isChrome(bundleIdentifier)
+        // Let the WindowServer route these gestures to Chrome and WeChat's image viewer.
+        let usesHIDTap = isChrome || bundleIdentifier == "com.tencent.xinWeChat"
+        let destination = Target(pid: pid, location: location, usesHIDTap: usesHIDTap)
         guard let began = makeEvent(.began, target: destination) else { return nil }
 
         var opening = [began]
         // Chrome accumulates scale until it passes 1.5 or 0.667. Keep the
         // first update below the threshold so the actual wheel delta crosses it.
-        if destination.isChrome, abs(logScale) >= 0.00001 {
+        if isChrome, abs(logScale) >= 0.00001 {
             let threshold = log(logScale > 0 ? 1.5 : 0.667)
             let primingMagnification = expm1(threshold - logScale / 2)
             guard let priming = makeEvent(.changed, magnification: primingMagnification, target: destination) else { return nil }
@@ -80,6 +83,6 @@ struct PinchGesture {
         event.setIntegerValueField(TrackpadEventField.gestureSubtype, value: Self.zoomSubtype)
         event.setIntegerValueField(TrackpadEventField.gesturePhase, value: phase.rawValue)
         event.setDoubleValueField(Self.magnificationField, value: magnification)
-        return OutputEvent(event: event, pid: target.pid, usesHIDTap: target.isChrome)
+        return OutputEvent(event: event, pid: target.pid, usesHIDTap: target.usesHIDTap)
     }
 }

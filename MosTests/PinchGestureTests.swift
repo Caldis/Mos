@@ -25,6 +25,7 @@ final class PinchGestureTests: XCTestCase {
         let output = first.events + next.events + [end]
         XCTAssertEqual(output.map { $0.pid }, [101, 101, 101, 101])
         XCTAssertTrue(output.allSatisfy { $0.event.location == anchor && $0.event.flags.isEmpty })
+        XCTAssertFalse(output.contains(where: \.usesHIDTap))
 
         let events = try output.map { try XCTUnwrap(NSEvent(cgEvent: $0.event)) }
         XCTAssertEqual(events.map(\.type), [.magnify, .magnify, .magnify, .magnify])
@@ -75,6 +76,19 @@ final class PinchGestureTests: XCTestCase {
             XCTAssertTrue(next.events[0].usesHIDTap)
             XCTAssertEqual(gesture.end()?.usesHIDTap, true)
         }
+    }
+
+    func testWeChatGestureUsesHIDTapWithRegularMagnification() throws {
+        var gesture = PinchGesture()
+        let first = try XCTUnwrap(gesture.advance(
+            by: 3, at: .zero, to: 101, bundleIdentifier: "com.tencent.xinWeChat"
+        ))
+        let end = try XCTUnwrap(gesture.end())
+        let output = first.events + [end]
+        XCTAssertTrue(output.allSatisfy(\.usesHIDTap))
+        let events = try output.map { try XCTUnwrap(NSEvent(cgEvent: $0.event)) }
+        XCTAssertEqual(events.map(\.phase), [.began, .changed, .ended])
+        XCTAssertEqual(events[1].magnification, expm1(0.03), accuracy: 0.000001)
     }
 
     func testInvalidDeltaDoesNotStartGesture() {

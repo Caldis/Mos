@@ -157,7 +157,6 @@ final class ScrollDispatchContext {
         postQueue.async {
             for output in events {
                 if output.usesHIDTap {
-                    // Let the WindowServer route the gesture to Chrome's content view.
                     output.event.post(tap: .cghidEventTap)
                 } else {
                     output.event.postToPid(output.pid)
