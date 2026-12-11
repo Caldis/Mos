@@ -63,11 +63,13 @@ final class WelcomeViewController: NSViewController {
     override func loadView() {
         let root = NSView(frame: NSRect(origin: .zero, size: WelcomeWindowController.windowSize))
         root.wantsLayer = true
+        root.layer?.masksToBounds = true
         view = root
 
         backdropView.translatesAutoresizingMaskIntoConstraints = false
         contentStage.translatesAutoresizingMaskIntoConstraints = false
         contentStage.wantsLayer = true
+        contentStage.layer?.masksToBounds = true
 
         root.addSubview(backdropView)
         root.addSubview(contentStage)
@@ -255,8 +257,8 @@ final class WelcomeViewController: NSViewController {
         actionDock.addArrangedSubview(footerStatus)
 
         NSLayoutConstraint.activate([
-            actionButton.heightAnchor.constraint(equalToConstant: 36),
-            actionButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 248),
+            actionButton.heightAnchor.constraint(equalToConstant: WelcomeActionButton.defaultSize.height),
+            actionButton.widthAnchor.constraint(greaterThanOrEqualToConstant: WelcomeActionButton.defaultSize.width),
             actionButton.widthAnchor.constraint(lessThanOrEqualTo: actionDock.widthAnchor),
             footerStatus.widthAnchor.constraint(equalTo: actionDock.widthAnchor)
         ])
@@ -281,10 +283,11 @@ final class WelcomeViewController: NSViewController {
         hasPlayedEntrance = true
         view.layoutSubtreeIfNeeded()
 
-        // Act 1 -> Act 2: Overscanned obsidian canvas contracts into the hero squircle while the
-        // icon drafts from blueprint guides -> core wireframe -> 3D colored strokes -> neon glow, then glides up.
+        // Act 1 -> Act 2: Overscanned indigo canvas contracts into the hero plate while the
+        // icon drafts from blueprint guides -> silhouette wireframe -> frosted acrylic fill & relief ->
+        // mint capstone spring drop, then glides up cleanly.
         let introDelay: CFTimeInterval = 0.25
-        let flightDelay: CFTimeInterval = 2.88
+        let flightDelay: CFTimeInterval = 3.60
         let flightDuration: CFTimeInterval = 1.06
         let centerOffsetY = (contentStage.bounds.midY + 14) - artwork.frame.midY
         backdropView.playHeroGlowTransition(
