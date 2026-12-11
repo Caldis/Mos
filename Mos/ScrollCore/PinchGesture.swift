@@ -5,11 +5,13 @@ struct PinchGesture {
     struct OutputEvent {
         let event: CGEvent
         let pid: pid_t
+        let usesHIDTap: Bool
     }
 
     private struct Target {
         let pid: pid_t
         let location: CGPoint
+        let isChrome: Bool
     }
 
     private enum Phase: Int64 {
@@ -27,26 +29,40 @@ struct PinchGesture {
         flags.intersection(shortcutModifiers) == .maskCommand
     }
 
-    mutating func advance(by wheelDelta: Double, at location: CGPoint, to pid: pid_t)
+    private static func isChrome(_ bundleIdentifier: String?) -> Bool {
+        guard let bundleIdentifier else { return false }
+        return bundleIdentifier == "com.google.Chrome" || bundleIdentifier.hasPrefix("com.google.Chrome.")
+    }
+
+    mutating func advance(by wheelDelta: Double, at location: CGPoint, to pid: pid_t, bundleIdentifier: String? = nil)
         -> (events: [OutputEvent], startsGesture: Bool)? {
         guard wheelDelta.isFinite, wheelDelta != 0 else { return nil }
         // Equal travel in opposite directions produces reciprocal scale factors.
-        let magnification = expm1(min(0.2, max(-0.2, wheelDelta * 0.01)))
+        let logScale = min(0.2, max(-0.2, wheelDelta * 0.01))
+        let magnification = expm1(logScale)
         if let destination = target, destination.pid == pid {
             guard let changed = makeEvent(.changed, magnification: magnification, target: destination) else { return nil }
             return ([changed], false)
         }
 
-        let destination = Target(pid: pid, location: location)
-        guard let began = makeEvent(.began, target: destination),
-              let changed = makeEvent(.changed, magnification: magnification, target: destination) else { return nil }
+        let destination = Target(pid: pid, location: location, isChrome: Self.isChrome(bundleIdentifier))
+        guard let began = makeEvent(.began, target: destination) else { return nil }
 
-        var events: [OutputEvent] = []
-        if let ended = end() { events.append(ended) }
-        events.append(began)
-        events.append(changed)
+        var opening = [began]
+        // Chrome accumulates scale until it passes 1.5 or 0.667. Keep the
+        // first update below the threshold so the actual wheel delta crosses it.
+        if destination.isChrome, abs(logScale) >= 0.00001 {
+            let threshold = log(logScale > 0 ? 1.5 : 0.667)
+            let primingMagnification = expm1(threshold - logScale / 2)
+            guard let priming = makeEvent(.changed, magnification: primingMagnification, target: destination) else { return nil }
+            opening.append(priming)
+        }
+        guard let changed = makeEvent(.changed, magnification: magnification, target: destination) else { return nil }
+        opening.append(changed)
+
+        if let ended = end() { opening.insert(ended, at: 0) }
         target = destination
-        return (events, true)
+        return (opening, true)
     }
 
     mutating func end() -> OutputEvent? {
@@ -64,6 +80,6 @@ struct PinchGesture {
         event.setIntegerValueField(TrackpadEventField.gestureSubtype, value: Self.zoomSubtype)
         event.setIntegerValueField(TrackpadEventField.gesturePhase, value: phase.rawValue)
         event.setDoubleValueField(Self.magnificationField, value: magnification)
-        return OutputEvent(event: event, pid: target.pid)
+        return OutputEvent(event: event, pid: target.pid, usesHIDTap: target.isChrome)
     }
 }

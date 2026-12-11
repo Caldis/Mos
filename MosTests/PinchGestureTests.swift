@@ -48,6 +48,35 @@ final class PinchGestureTests: XCTestCase {
         XCTAssertEqual(output.events.compactMap { NSEvent(cgEvent: $0.event)?.phase }, [.ended, .began, .changed])
     }
 
+    func testChromeFirstWheelDeltaCrossesThresholdInBothDirections() throws {
+        for wheelDelta in [1.0, -1.0, 20.0, -20.0] {
+            var gesture = PinchGesture()
+            let first = try XCTUnwrap(gesture.advance(
+                by: wheelDelta, at: .zero, to: 101, bundleIdentifier: "com.google.Chrome"
+            ))
+            XCTAssertTrue(first.events.allSatisfy(\.usesHIDTap))
+            let events = try first.events.map { try XCTUnwrap(NSEvent(cgEvent: $0.event)) }
+            XCTAssertEqual(events.map(\.phase), [.began, .changed, .changed])
+            let primingScale = Float(1 + events[1].magnification)
+            let wheelScale = Float(1 + events[2].magnification)
+            XCTAssertGreaterThan(primingScale, 0.667)
+            XCTAssertLessThan(primingScale, 1.5)
+            if wheelDelta > 0 {
+                XCTAssertGreaterThan(primingScale * wheelScale, 1.5)
+            } else {
+                XCTAssertLessThan(primingScale * wheelScale, 0.667)
+            }
+            XCTAssertEqual(1 + events[2].magnification, exp(wheelDelta * 0.01), accuracy: 0.000001)
+
+            let next = try XCTUnwrap(gesture.advance(
+                by: wheelDelta, at: .zero, to: 101, bundleIdentifier: "com.google.Chrome"
+            ))
+            XCTAssertEqual(next.events.count, 1)
+            XCTAssertTrue(next.events[0].usesHIDTap)
+            XCTAssertEqual(gesture.end()?.usesHIDTap, true)
+        }
+    }
+
     func testInvalidDeltaDoesNotStartGesture() {
         var gesture = PinchGesture()
         XCTAssertNil(gesture.advance(by: 0, at: .zero, to: 101))

@@ -156,7 +156,12 @@ final class ScrollDispatchContext {
     func enqueuePinchEvents(_ events: [PinchGesture.OutputEvent]) {
         postQueue.async {
             for output in events {
-                output.event.postToPid(output.pid)
+                if output.usesHIDTap {
+                    // Let the WindowServer route the gesture to Chrome's content view.
+                    output.event.post(tap: .cghidEventTap)
+                } else {
+                    output.event.postToPid(output.pid)
+                }
             }
         }
     }

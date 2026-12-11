@@ -131,7 +131,12 @@ class ScrollCore: ScrollActionPort {
             if PinchGesture.matchesModifiers(event.flags),
                ScrollCore.shared.application != nil || !Options.shared.application.allowlist,
                let pid = targetRunningApplication?.processIdentifier, pid > 0,
-               let output = pinchGesture.advance(by: scrollEvent.Y.usableValue, at: event.location, to: pid) {
+               let output = pinchGesture.advance(
+                by: scrollEvent.Y.usableValue,
+                at: event.location,
+                to: pid,
+                bundleIdentifier: targetRunningApplication?.bundleIdentifier
+               ) {
                 if output.startsGesture {
                     ScrollPoster.shared.stop(.TrackingEnd)
                 }
