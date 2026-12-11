@@ -22,6 +22,37 @@ final class ScrollDispatchContextTests: XCTestCase {
         super.tearDown()
     }
 
+    func testInterruptedPinchDropsQueuedUpdatesAndEndsOnlyDeliveredGesture() throws {
+        let began = expectation(description: "first gesture began")
+        let drained = expectation(description: "pinch queue drained")
+        let resumePosting = DispatchSemaphore(value: 0)
+        var posted: [(pid_t, PinchGesture.Phase)] = []
+        let context = ScrollDispatchContext { output in
+            posted.append((output.pid, output.phase))
+            if output.pid == 101, output.phase == .began {
+                began.fulfill()
+                _ = resumePosting.wait(timeout: .now() + 5)
+            }
+        }
+        defer { resumePosting.signal() }
+        var gesture = PinchGesture()
+        let opening = try XCTUnwrap(gesture.advance(by: 3, at: .zero, to: 101))
+        context.enqueuePinchEvents(opening.events)
+        wait(for: [began], timeout: 2)
+
+        // This batch contains the first gesture's end and a second, queued gesture.
+        let switched = try XCTUnwrap(gesture.advance(by: 3, at: .zero, to: 102))
+        context.enqueuePinchEvents(switched.events)
+        context.invalidatePinchUpdates()
+        context.enqueuePinchEvents([try XCTUnwrap(gesture.end())])
+        resumePosting.signal()
+        context.afterPendingAdapterOutput { drained.fulfill() }
+        wait(for: [drained], timeout: 2)
+
+        XCTAssertEqual(posted.map { $0.0 }, [101, 101])
+        XCTAssertEqual(posted.map { $0.1 }, [.began, .ended])
+    }
+
     // MARK: - 辅助: 创建 CGEvent
 
     private func makeScrollEvent() -> CGEvent? {

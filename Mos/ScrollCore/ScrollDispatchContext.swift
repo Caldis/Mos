@@ -37,6 +37,7 @@ final class ScrollDispatchContext {
         var eventTemplate: CGEvent?
         var targetPID: pid_t = 0
         var generation: UInt64 = 0
+        var pinchGeneration: UInt64 = 0
         var updatedAt: CFTimeInterval = 0.0
         var route: Route = .process
         /// 最近一次适配器会话的输出端, 会话上下文清理后仍保留, 用于结束其进行中的手势
@@ -50,7 +51,8 @@ final class ScrollDispatchContext {
     // The active series belongs to the process and sender that received its first companion.
     private var gestureCompanions = TrackpadGestureCompanions()
     private var gestureDestination: (pid: pid_t, sender: Int64)?
-    private var hidPinchDelivery = HIDPinchDelivery()
+    private var pinchDelivery = PinchDelivery()
+    private let deliverPinchEvent: (PinchGesture.OutputEvent) -> Void
     // TTL 仅作为 enqueue 投递时的兜底安全网, 不用于快照创建门控
     // 需覆盖最长惯性减速阶段 (通常 1-3s, 极端 ~5s)
 #if DEBUG
@@ -68,9 +70,13 @@ final class ScrollDispatchContext {
 #endif
 
 #if DEBUG
-    init() {}
+    init(deliverPinchEvent: @escaping (PinchGesture.OutputEvent) -> Void = ScrollDispatchContext.postPinchEvent) {
+        self.deliverPinchEvent = deliverPinchEvent
+    }
 #else
-    private init() {}
+    private init() {
+        deliverPinchEvent = Self.postPinchEvent
+    }
 #endif
 
     @discardableResult
@@ -154,20 +160,43 @@ final class ScrollDispatchContext {
         }
     }
 
+    func invalidatePinchUpdates() {
+        os_unfair_lock_lock(&lock)
+        state.pinchGeneration &+= 1
+        os_unfair_lock_unlock(&lock)
+    }
+
+    private var pinchGeneration: UInt64 {
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        return state.pinchGeneration
+    }
+
     func enqueuePinchEvents(_ events: [PinchGesture.OutputEvent]) {
+        let generation = pinchGeneration
         postQueue.async { [self] in
+            guard generation == self.pinchGeneration || events.contains(where: { $0.phase == .ended }) else { return }
             // Resolve the current cursor's window once per HID batch, off the input tap.
             let destination = events.contains(where: \.usesHIDTap) ? Self.currentHIDDestination() : nil
             for output in events {
+                // An interrupted batch can still contain an end for a gesture that reached the app.
+                guard output.phase == .ended || generation == self.pinchGeneration else { continue }
+                let windowPID = output.usesHIDTap ? destination?.pid : output.pid
+                guard self.pinchDelivery.canDeliver(output, to: windowPID) else { continue }
                 if output.usesHIDTap {
-                    guard self.hidPinchDelivery.canDeliver(output, to: destination?.pid),
-                          let destination else { continue }
+                    guard let destination else { continue }
                     output.event.location = destination.location
-                    output.event.post(tap: .cghidEventTap)
-                } else {
-                    output.event.postToPid(output.pid)
                 }
+                self.deliverPinchEvent(output)
             }
+        }
+    }
+
+    private static func postPinchEvent(_ output: PinchGesture.OutputEvent) {
+        if output.usesHIDTap {
+            output.event.post(tap: .cghidEventTap)
+        } else {
+            output.event.postToPid(output.pid)
         }
     }
 

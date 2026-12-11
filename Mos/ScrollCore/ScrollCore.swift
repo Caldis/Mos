@@ -361,8 +361,13 @@ class ScrollCore: ScrollActionPort {
     }
 
     func interruptScrollOutput() {
-        endPinchGesture()
+        interruptPinchGesture()
         ScrollPoster.shared.stop(.TrackingEnd)
+    }
+
+    private func interruptPinchGesture() {
+        ScrollDispatchContext.shared.invalidatePinchUpdates()
+        endPinchGesture()
     }
 
     private func updatedActionCount(_ count: Int, isDown: Bool) -> Int {
@@ -699,7 +704,7 @@ class ScrollCore: ScrollActionPort {
         _ = proxy
         _ = refcon
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            ScrollCore.shared.endPinchGesture()
+            ScrollCore.shared.interruptPinchGesture()
             ScrollCore.shared.clearCGHotkeyStates()
             return nil
         }
@@ -707,7 +712,7 @@ class ScrollCore: ScrollActionPort {
         if event.getIntegerValueField(.eventSourceUserData) == MosEventMarker.syntheticCustom {
             return nil  // listenOnly tap 返回值无影响
         }
-        if type == .flagsChanged, !PinchGesture.matchesModifiers(event.flags) {
+        if PinchGesture.shouldEnd(on: type, event: event) {
             ScrollCore.shared.endPinchGesture()
         }
         return ScrollCore.shared.handleHotkeyCGEvent(type: type, event: event)
@@ -804,7 +809,7 @@ class ScrollCore: ScrollActionPort {
     // MARK: - 鼠标事件处理
     let mouseLeftEventCallBack: CGEventTapCallBack = { (proxy, type, event, refcon) in
         // 如果点击左键则结束当前手势并停止滚动
-        ScrollCore.shared.endPinchGesture()
+        ScrollCore.shared.interruptPinchGesture()
         ScrollPoster.shared.stop()
         return nil
     }
@@ -835,7 +840,7 @@ class ScrollCore: ScrollActionPort {
                 for: .listenOnly
             )
             hotkeyEventInterceptor?.onRestart = {
-                ScrollCore.shared.endPinchGesture()
+                ScrollCore.shared.interruptPinchGesture()
                 ScrollCore.shared.clearCGHotkeyStates()
             }
             mouseEventInterceptor = try Interceptor(
@@ -869,7 +874,7 @@ class ScrollCore: ScrollActionPort {
         mosDashActionCount = 0
         mosToggleActionCount = 0
         mosBlockActionCount = 0
-        endPinchGesture()
+        interruptPinchGesture()
         lastScrollTargetRunningApplication = nil
         nonModifierHotkeyCacheDirty = true
         refreshHotkeyStates()

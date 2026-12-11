@@ -35,6 +35,13 @@ struct PinchGesture {
         flags.intersection(shortcutModifiers) == .maskCommand
     }
 
+    static func shouldEnd(on type: CGEventType, event: CGEvent) -> Bool {
+        if type == .flagsChanged { return !matchesModifiers(event.flags) }
+        return type == .keyUp
+            && KeyCode.getKeyMask(event.keyCode) == .maskCommand
+            && !event.flags.contains(.maskCommand)
+    }
+
     private static func isChrome(_ bundleIdentifier: String?) -> Bool {
         guard let bundleIdentifier else { return false }
         return bundleIdentifier == "com.google.Chrome" || bundleIdentifier.hasPrefix("com.google.Chrome.")
@@ -98,7 +105,7 @@ struct PinchGesture {
 }
 
 /// Tracks only gestures whose began event was delivered to the intended process.
-struct HIDPinchDelivery {
+struct PinchDelivery {
     private var activePID: pid_t?
 
     mutating func canDeliver(_ output: PinchGesture.OutputEvent, to windowPID: pid_t?) -> Bool {

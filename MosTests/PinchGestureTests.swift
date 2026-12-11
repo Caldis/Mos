@@ -13,6 +13,20 @@ final class PinchGestureTests: XCTestCase {
         }
     }
 
+    func testCommandKeyUpEndsPinchOnlyAfterBothCommandKeysAreReleased() throws {
+        for code in [KeyCode.commandL, KeyCode.commandR] {
+            let release = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false))
+            release.flags = []
+            XCTAssertTrue(PinchGesture.shouldEnd(on: .keyUp, event: release))
+            release.flags = .maskCommand
+            XCTAssertFalse(PinchGesture.shouldEnd(on: .keyUp, event: release))
+        }
+        let shiftRelease = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: KeyCode.shiftL, keyDown: false))
+        shiftRelease.flags = []
+        XCTAssertFalse(PinchGesture.shouldEnd(on: .keyUp, event: shiftRelease))
+        XCTAssertTrue(PinchGesture.shouldEnd(on: .flagsChanged, event: shiftRelease))
+    }
+
     func testWheelProducesAppKitMagnifyPhasesAtOriginalLocation() throws {
         var gesture = PinchGesture()
         let anchor = CGPoint(x: 120, y: 250)
@@ -116,7 +130,7 @@ final class PinchGestureTests: XCTestCase {
 
     func testHIDDeliveryDropsOldEndWhenWheelTargetsAnotherApp() throws {
         var gesture = PinchGesture()
-        var delivery = HIDPinchDelivery()
+        var delivery = PinchDelivery()
         let chrome = try XCTUnwrap(gesture.advance(
             by: 3, at: .zero, to: 101, bundleIdentifier: "com.google.Chrome"
         ))
@@ -132,7 +146,7 @@ final class PinchGestureTests: XCTestCase {
 
     func testHIDDeliveryDoesNotSendOrphanedPhasesAfterLeavingTarget() throws {
         var gesture = PinchGesture()
-        var delivery = HIDPinchDelivery()
+        var delivery = PinchDelivery()
         let opening = try XCTUnwrap(gesture.advance(
             by: 3, at: .zero, to: 101, bundleIdentifier: "com.tencent.xinWeChat"
         ))
@@ -146,7 +160,7 @@ final class PinchGestureTests: XCTestCase {
 
     func testHIDEndIsDroppedIfPointerLeavesBeforeCommandRelease() throws {
         var gesture = PinchGesture()
-        var delivery = HIDPinchDelivery()
+        var delivery = PinchDelivery()
         let opening = try XCTUnwrap(gesture.advance(
             by: 3, at: .zero, to: 101, bundleIdentifier: "com.tencent.xinWeChat"
         ))
