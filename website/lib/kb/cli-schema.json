@@ -136,7 +136,7 @@
     },
     {
       "default" : {
-        "code" : 55,
+        "code" : 59,
         "type" : "keyboard"
       },
       "help" : "Hold-to-bypass-Mos hotkey; null clears it",

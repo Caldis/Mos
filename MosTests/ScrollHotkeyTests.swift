@@ -191,7 +191,22 @@ final class ScrollHotkeyTests: XCTestCase {
         XCTAssertEqual(defaults.toggle?.type, .keyboard)
         XCTAssertEqual(defaults.toggle?.code, KeyCode.shiftL)
         XCTAssertEqual(defaults.block?.type, .keyboard)
-        XCTAssertEqual(defaults.block?.code, KeyCode.commandL)
+        XCTAssertEqual(defaults.block?.code, KeyCode.controlL)
+    }
+
+    func testDefaultHotkeysMatchOnlyTheirOwnModifierFamily() throws {
+        let defaults = OPTIONS_SCROLL_DEFAULT()
+        let bindings = [
+            (try XCTUnwrap(defaults.dash), [KeyCode.optionL, KeyCode.optionR]),
+            (try XCTUnwrap(defaults.toggle), [KeyCode.shiftL, KeyCode.shiftR]),
+            (try XCTUnwrap(defaults.block), [KeyCode.controlL, KeyCode.controlR])
+        ]
+        let modifierKeys = bindings.flatMap { $0.1 } + [KeyCode.commandL, KeyCode.commandR]
+        for (hotkey, ownKeys) in bindings {
+            for keyCode in modifierKeys {
+                XCTAssertEqual(hotkey.matchesModifierKeyCode(keyCode), ownKeys.contains(keyCode))
+            }
+        }
     }
 
     // MARK: - matchesModifierKeyCode (左右修饰键视为同一热键, #840)
