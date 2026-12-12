@@ -27,12 +27,6 @@ export function baseOptions(lang: string): BaseLayoutProps {
       ),
       url: `/kb/${lang}/`,
     },
-    links: [
-      {
-        text: lang === "zh" ? "返回主站" : "Mos home",
-        url: "/",
-      },
-    ],
     themeSwitch: { enabled: false },
   };
 }
