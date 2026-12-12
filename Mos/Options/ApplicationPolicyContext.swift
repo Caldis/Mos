@@ -87,6 +87,67 @@ struct PolicyContext: Equatable {
     }
 }
 
+/// Shared O(1) application identity index backed by `Options.shared.application.applications`.
+/// Rebuilt lazily whenever `.application` changes, eliminating linear scans on scroll/input hot paths.
+final class ApplicationIndex {
+    static let shared = ApplicationIndex()
+
+    private var byPath: [String: Application] = [:]
+    private var byUniqueBundleIdentifier: [String: Application] = [:]
+    private var isDirty = true
+
+    init() {
+        Options.shared.observe([.application]) { [weak self] _ in
+            self?.invalidate()
+        }
+    }
+
+    func invalidate() {
+        isDirty = true
+    }
+
+    func match(
+        bundlePath: String?,
+        executablePath: String?,
+        bundleIdentifier: String?
+    ) -> Application? {
+        rebuildIfNeeded()
+        if let bundlePath, let app = byPath[bundlePath] {
+            return app
+        }
+        if let executablePath, let app = byPath[executablePath] {
+            return app
+        }
+        if let bundleIdentifier, !bundleIdentifier.isEmpty, let app = byUniqueBundleIdentifier[bundleIdentifier] {
+            return app
+        }
+        return nil
+    }
+
+    private func rebuildIfNeeded() {
+        guard isDirty else { return }
+        let apps = Options.shared.application.applications.allElements
+        var pathMap: [String: Application] = [:]
+        pathMap.reserveCapacity(apps.count)
+        var bundleCounts: [String: Int] = [:]
+        for app in apps {
+            pathMap[app.path] = app
+            if let bid = app.bundleIdentifier, !bid.isEmpty {
+                bundleCounts[bid, default: 0] += 1
+            }
+        }
+        var uniqueBundleMap: [String: Application] = [:]
+        for app in apps {
+            if let bid = app.bundleIdentifier, !bid.isEmpty, bundleCounts[bid] == 1 {
+                uniqueBundleMap[bid] = app
+            }
+        }
+        byPath = pathMap
+        byUniqueBundleIdentifier = uniqueBundleMap
+        isDirty = false
+    }
+}
+
 /// Shared application-matching utility decoupled from ScrollCore.
 /// Precedence: exact bundlePath -> exact executablePath -> unique unambiguous bundleIdentifier.
 enum ApplicationMatcher {
@@ -122,6 +183,13 @@ enum ApplicationMatcher {
         bundleIdentifier: String?,
         in applications: EnhanceArray<Application>
     ) -> Application? {
+        if applications === Options.shared.application.applications {
+            return ApplicationIndex.shared.match(
+                bundlePath: bundlePath,
+                executablePath: executablePath,
+                bundleIdentifier: bundleIdentifier
+            )
+        }
         if let bundlePath, let app = applications.get(by: bundlePath) {
             return app
         }
@@ -181,6 +249,10 @@ struct FrontmostApplicationSnapshot: Equatable {
         self.executablePath = runningApplication?.executableURL?.path
         self.bundleIdentifier = runningApplication?.bundleIdentifier
         self.generation = generation
+    }
+
+    var isEmpty: Bool {
+        return bundlePath == nil && executablePath == nil && bundleIdentifier == nil
     }
 
     var policyContext: PolicyContext {

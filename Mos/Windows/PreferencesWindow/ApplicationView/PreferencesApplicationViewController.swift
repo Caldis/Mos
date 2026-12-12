@@ -258,8 +258,13 @@ extension PreferencesApplicationViewController: NSMenuDelegate {
         applicationSourceMenuControl.popUp(positioning: nil, at: targetPosition, in: targetView)
     }
     
-    // 添加应用 (Copy-on-Fork: 以当前全局滚动设置深拷贝作为初始值)
+    // 添加应用 (Copy-on-Fork: 以当前全局滚动设置深拷贝作为初始值; 已存在路径直接选中不覆写原配置)
     func appendApplicationWith(path: String, bundleIdentifier: String? = nil) {
+        if let existingIndex = Options.shared.application.applications.allElements.firstIndex(where: { $0.path == path }) {
+            tableView.selectRowIndexes(IndexSet(integer: existingIndex), byExtendingSelection: false)
+            tableView.scrollRowToVisible(existingIndex)
+            return
+        }
         let resolvedBundleID = bundleIdentifier ?? Bundle(path: path)?.bundleIdentifier
         let application = Application(
             path: path,

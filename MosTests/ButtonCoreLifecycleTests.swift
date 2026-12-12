@@ -198,8 +198,9 @@ final class ButtonCoreLifecycleTests: XCTestCase {
 
     // MARK: - 3. Multi-device / multi-slot press session isolation
 
-    func testMultiDevicePressSessions_isolateSameButtonCodeAcrossSlots() {
-        ShortcutExecutor.shared.testingKeyboardEventObserver = { _ in }
+    func testMultiDevicePressSessions_isolateSameButtonCodeAcrossSlotsAndAggregateFlagsChanged() {
+        var emittedKeyEvents: [CGEvent] = []
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { emittedKeyEvents.append($0) }
         Options.shared.buttons.binding = [makeMouseBinding(code: 1006, action: "modifierShift")]
 
         let sessionID = UUID()
@@ -212,25 +213,32 @@ final class ButtonCoreLifecycleTests: XCTestCase {
         let slot2Up = InputEvent(type: .mouse, code: 1006, modifiers: [], phase: .up, source: .hidPP, device: nil, runtimeDeviceID: slot2)
 
         XCTAssertEqual(InputProcessor.shared.process(slot1Down), .consumed)
+        XCTAssertEqual(emittedKeyEvents.count, 1)
+        XCTAssertEqual(emittedKeyEvents[0].flags.rawValue, CGEventFlags.maskShift.rawValue)
+
         XCTAssertEqual(InputProcessor.shared.process(slot2Down), .consumed)
+        XCTAssertEqual(emittedKeyEvents.count, 1, "Second device holding identical modifier must not emit duplicate flagsChanged")
         XCTAssertEqual(InputProcessor.shared.activeModifierFlags, CGEventFlags.maskShift.rawValue)
 
-        // Cancel slot 1 (e.g. slot 1 mouse disconnected) -> slot 2 MUST remain held
+        // Cancel slot 1 (e.g. slot 1 mouse disconnected) -> slot 2 MUST remain held with ZERO premature release flagsChanged
         InputProcessor.shared.cancelSessions(forDevice: slot1, reason: .cancelDeviceDisconnect)
         XCTAssertEqual(InputProcessor.shared.activeModifierFlags, CGEventFlags.maskShift.rawValue)
+        XCTAssertEqual(emittedKeyEvents.count, 1, "Releasing first of two held virtual modifiers must NOT send premature flagsChanged(0)")
         XCTAssertTrue(InputProcessor.shared.hasPendingSessions)
 
         // Releasing slot 1 up now passes through (already cancelled) while slot 2 stays held
         XCTAssertEqual(InputProcessor.shared.process(slot1Up), .passthrough)
         XCTAssertEqual(InputProcessor.shared.activeModifierFlags, CGEventFlags.maskShift.rawValue)
 
-        // Releasing slot 2 unwinds the last session
+        // Releasing slot 2 unwinds the last session and emits final flagsChanged(0)
         XCTAssertEqual(InputProcessor.shared.process(slot2Up), .consumed)
         XCTAssertEqual(InputProcessor.shared.activeModifierFlags, 0)
+        XCTAssertEqual(emittedKeyEvents.count, 2)
+        XCTAssertEqual(emittedKeyEvents[1].flags.rawValue, 0)
         XCTAssertFalse(InputProcessor.shared.hasPendingSessions)
     }
 
-    // MARK: - 4. Receiver standard-button software replay
+    // MARK: - 4. Receiver standard-button software replay & unified arbitration
 
     func testLogiBridge_replaysDivertedStandardButtonWhenUnhandledAndNotConsumedByScrollHotkey() {
         var replayedMouseEvents: [CGEvent] = []
@@ -261,7 +269,7 @@ final class ButtonCoreLifecycleTests: XCTestCase {
             runtimeDeviceID: deviceID
         )
 
-        let downResult = LogiIntegrationBridge.shared.dispatchLogiButtonEvent(nakedBackDown, scrollHotkeyConsumed: false)
+        let downResult = LogiIntegrationBridge.shared.dispatchLogiButtonEvent(nakedBackDown, allowNativeStandardReplay: true)
         XCTAssertEqual(downResult, .consumed)
         XCTAssertEqual(replayedMouseEvents.count, 1)
         XCTAssertEqual(replayedMouseEvents[0].type, .otherMouseDown)
@@ -279,7 +287,7 @@ final class ButtonCoreLifecycleTests: XCTestCase {
             bundleIdentifier: "com.example.custom"
         )
 
-        let upResult = LogiIntegrationBridge.shared.dispatchLogiButtonEvent(nakedBackUp, scrollHotkeyConsumed: false)
+        let upResult = LogiIntegrationBridge.shared.dispatchLogiButtonEvent(nakedBackUp, allowNativeStandardReplay: true)
         XCTAssertEqual(upResult, .consumed)
         XCTAssertEqual(replayedMouseEvents.count, 2)
         XCTAssertEqual(replayedMouseEvents[1].type, .otherMouseUp)
@@ -289,6 +297,12 @@ final class ButtonCoreLifecycleTests: XCTestCase {
     func testLogiBridge_doesNotReplayStandardButtonWhenConsumedByScrollHotkey() {
         var replayedMouseEvents: [CGEvent] = []
         ShortcutExecutor.shared.setTestingMouseEventObserver { replayedMouseEvents.append($0) }
+        let savedToggle = Options.shared.scroll.toggle
+        Options.shared.scroll.toggle = ScrollHotkey(type: .mouse, code: 1006)
+        defer {
+            Options.shared.scroll.toggle = savedToggle
+            ScrollCore.shared.cancelAllHIDScrollHotkeys()
+        }
 
         let deviceID = RuntimeDeviceID.hidPP(sessionID: UUID(), slot: 1)
         let backDown = InputEvent(
@@ -300,15 +314,34 @@ final class ButtonCoreLifecycleTests: XCTestCase {
             device: nil,
             runtimeDeviceID: deviceID
         )
+        let backUp = InputEvent(
+            type: .mouse,
+            code: 1006,
+            modifiers: [],
+            phase: .up,
+            source: .hidPP,
+            device: nil,
+            runtimeDeviceID: deviceID
+        )
 
-        let result = LogiIntegrationBridge.shared.dispatchLogiButtonEvent(backDown, scrollHotkeyConsumed: true)
-        XCTAssertEqual(result, .unhandled)
+        let result = LogiIntegrationBridge.shared.dispatchLogiButtonEvent(backDown, allowNativeStandardReplay: true)
+        XCTAssertEqual(result, .consumed, "ScrollCore hotkey consumption must return .consumed")
+        XCTAssertTrue(ScrollCore.shared.toggleScroll)
         XCTAssertTrue(replayedMouseEvents.isEmpty, "Button consumed by ScrollCore hotkey must not replay native Back click")
+
+        XCTAssertEqual(LogiIntegrationBridge.shared.dispatchLogiButtonEvent(backUp, allowNativeStandardReplay: true), .consumed)
+        XCTAssertFalse(ScrollCore.shared.toggleScroll)
     }
 
-    func testLogiBridge_cancelAllSessionsUnwindsReplayedNativeButtonOnRecordingTakeover() {
+    func testLogiBridge_cancelAllSessionsUnwindsReplayedNativeButtonAndScrollHotkeysOnRecordingTakeover() {
         var replayedMouseEvents: [CGEvent] = []
         ShortcutExecutor.shared.setTestingMouseEventObserver { replayedMouseEvents.append($0) }
+        let savedDash = Options.shared.scroll.dash
+        Options.shared.scroll.dash = ScrollHotkey(type: .mouse, code: 1006)
+        defer {
+            Options.shared.scroll.dash = savedDash
+            ScrollCore.shared.cancelAllHIDScrollHotkeys()
+        }
 
         let deviceID = RuntimeDeviceID.hidPP(sessionID: UUID(), slot: 1)
         let middleDown = InputEvent(
@@ -320,8 +353,19 @@ final class ButtonCoreLifecycleTests: XCTestCase {
             device: nil,
             runtimeDeviceID: deviceID
         )
+        let dashDown = InputEvent(
+            type: .mouse,
+            code: 1006,
+            modifiers: [],
+            phase: .down,
+            source: .hidPP,
+            device: nil,
+            runtimeDeviceID: deviceID
+        )
 
-        XCTAssertEqual(LogiIntegrationBridge.shared.dispatchLogiButtonEvent(middleDown, scrollHotkeyConsumed: false), .consumed)
+        XCTAssertEqual(LogiIntegrationBridge.shared.dispatchLogiButtonEvent(middleDown, allowNativeStandardReplay: true), .consumed)
+        XCTAssertEqual(LogiIntegrationBridge.shared.dispatchLogiButtonEvent(dashDown, allowNativeStandardReplay: true), .consumed)
+        XCTAssertTrue(ScrollCore.shared.dashScroll)
         XCTAssertEqual(replayedMouseEvents.count, 1)
         XCTAssertEqual(replayedMouseEvents[0].type, .otherMouseDown)
         XCTAssertEqual(replayedMouseEvents[0].getIntegerValueField(.mouseEventButtonNumber), 2)
@@ -331,6 +375,7 @@ final class ButtonCoreLifecycleTests: XCTestCase {
         XCTAssertEqual(replayedMouseEvents.count, 2)
         XCTAssertEqual(replayedMouseEvents[1].type, .otherMouseUp)
         XCTAssertEqual(replayedMouseEvents[1].getIntegerValueField(.mouseEventButtonNumber), 2)
+        XCTAssertFalse(ScrollCore.shared.dashScroll, "Recording takeover must cancel held HID++ scroll hotkeys")
     }
 
     // MARK: - 5. ButtonInterceptionPlan & empty-binding tap pause/resume

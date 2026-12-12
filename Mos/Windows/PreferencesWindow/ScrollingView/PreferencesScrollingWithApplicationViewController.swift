@@ -64,10 +64,7 @@ class PreferencesScrollingWithApplicationViewController: NSViewController {
     @IBAction func inheritGlobalSettingClick(_ sender: NSButton) {
         if let vaildContentViewController = currentContentViewController, let validTargetApplication = currentTargetApplication {
             let newInherit = sender.state.rawValue == 0 ? false : true
-            // Copy-on-Fork: 关闭继承时深拷贝当前全局滚动配置, 避免共享引用污染全局
-            if validTargetApplication.inherit && !newInherit {
-                validTargetApplication.scroll = Options.shared.scroll.clone()
-            }
+            // Plan B: 切换继承模式仅修改 scrollMode, 保留已配置滚动草稿不覆写
             validTargetApplication.inherit = newInherit
             vaildContentViewController.syncViewWithOptions()
         }

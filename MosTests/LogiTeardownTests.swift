@@ -146,6 +146,51 @@ final class LogiTeardownTests: XCTestCase {
         XCTAssertNotEqual(keys[0], keys[1])
     }
 
+    func testSameSlotConsecutiveOffOnWrites_fifoAckQueueDoesNotMisclassifyEarlierOwnOffAck() {
+        let receiverDevice = InputDevice(vendorId: 0x046D, productId: 0xC548, name: "Logi Bolt Receiver")
+        let session = LogiDeviceSession(
+            testingDeviceInfo: receiverDevice,
+            connectionMode: .receiver,
+            initialSlot: 1
+        )
+        session.testingReportSink = { _ in }
+        session.configureSlotForTests(slot: 1, divertableCIDs: [0x0053], divertedCIDs: [0x0053])
+
+        // Rapid OFF -> ON on the same (slot=1, cid=0x0053)
+        session.applyUsage([])      // emits OFF (flagsByte=0x02)
+        session.applyUsage([1006])  // emits ON  (flagsByte=0x03)
+
+        // Earlier OFF ACK arrives first, followed by ON ACK -> BOTH must be recognized as own ACKs
+        XCTAssertTrue(session.consumeAckForTests(slot: 1, cid: 0x0053, flagsByte: 0x02))
+        XCTAssertTrue(session.consumeAckForTests(slot: 1, cid: 0x0053, flagsByte: 0x03))
+        XCTAssertFalse(session.consumeAckForTests(slot: 1, cid: 0x0053, flagsByte: 0x03))
+    }
+
+    func testUndivertSendFailure_retainsDivertedStateForRetryInsteadOfForgetting() {
+        let receiverDevice = InputDevice(vendorId: 0x046D, productId: 0xC548, name: "Logi Bolt Receiver")
+        let session = LogiDeviceSession(
+            testingDeviceInfo: receiverDevice,
+            connectionMode: .receiver,
+            initialSlot: 1
+        )
+        session.testingReportSink = { _ in }
+        session.configureSlotForTests(slot: 1, divertableCIDs: [0x0050, 0x0053], divertedCIDs: [0x0050])
+
+        // Simulate hardware write failure during undivert of primary Left button (0x0050)
+        session.testingSendRequestShouldSucceed = false
+        session.applyUsage([])
+
+        // State MUST remain marked diverted/lastApplied so retry & teardown will not forget it
+        XCTAssertTrue(session.divertedCIDsForSlotForTests(1).contains(0x0050))
+        XCTAssertTrue(session.lastAppliedCIDsForSlotForTests(1).contains(0x0050))
+
+        // Recovering send succeeds cleanly on retry/reconcile
+        session.testingSendRequestShouldSucceed = true
+        session.applyUsage([])
+        XCTAssertFalse(session.divertedCIDsForSlotForTests(1).contains(0x0050))
+        XCTAssertFalse(session.lastAppliedCIDsForSlotForTests(1).contains(0x0050))
+    }
+
     // MARK: - Keyboard interface skip (issue #948)
 
     /// A Logitech keyboard interface must NOT get a session attached. Attaching

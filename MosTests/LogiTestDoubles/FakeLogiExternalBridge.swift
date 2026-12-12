@@ -17,7 +17,7 @@ final class FakeLogiExternalBridge: LogiExternalBridge {
     var dispatchReturn: LogiDispatchResult = .unhandled
     var scrollHotkeyReturn: Bool = false
 
-    func dispatchLogiButtonEvent(_ event: InputEvent, scrollHotkeyConsumed: Bool) -> LogiDispatchResult {
+    func dispatchLogiButtonEvent(_ event: InputEvent, allowNativeStandardReplay: Bool) -> LogiDispatchResult {
         calls.append(.dispatch(event))
         return dispatchReturn
     }
@@ -28,7 +28,7 @@ final class FakeLogiExternalBridge: LogiExternalBridge {
         calls.append(.cancelAll(reason))
     }
     @discardableResult
-    func handleLogiScrollHotkey(code: UInt16, phase: InputPhase) -> Bool {
+    func handleLogiScrollHotkey(code: UInt16, phase: InputPhase, device: RuntimeDeviceID) -> Bool {
         calls.append(.scrollHotkey(code: code, phase: phase))
         return scrollHotkeyReturn
     }

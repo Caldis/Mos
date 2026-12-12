@@ -26,7 +26,7 @@ enum RuntimeDeviceID: Hashable {
 // MARK: - InputReleaseReason
 /// 活跃按压会话的释放原因: 仅 physicalUp 允许触发点击重放 (如 mosScroll 轻点重放),
 /// 所有 cancel 原因只清理解除状态动作, 不产生误触点击.
-enum InputReleaseReason: Equatable {
+enum InputReleaseReason: Equatable, CaseIterable {
     case physicalUp
     case cancelConfigChange
     case cancelDeviceDisconnect
@@ -79,6 +79,7 @@ struct InputEvent {
     let source: InputSource    // 事件来源
     let device: InputDevice?   // 设备信息 (CGEventTap 来源为 nil)
     let runtimeDeviceID: RuntimeDeviceID
+    let isAutorepeat: Bool
 
     /// 从 CGEvent 构造
     /// 注意: .flagsChanged 事件也属于键盘域 (修饰键按下/抬起), 必须和 keyDown/keyUp 同类处理
@@ -87,9 +88,11 @@ struct InputEvent {
         if event.isKeyboardEvent || event.type == .flagsChanged {
             self.type = .keyboard
             self.code = event.keyCode
+            self.isAutorepeat = event.type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         } else {
             self.type = .mouse
             self.code = event.mouseCode
+            self.isAutorepeat = false
         }
         self.modifiers = event.flags
         self.phase = event.isKeyDown ? .down : .up
@@ -101,7 +104,8 @@ struct InputEvent {
     /// 从 HID++ 数据构造
     init(type: EventType, code: UInt16, modifiers: CGEventFlags,
          phase: InputPhase, source: InputSource, device: InputDevice?,
-         runtimeDeviceID: RuntimeDeviceID = .unknown) {
+         runtimeDeviceID: RuntimeDeviceID = .unknown,
+         isAutorepeat: Bool = false) {
         self.type = type
         self.code = code
         self.modifiers = modifiers
@@ -109,6 +113,7 @@ struct InputEvent {
         self.source = source
         self.device = device
         self.runtimeDeviceID = runtimeDeviceID
+        self.isAutorepeat = isAutorepeat
     }
 
     // MARK: - Display
@@ -189,7 +194,7 @@ struct InputEvent {
             }
             return true
         case .mouse:
-            if KeyCode.mouseMainKeys.contains(code) { return false }
+            if KeyCode.mouseMainKeys.contains(code) || LogiCenter.isPrimaryMouseButton(code) { return false }
             return true
         }
     }

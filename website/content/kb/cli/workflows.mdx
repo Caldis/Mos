@@ -31,16 +31,16 @@ The terminal configures per-app scrolling behavior directly:
 
 ```bash
 # Safari keeps native scrolling
-mos app add /Applications/Safari.app inherit=false scroll.smooth=false
+mos app add /Applications/Safari.app scrollMode=custom scroll.smooth=false
 
 # inspect and adjust later
 mos app list
-mos app get /Applications/Safari.app inherit scroll.smooth
+mos app get /Applications/Safari.app scrollMode scroll.smooth
 mos app set /Applications/Safari.app scroll.speed=2
 mos app remove /Applications/Safari.app
 ```
 
-`inherit=false` switches the entry to its own `scroll.*` values in place of the global settings.
+`scrollMode=custom` switches the entry to its own `scroll.*` values in place of the global settings.
 
 ## Clearing a hotkey
 

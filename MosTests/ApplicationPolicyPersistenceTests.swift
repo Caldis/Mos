@@ -202,4 +202,34 @@ final class ApplicationPolicyPersistenceTests: XCTestCase {
 
         XCTAssertEqual(notifications, [.scroll, .application])
     }
+
+    func testFutureExtraFieldsInApplicationAndButtonsSurviveRoundTrip() throws {
+        let appJSON: [String: Any] = [
+            "schemaVersion": 3,
+            "path": "/Applications/FutureApp.app",
+            "scrollMode": "custom",
+            "buttonMode": "custom",
+            "devicePolicies": ["046D:B034": ["scrollMode": "disabled"]],
+            "buttons": [
+                "binding": [],
+                "perDeviceOverrides": ["046D:B034": []],
+            ],
+        ]
+        let inputData = try JSONSerialization.data(withJSONObject: [appJSON])
+        let decoded = OptionsCodec.decodeApplicationsWithUnknowns(from: inputData)
+        XCTAssertEqual(decoded.applications.count, 1)
+
+        let app = try XCTUnwrap(decoded.applications.first)
+        // Mutate a known field and re-encode -> future fields must remain intact
+        app.displayName = "Future App Renamed"
+        let reencoded = try OptionsCodec.encodeApplications(decoded.applications, mergingUnknowns: decoded.unknownElements)
+        let arr = try XCTUnwrap(try JSONSerialization.jsonObject(with: reencoded) as? [[String: Any]])
+        let first = try XCTUnwrap(arr.first)
+        XCTAssertEqual(first["schemaVersion"] as? Int, 3)
+        XCTAssertEqual(first["displayName"] as? String, "Future App Renamed")
+        let devicePolicies = try XCTUnwrap(first["devicePolicies"] as? [String: [String: String]])
+        XCTAssertEqual(devicePolicies["046D:B034"]?["scrollMode"], "disabled")
+        let buttons = try XCTUnwrap(first["buttons"] as? [String: Any])
+        XCTAssertNotNil(buttons["perDeviceOverrides"])
+    }
 }

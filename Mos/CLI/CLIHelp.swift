@@ -121,7 +121,7 @@ enum CLIHelp {
 
         Examples:
           mos --json app list
-          mos app add /Applications/Xcode.app inherit=false scroll.smooth=false
+          mos app add /Applications/Xcode.app scrollMode=custom scroll.smooth=false
           mos app set /Applications/Xcode.app scroll.speed=2.5
           mos app remove /Applications/Xcode.app
         """,

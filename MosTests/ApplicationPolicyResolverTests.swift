@@ -10,6 +10,8 @@ final class ApplicationPolicyResolverTests: XCTestCase {
         super.setUp()
         savedGlobalBindings = Options.shared.buttons.binding
         savedApplications = Options.shared.application.applications.allElements
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { _ in }
+        ShortcutExecutor.shared.setTestingMouseEventObserver()
         FrontmostApplicationTracker.shared.resetForTests()
         Options.shared.buttons.binding = []
         clearApplications()
@@ -17,6 +19,7 @@ final class ApplicationPolicyResolverTests: XCTestCase {
     }
 
     override func tearDown() {
+        ShortcutExecutor.shared.clearTestingMouseEventObserver()
         ShortcutExecutor.shared.testingKeyboardEventObserver = nil
         FrontmostApplicationTracker.shared.resetForTests()
         Options.shared.buttons.binding = savedGlobalBindings
@@ -242,6 +245,9 @@ final class ApplicationPolicyResolverTests: XCTestCase {
         )
         Options.shared.buttons.binding = [baseLogi, cmdCustom]
 
+        var capturedKeys: [CGEvent] = []
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { capturedKeys.append($0) }
+
         let cmdBackEvent = makeMouseEvent(code: 3, modifiers: .maskCommand, source: .hidPP)
         let winner = ButtonUtils.shared.resolveWinningBinding(for: cmdBackEvent)
         XCTAssertEqual(winner?.systemShortcutName, "custom::8:1048576")
@@ -251,10 +257,13 @@ final class ApplicationPolicyResolverTests: XCTestCase {
         if case .logiAction = bridgeResult {
             XCTFail("Lower-priority logiSmartShiftToggle must not hijack Cmd+Back custom binding")
         }
+        XCTAssertEqual(bridgeResult, .consumed)
         // Release the held custom key session cleanly
         _ = LogiIntegrationBridge.shared.dispatchLogiButtonEvent(
             makeMouseEvent(code: 3, modifiers: .maskCommand, phase: .up, source: .hidPP)
         )
+        XCTAssertEqual(capturedKeys.count, 2, "Must emit synthetic keyDown and keyUp without touching live desktop")
+        XCTAssertEqual(capturedKeys.map(\.keyCode), [8, 8])
     }
 
     func testUnifiedWinner_deviceFilterSpecificityBreaksModifierTie() {

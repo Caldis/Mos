@@ -62,10 +62,20 @@ struct CLIOfflineStore {
         return defaults.object(forKey: OptionItem.General.OptionsExist) != nil
     }
 
+    /// 若已播种则先执行幂等迁移 (确保离线 CLI 在修改 v1 配置前先写入 applications_backup_v1 并完成升级).
+    @discardableResult
+    func ensureMigratedIfSeeded() -> OptionsMigrator.MigrationReport? {
+        guard isSeeded else { return nil }
+        return OptionsMigrator.migrateIfNeeded(defaults: defaults)
+    }
+
     /// 全新域播种: 等价 GUI 首启 saveOptions() 的输出 (fresh 容器默认值 + sentinel).
     /// 必须先播种再写增量, 否则 app 首启的 saveOptions() 会用默认值覆盖 CLI 写入.
     func seedIfNeeded() {
-        guard !isSeeded else { return }
+        if isSeeded {
+            _ = ensureMigratedIfSeeded()
+            return
+        }
         let fresh = Options()
         for entry in OptionsSchema.all {
             switch entry.storage {
@@ -160,14 +170,14 @@ struct CLIOfflineStore {
                   case let decoded = OptionsCodec.decodeButtonBindingsWithUnknowns(from: inputData).bindings else {
                 return "\(setting.keyPath): internal bindings mismatch"
             }
-            // 保留既有 blob 中的未知元素 (未来版本数据), 与 app 内 save 行为一致
-            let existingUnknowns: [Any]
+            // 按原相对索引保留既有 blob 中的未知元素 (未来版本数据), 与 app 内 save 行为一致
+            let existingUnknowns: [PreservedUnknownItem]
             if let existingData = defaults.object(forKey: key) as? Data {
-                existingUnknowns = OptionsCodec.decodeButtonBindingsWithUnknowns(from: existingData).unknownElements
+                existingUnknowns = OptionsCodec.decodeButtonBindingsWithIndexedUnknowns(from: existingData).unknownItems
             } else {
                 existingUnknowns = []
             }
-            guard let merged = try? OptionsCodec.encodeButtonBindings(decoded, mergingUnknowns: existingUnknowns) else {
+            guard let merged = try? OptionsCodec.encodeButtonBindings(decoded, mergingIndexedUnknowns: existingUnknowns) else {
                 return "\(setting.keyPath): failed to encode bindings"
             }
             defaults.set(merged, forKey: key)
@@ -179,13 +189,39 @@ struct CLIOfflineStore {
 
     // MARK: - 例外应用 blob (raw JSON 形态)
 
-    /// 读取 applications 数组 (raw dicts; 缺失/损坏 → 空数组)
+    /// 读取 applications 数组 (仅用于只读列表展示; 跳过无法解码的非字典未知元素)
     func readApplicationsArray() -> [[String: Any]] {
-        guard let data = defaults.object(forKey: OptionItem.Application.Applications) as? Data,
-              let array = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else {
+        guard let data = defaults.object(forKey: OptionItem.Application.Applications) as? Data else {
             return []
         }
-        return array
+        let decoded = OptionsCodec.decodeApplicationsWithUnknowns(from: data)
+        guard decoded.wasOuterArrayValid else { return [] }
+        return decoded.applications.compactMap { CLIAppEntryEditor.encodeEntry($0) }
+    }
+
+    enum ApplicationsMutationReadResult {
+        case success([[String: Any]])
+        case failure(String)
+    }
+
+    /// 离线写操作前读取可安全修改的 applications 数组:
+    /// 1. 若已播种先执行 v1->v2 迁移 (创建 applications_backup_v1 备份);
+    /// 2. 若外层存储 blob 损坏 (非 JSON 数组) 或迁移失败, 返回错误中止写入, 绝不静默清空既有配置.
+    func readApplicationsForMutation() -> ApplicationsMutationReadResult {
+        if let report = ensureMigratedIfSeeded(), report.failed {
+            return .failure("applications: stored data failed migration; refusing to overwrite corrupted data")
+        }
+        guard let rawValue = defaults.object(forKey: OptionItem.Application.Applications) else {
+            return .success([])
+        }
+        guard let data = rawValue as? Data else {
+            return .failure("applications: stored value is not binary JSON data; refusing to overwrite")
+        }
+        let decoded = OptionsCodec.decodeApplicationsWithUnknowns(from: data)
+        guard decoded.wasOuterArrayValid else {
+            return .failure("applications: stored JSON is corrupted (expected array); refusing to overwrite")
+        }
+        return .success(decoded.applications.compactMap { CLIAppEntryEditor.encodeEntry($0) })
     }
 
     /// 写入 applications 数组. 写前校验每个元素可解码为非空 path 的 Application,

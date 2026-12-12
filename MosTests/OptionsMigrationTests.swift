@@ -149,4 +149,42 @@ final class OptionsMigrationTests: XCTestCase {
         OptionsMigrator.writeCurrentVersionIfNotDowngrading(to: defaults)
         XCTAssertEqual(defaults.integer(forKey: OptionItem.General.SchemaVersion), 99)
     }
+
+    func testOfflineCLIMutationMigratesAndBacksUpV1AndAbortsOnCorruptBlob() throws {
+        // 1. V1 store with legacy applications -> offline store migrates & backs up before mutation
+        defaults.set("optionsExist", forKey: OptionItem.General.OptionsExist)
+        let v1Apps: [[String: Any]] = [
+            ["path": "/Applications/Safari.app", "inherit": false],
+        ]
+        let v1Data = try JSONSerialization.data(withJSONObject: v1Apps)
+        defaults.set(v1Data, forKey: OptionItem.Application.Applications)
+
+        let store = CLIOfflineStore(defaults: defaults, domain: suiteName)
+        let loaded = store.readApplicationsForMutation()
+        guard case let .success(entries) = loaded else {
+            return XCTFail("Expected offline mutation read to succeed after v1->v2 migration")
+        }
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(defaults.data(forKey: OptionItem.Application.LegacyV1Backup), v1Data)
+        XCTAssertEqual(defaults.integer(forKey: OptionItem.General.SchemaVersion), OptionsSchemaVersion.current)
+
+        // 2. Corrupt non-array applications blob -> migration fails and offline mutation aborts
+        let corruptSuite = "com.caldis.Mos.OptionsMigrationCorrupt.\(UUID().uuidString)"
+        let corruptDefaults = UserDefaults(suiteName: corruptSuite)!
+        defer { corruptDefaults.removePersistentDomain(forName: corruptSuite) }
+        corruptDefaults.set("optionsExist", forKey: OptionItem.General.OptionsExist)
+        let corruptData = Data("{\"not\": \"an array\"}".utf8)
+        corruptDefaults.set(corruptData, forKey: OptionItem.Application.Applications)
+
+        let failReport = OptionsMigrator.migrateIfNeeded(defaults: corruptDefaults)
+        XCTAssertTrue(failReport.failed)
+        XCTAssertFalse(failReport.migrated)
+        XCTAssertEqual(corruptDefaults.object(forKey: OptionItem.General.SchemaVersion) as? Int, nil)
+
+        let corruptStore = CLIOfflineStore(defaults: corruptDefaults, domain: corruptSuite)
+        if case .success = corruptStore.readApplicationsForMutation() {
+            XCTFail("Corrupt applications blob must abort offline mutation instead of returning empty array")
+        }
+        XCTAssertEqual(corruptDefaults.data(forKey: OptionItem.Application.Applications), corruptData)
+    }
 }

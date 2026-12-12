@@ -31,16 +31,16 @@ mos set scroll.speed=3 scroll.duration=3.5
 
 ```bash
 # 让 Safari 保持原生滚动
-mos app add /Applications/Safari.app inherit=false scroll.smooth=false
+mos app add /Applications/Safari.app scrollMode=custom scroll.smooth=false
 
 # 之后随时查看与调整
 mos app list
-mos app get /Applications/Safari.app inherit scroll.smooth
+mos app get /Applications/Safari.app scrollMode scroll.smooth
 mos app set /Applications/Safari.app scroll.speed=2
 mos app remove /Applications/Safari.app
 ```
 
-`inherit=false` 使该条目采用自身的 `scroll.*` 值,替代全局滚动设置。
+`scrollMode=custom` 使该条目采用自身的 `scroll.*` 值,替代全局滚动设置。
 
 ## 清除热键
 

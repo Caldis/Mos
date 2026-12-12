@@ -245,8 +245,8 @@ final class CLIRemoteServer {
                     importError = "buttons.binding: failed to encode"
                     return
                 }
-                let decoded = OptionsCodec.decodeButtonBindingsWithUnknowns(from: data)
-                Options.shared.replaceButtonBindings(decoded.bindings, preservedUnknowns: decoded.unknownElements)
+                let decoded = OptionsCodec.decodeButtonBindingsWithIndexedUnknowns(from: data)
+                Options.shared.replaceButtonBindings(decoded.bindings, preservedIndexedUnknowns: decoded.unknownItems)
             }
             // 例外应用
             if let documentApplications = validated.applications {

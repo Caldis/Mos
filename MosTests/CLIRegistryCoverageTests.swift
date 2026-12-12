@@ -56,8 +56,8 @@ final class CLIRegistryCoverageTests: XCTestCase {
         for child in Mirror(reflecting: Application(path: "/x")).children {
             guard let label = child.label else { continue }
             switch label {
-            case "path", "schemaVersion", "preservedUnknownButtonBindings":
-                continue // 身份键、持久化版本号与未来版本未知绑定保留区, 非交互式 CLI 设置
+            case "path", "schemaVersion", "preservedUnknownButtonBindings", "preservedExtraFields", "preservedButtonsExtraFields":
+                continue // 身份键、持久化版本号与未来版本未知字段保留区, 非交互式 CLI 设置
             case "scroll":
                 // 递归: scroll 容器的每个字段都必须可经 "scroll.<name>" 在 app 作用域寻址
                 for scrollChild in Mirror(reflecting: OPTIONS_SCROLL_DEFAULT()).children {
@@ -187,6 +187,8 @@ final class CLIRegistryCoverageTests: XCTestCase {
             "readingOptionsLock",
             "preservedUnknownBindings",
             "preservedUnknownApplications",
+            "suppressSchemaVersionAdvance",
+            "protectedCorruptApplicationsBlob",
             "batchUpdateDepth",
             "batchedDirtyGroups",
             "observers",

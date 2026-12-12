@@ -18,7 +18,7 @@ enum InputResult: Equatable {
 // MARK: - InputProcessor
 /// 统一事件处理器
 /// 从 ButtonUtils 获取绑定配置, 匹配 InputEvent, 执行 ShortcutExecutor
-/// 使用 activeBindings 表跟踪按下中的绑定, 确保 Up 事件正确配对
+/// 使用 activeBindings 表跟踪按下中的绑定, 确保 Up 事件与多设备虚拟修饰键正确配对
 class InputProcessor: ModifierFlagsProviding {
     static let shared = InputProcessor()
     init() { NSLog("Module initialized: InputProcessor") }
@@ -30,10 +30,12 @@ class InputProcessor: ModifierFlagsProviding {
     /// 跟踪当前按下中的 stateful 动作, 按 (runtimeDeviceID, type, code) 隔离多设备与接收器多槽位
     private var activeBindings: [PressSessionKey: ActiveBindingSession] = [:]
     private var consumedTriggerClicks: Set<NativeMouseClick> = []
+    /// 跟踪当前按住且已消费的 keyboard trigger 按键, 确保 autorepeat 延续首次仲裁并在 keyUp 正确配对
+    private var consumedTriggerKeyDowns: Set<PressSessionKey> = []
 
     /// 供 ButtonCore 判断是否存在尚未配对释放的在途按压会话
     var hasPendingSessions: Bool {
-        return !activeBindings.isEmpty || !consumedTriggerClicks.isEmpty
+        return !activeBindings.isEmpty || !consumedTriggerClicks.isEmpty || !consumedTriggerKeyDowns.isEmpty
     }
 
     /// 在途会话全部清空时回调 (用于空绑定场景释放 ButtonCore tap)
@@ -71,21 +73,45 @@ class InputProcessor: ModifierFlagsProviding {
         var didScroll = false
     }
 
+    private static func virtualModifierKeyCode(for action: ResolvedAction) -> UInt16? {
+        guard case let .customKey(code, _) = action,
+              KeyCode.modifierKeys.contains(code) else {
+            return nil
+        }
+        return code
+    }
+
+    func hasActiveSession(device: RuntimeDeviceID, type: EventType, code: UInt16) -> Bool {
+        let key = PressSessionKey(device: device, type: type, code: code)
+        return activeBindings[key] != nil || consumedTriggerKeyDowns.contains(key)
+    }
+
     /// 清空所有活跃绑定和虚拟修饰键状态 (禁用/权限丢失/录制接管/tap恢复时调用, 不触发轻点重放)
     func clearActiveBindings(reason: InputReleaseReason = .cancelTapRecovery) {
         assertMainThread()
         let hadPending = hasPendingSessions
+        let previousFlags = activeModifierFlags
         let sessions = Array(activeBindings.values)
         activeBindings.removeAll()
         consumedTriggerClicks.removeAll(keepingCapacity: true)
+        consumedTriggerKeyDowns.removeAll(keepingCapacity: true)
+
+        var lastModifierCode: UInt16?
         for session in sessions where session.action.executionMode == .stateful {
-            ShortcutExecutor.shared.execute(
-                action: session.action,
-                phase: .up,
-                mouseSessionID: session.mouseSessionID
-            )
+            if let modCode = Self.virtualModifierKeyCode(for: session.action) {
+                lastModifierCode = modCode
+            } else {
+                ShortcutExecutor.shared.execute(
+                    action: session.action,
+                    phase: .up,
+                    mouseSessionID: session.mouseSessionID
+                )
+            }
         }
         activeModifierFlags = 0
+        if let modCode = lastModifierCode, previousFlags != 0 {
+            ShortcutExecutor.shared.postVirtualModifierFlagsChanged(keyCode: modCode, flags: 0)
+        }
         MouseInteractionSessionController.shared.clearAllSessions()
         MouseInteractionSessionController.shared.refreshMotionTapState()
         _ = reason
@@ -103,8 +129,10 @@ class InputProcessor: ModifierFlagsProviding {
         assertMainThread()
         let hadPending = hasPendingSessions
         let key = PressSessionKey(device: device, type: type, code: code)
+        let removedTrigger = consumedTriggerKeyDowns.remove(key) != nil
         guard let session = activeBindings.removeValue(forKey: key) else {
-            return false
+            notifyIfDrained(hadPending: hadPending)
+            return removedTrigger
         }
         release(session, modifiers: nil, releaseEvent: nil, reason: reason)
         notifyIfDrained(hadPending: hadPending)
@@ -115,17 +143,30 @@ class InputProcessor: ModifierFlagsProviding {
     func cancelSessions(forDevice device: RuntimeDeviceID, reason: InputReleaseReason) {
         assertMainThread()
         let hadPending = hasPendingSessions
+        let previousFlags = activeModifierFlags
         let keys = activeBindings.keys.filter { $0.device == device }
-        guard !keys.isEmpty else { return }
+        consumedTriggerKeyDowns = consumedTriggerKeyDowns.filter { $0.device != device }
+        guard !keys.isEmpty else {
+            notifyIfDrained(hadPending: hadPending)
+            return
+        }
+        var lastModifierCode: UInt16?
         for key in keys {
             guard let session = activeBindings.removeValue(forKey: key) else { continue }
-            ShortcutExecutor.shared.execute(
-                action: session.action,
-                phase: .up,
-                mouseSessionID: session.mouseSessionID
-            )
+            if let modCode = Self.virtualModifierKeyCode(for: session.action) {
+                lastModifierCode = modCode
+            } else {
+                ShortcutExecutor.shared.execute(
+                    action: session.action,
+                    phase: .up,
+                    mouseSessionID: session.mouseSessionID
+                )
+            }
         }
         recomputeActiveModifierFlags()
+        if let modCode = lastModifierCode, activeModifierFlags != previousFlags {
+            ShortcutExecutor.shared.postVirtualModifierFlagsChanged(keyCode: modCode, flags: activeModifierFlags)
+        }
         _ = reason
         notifyIfDrained(hadPending: hadPending)
     }
@@ -165,6 +206,8 @@ class InputProcessor: ModifierFlagsProviding {
     func process(_ event: InputEvent) -> InputResult {
         assertMainThread()
         let hadPending = hasPendingSessions
+        let key = PressSessionKey(device: event.runtimeDeviceID, type: event.type, code: event.code)
+
         let pendingClick = consumedTriggerClicks.isEmpty ? nil : NativeMouseClick(event)
         if let pendingClick {
             // A new down supersedes a lost up when a producer reuses an event number.
@@ -177,16 +220,21 @@ class InputProcessor: ModifierFlagsProviding {
 
         if event.phase == .up {
             // Up 事件: 按 (runtimeDeviceID, type, code) 查表, 忽略 modifiers (用户可能已松开修饰键或切换应用)
-            if releaseActiveBinding(for: event) {
-                notifyIfDrained(hadPending: hadPending)
+            let matchedTriggerKey = consumedTriggerKeyDowns.remove(key) != nil
+            let matchedActive = releaseActiveBinding(for: event)
+            notifyIfDrained(hadPending: hadPending)
+            return (matchedTriggerKey || matchedActive) ? .consumed : .passthrough
+        }
+
+        // Autorepeat keyDown 延续首次按压的仲裁结果, 禁止在跨应用按住期间重新匹配新策略
+        if event.isAutorepeat {
+            if activeBindings[key] != nil || consumedTriggerKeyDowns.contains(key) {
                 return .consumed
             }
-            notifyIfDrained(hadPending: hadPending)
             return .passthrough
         }
 
         // Down 事件: 统一优先级解析唯一获胜绑定 (type + code + modifiers + deviceFilter)
-        let key = PressSessionKey(device: event.runtimeDeviceID, type: event.type, code: event.code)
         guard let binding = ButtonUtils.shared.resolveWinningBinding(for: event) else {
             notifyIfDrained(hadPending: hadPending)
             return .passthrough
@@ -206,18 +254,39 @@ class InputProcessor: ModifierFlagsProviding {
                     consumedTriggerClicks.removeAll(keepingCapacity: true)
                 }
                 consumedTriggerClicks.insert(click)
+            } else if event.type == .keyboard {
+                if consumedTriggerKeyDowns.count >= Self.pendingTriggerClickLimit {
+                    consumedTriggerKeyDowns.removeAll(keepingCapacity: true)
+                }
+                consumedTriggerKeyDowns.insert(key)
             }
             ShortcutExecutor.shared.execute(action: action, phase: .down, inputModifiers: event.modifiers)
             return .consumed
         }
 
+        let previousFlags = activeModifierFlags
         if let existing = activeBindings.removeValue(forKey: key) {
-            ShortcutExecutor.shared.execute(
-                action: existing.action,
-                phase: .up,
-                mouseSessionID: existing.mouseSessionID,
-                inputModifiers: event.modifiers
+            if Self.virtualModifierKeyCode(for: existing.action) == nil {
+                ShortcutExecutor.shared.execute(
+                    action: existing.action,
+                    phase: .up,
+                    mouseSessionID: existing.mouseSessionID,
+                    inputModifiers: event.modifiers
+                )
+            }
+        }
+
+        if let modCode = Self.virtualModifierKeyCode(for: action) {
+            activeBindings[key] = ActiveBindingSession(
+                action: action,
+                mouseSessionID: nil,
+                mosScrollTapReplay: nil
             )
+            recomputeActiveModifierFlags()
+            if activeModifierFlags != previousFlags {
+                ShortcutExecutor.shared.postVirtualModifierFlagsChanged(keyCode: modCode, flags: activeModifierFlags)
+            }
+            return .consumed
         }
 
         let executionResult = ShortcutExecutor.shared.execute(action: action, phase: .down, inputModifiers: event.modifiers)
@@ -245,6 +314,15 @@ class InputProcessor: ModifierFlagsProviding {
         releaseEvent: InputEvent?,
         reason: InputReleaseReason
     ) {
+        if let modCode = Self.virtualModifierKeyCode(for: session.action) {
+            let previousFlags = activeModifierFlags
+            recomputeActiveModifierFlags()
+            if activeModifierFlags != previousFlags {
+                ShortcutExecutor.shared.postVirtualModifierFlagsChanged(keyCode: modCode, flags: activeModifierFlags)
+            }
+            return
+        }
+
         ShortcutExecutor.shared.execute(
             action: session.action,
             phase: .up,

@@ -209,7 +209,13 @@ enum CLIAppCommands {
                 }
             case let .offline(store):
                 store.seedIfNeeded()
-                var entries = store.readApplicationsArray()
+                var entries: [[String: Any]]
+                switch store.readApplicationsForMutation() {
+                case let .success(loaded):
+                    entries = loaded
+                case let .failure(error):
+                    return env.output.fail(.writeFailed, error: error)
+                }
                 let index = entries.firstIndex { $0["path"] as? String == path }
                 if requireExisting && index == nil {
                     return env.output.fail(.operationFailed, error: "no per-app entry for '\(path)' (use 'mos app add')")
@@ -266,7 +272,13 @@ enum CLIAppCommands {
                     return CLICommands.fail(env: env, requestError: error)
                 }
             case let .offline(store):
-                var entries = store.readApplicationsArray()
+                var entries: [[String: Any]]
+                switch store.readApplicationsForMutation() {
+                case let .success(loaded):
+                    entries = loaded
+                case let .failure(error):
+                    return env.output.fail(.writeFailed, error: error)
+                }
                 let countBefore = entries.count
                 entries.removeAll { $0["path"] as? String == path }
                 guard entries.count < countBefore else {

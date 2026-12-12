@@ -302,6 +302,17 @@ class ShortcutExecutor {
 
     // MARK: - Custom Binding Execution
 
+    /// 发送聚合后的虚拟修饰键 flagsChanged (由 InputProcessor 在多设备合并计算后仅当有效 flags 变化时调用)
+    func postVirtualModifierFlagsChanged(keyCode: UInt16, flags: UInt64) {
+        guard let source = CGEventSource(stateID: .hidSystemState),
+              let event = CGEvent(source: source) else { return }
+        event.type = .flagsChanged
+        event.setIntegerValueField(.keyboardEventKeycode, value: Int64(keyCode))
+        event.flags = CGEventFlags(rawValue: flags)
+        event.setIntegerValueField(.eventSourceUserData, value: MosEventMarker.syntheticCustom)
+        postKeyboardEvent(event)
+    }
+
     /// 执行自定义绑定 (1:1 down/up 映射)
     private func executeCustom(code: UInt16, modifiers: UInt64, phase: InputPhase) {
         guard let source = CGEventSource(stateID: .hidSystemState) else { return }

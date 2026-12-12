@@ -271,7 +271,13 @@ enum CLIConfigCommands {
                     if replace {
                         merged = documentApplications
                     } else {
-                        var existing = store.readApplicationsArray()
+                        var existing: [[String: Any]]
+                        switch store.readApplicationsForMutation() {
+                        case let .success(loaded):
+                            existing = loaded
+                        case let .failure(error):
+                            return env.output.fail(.writeFailed, error: error)
+                        }
                         for entry in documentApplications {
                             guard let path = entry["path"] as? String else { continue }
                             if let index = existing.firstIndex(where: { $0["path"] as? String == path }) {

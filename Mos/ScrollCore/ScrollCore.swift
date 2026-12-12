@@ -41,21 +41,21 @@ class ScrollCore: ScrollActionPort {
         didSet {
             guard !dashKeyHeld, !isSyncingKeyHeld else { return }
             clearCGInputs(for: ScrollUtils.shared.optionsDashKey(application: application))
-            hidDashHeldCode = nil
+            hidDashHeldKeys.removeAll()
         }
     }
     var toggleKeyHeld = false {
         didSet {
             guard !toggleKeyHeld, !isSyncingKeyHeld else { return }
             clearCGInputs(for: ScrollUtils.shared.optionsToggleKey(application: application))
-            hidToggleHeldCode = nil
+            hidToggleHeldKeys.removeAll()
         }
     }
     var blockKeyHeld = false {
         didSet {
             guard !blockKeyHeld, !isSyncingKeyHeld else { return }
             clearCGInputs(for: ScrollUtils.shared.optionsBlockKey(application: application))
-            hidBlockHeldCode = nil
+            hidBlockHeldKeys.removeAll()
         }
     }
     // Raw CGEventTap held inputs, separated from per-app role resolution so holding a trigger
@@ -324,11 +324,58 @@ class ScrollCore: ScrollActionPort {
 
     // MARK: - HID++ 滚动热键处理
 
-    /// 跟踪当前由哪个 HID++ 按键码激活了热键状态
-    /// key-up 时按 code 清除, 不依赖当前 app 的热键配置, 避免跨应用释放时状态卡死
-    private var hidDashHeldCode: UInt16?
-    private var hidToggleHeldCode: UInt16?
-    private var hidBlockHeldCode: UInt16?
+    /// 按 (device, code) 跟踪当前激活滚动热键的 HID++ 持有者集合,
+    /// 隔离多设备/接收器多槽位并发按住, 仅在最后一个持有者释放时取消角色.
+    private struct HIDScrollHoldKey: Hashable {
+        let device: RuntimeDeviceID
+        let code: UInt16
+    }
+
+    private var hidDashHeldKeys: Set<HIDScrollHoldKey> = []
+    private var hidToggleHeldKeys: Set<HIDScrollHoldKey> = []
+    private var hidBlockHeldKeys: Set<HIDScrollHoldKey> = []
+
+    /// 显式取消所有 HID++ 滚动热键持有状态 (录制接管 / 权限撤销 / 停用时调用)
+    func cancelAllHIDScrollHotkeys() {
+        assertMainThread()
+        let hadDash = !hidDashHeldKeys.isEmpty
+        let hadToggle = !hidToggleHeldKeys.isEmpty
+        let hadBlock = !hidBlockHeldKeys.isEmpty
+        hidDashHeldKeys.removeAll()
+        hidToggleHeldKeys.removeAll()
+        hidBlockHeldKeys.removeAll()
+        if hadDash { refreshDashState() }
+        if hadToggle { refreshToggleState() }
+        if hadBlock { refreshBlockState() }
+    }
+
+    /// 显式取消指定设备/槽位上的全部 HID++ 滚动热键持有状态 (单槽位断连时调用)
+    func cancelHIDScrollHotkeys(forDevice device: RuntimeDeviceID) {
+        assertMainThread()
+        let hadDash = hidDashHeldKeys.contains(where: { $0.device == device })
+        let hadToggle = hidToggleHeldKeys.contains(where: { $0.device == device })
+        let hadBlock = hidBlockHeldKeys.contains(where: { $0.device == device })
+        if hadDash {
+            hidDashHeldKeys = hidDashHeldKeys.filter { $0.device != device }
+            refreshDashState()
+        }
+        if hadToggle {
+            hidToggleHeldKeys = hidToggleHeldKeys.filter { $0.device != device }
+            refreshToggleState()
+        }
+        if hadBlock {
+            hidBlockHeldKeys = hidBlockHeldKeys.filter { $0.device != device }
+            refreshBlockState()
+        }
+    }
+
+    private func isScrollPolicyActive(for app: Application?) -> Bool {
+        let allowlistEnabled = Options.shared.application.allowlist
+        if let app {
+            return app.appliesScroll(allowlistEnabled: allowlistEnabled)
+        }
+        return !allowlistEnabled
+    }
 
     func handleMosScrollAction(role: ScrollRole, isDown: Bool) {
         assertMainThread()
@@ -371,11 +418,11 @@ class ScrollCore: ScrollActionPort {
 
     private func refreshDashState(for targetApplication: Application? = nil, useExplicitTarget: Bool = false) {
         let app = useExplicitTarget ? targetApplication : application
-        let cgActive = isCGHotkeyActive(
+        let cgActive = isScrollPolicyActive(for: app) && isCGHotkeyActive(
             ScrollUtils.shared.optionsDashKey(application: app),
             modifiers: effectiveCGModifierFlags()
         )
-        let newHeld = cgActive || hidDashHeldCode != nil
+        let newHeld = cgActive || !hidDashHeldKeys.isEmpty
         if dashKeyHeld != newHeld {
             isSyncingKeyHeld = true
             dashKeyHeld = newHeld
@@ -393,11 +440,11 @@ class ScrollCore: ScrollActionPort {
 
     private func refreshToggleState(for targetApplication: Application? = nil, useExplicitTarget: Bool = false) {
         let app = useExplicitTarget ? targetApplication : application
-        let cgActive = isCGHotkeyActive(
+        let cgActive = isScrollPolicyActive(for: app) && isCGHotkeyActive(
             ScrollUtils.shared.optionsToggleKey(application: app),
             modifiers: effectiveCGModifierFlags()
         )
-        let newHeld = cgActive || hidToggleHeldCode != nil
+        let newHeld = cgActive || !hidToggleHeldKeys.isEmpty
         if toggleKeyHeld != newHeld {
             isSyncingKeyHeld = true
             toggleKeyHeld = newHeld
@@ -411,11 +458,11 @@ class ScrollCore: ScrollActionPort {
 
     private func refreshBlockState(for targetApplication: Application? = nil, useExplicitTarget: Bool = false) {
         let app = useExplicitTarget ? targetApplication : application
-        let cgActive = isCGHotkeyActive(
+        let cgActive = isScrollPolicyActive(for: app) && isCGHotkeyActive(
             ScrollUtils.shared.optionsBlockKey(application: app),
             modifiers: effectiveCGModifierFlags()
         )
-        let newHeld = cgActive || hidBlockHeldCode != nil
+        let newHeld = cgActive || !hidBlockHeldKeys.isEmpty
         if blockKeyHeld != newHeld {
             isSyncingKeyHeld = true
             blockKeyHeld = newHeld
@@ -619,33 +666,50 @@ class ScrollCore: ScrollActionPort {
 
     /// 处理来自 Logitech HID++ 的按键事件, 匹配 dash/toggle/block 滚动热键
     @discardableResult
-    func handleScrollHotkey(code: UInt16, isDown: Bool) -> Bool {
+    func handleScrollHotkey(
+        code: UInt16,
+        isDown: Bool,
+        device: RuntimeDeviceID = .unknown
+    ) -> Bool {
         assertMainThread()
-        // Key-up: 按跟踪的 code 清除状态 (不依赖当前 app 配置, 防止焦点切换导致状态卡死)
+        let holdKey = HIDScrollHoldKey(device: device, code: code)
+        // Key-up: 按 (device, code) 清除持有状态 (不依赖当前 app 配置, 防止焦点切换或多槽位串扰)
         if !isDown {
             var matched = false
-            if hidDashHeldCode == code {
-                hidDashHeldCode = nil
+            if hidDashHeldKeys.remove(holdKey) != nil {
                 refreshDashState()
                 matched = true
             }
-            if hidToggleHeldCode == code {
-                hidToggleHeldCode = nil
+            if hidToggleHeldKeys.remove(holdKey) != nil {
                 refreshToggleState()
                 matched = true
             }
-            if hidBlockHeldCode == code {
-                hidBlockHeldCode = nil
+            if hidBlockHeldKeys.remove(holdKey) != nil {
                 refreshBlockState()
                 matched = true
             }
             return matched
         }
 
-        // Key-down: 刷新前台应用上下文 (HID++ 事件不经过滚动事件路径, application 可能陈旧)
-        let frontmost = NSWorkspace.shared.frontmostApplication
-        lastScrollTargetRunningApplication = frontmost
-        application = ScrollUtils.shared.getTargetApplication(from: frontmost)
+        // Key-down: 优先使用 O(1) FrontmostApplicationTracker 快照, 避免热路径同步 IPC;
+        // 仅在 tracker 尚未初始化为空快照时回落 NSWorkspace.
+        let snapshot = FrontmostApplicationTracker.shared.currentSnapshot
+        if !snapshot.isEmpty {
+            lastScrollTargetRunningApplication = nil
+            application = ApplicationMatcher.match(
+                context: snapshot.policyContext,
+                in: Options.shared.application.applications
+            )
+        } else {
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            lastScrollTargetRunningApplication = frontmost
+            application = ScrollUtils.shared.getTargetApplication(from: frontmost)
+        }
+
+        // 若当前应用被白名单或 scrollMode == .disabled 排除, 滚动热键不生效, 避免误吞标准按键重放
+        guard isScrollPolicyActive(for: application) else {
+            return false
+        }
 
         let dashHotkey = ScrollUtils.shared.optionsDashKey(application: application)
         let toggleHotkey = ScrollUtils.shared.optionsToggleKey(application: application)
@@ -654,17 +718,17 @@ class ScrollCore: ScrollActionPort {
         var matched = false
 
         if let h = dashHotkey, h.type == .mouse, h.code == code {
-            hidDashHeldCode = code
+            hidDashHeldKeys.insert(holdKey)
             refreshDashState()
             matched = true
         }
         if let h = toggleHotkey, h.type == .mouse, h.code == code {
-            hidToggleHeldCode = code
+            hidToggleHeldKeys.insert(holdKey)
             refreshToggleState()
             matched = true
         }
         if let h = blockHotkey, h.type == .mouse, h.code == code {
-            hidBlockHeldCode = code
+            hidBlockHeldKeys.insert(holdKey)
             refreshBlockState()
             matched = true
         }
@@ -838,9 +902,9 @@ class ScrollCore: ScrollActionPort {
         deferredCGModifierFlags = []
         heldCGKeys.removeAll(keepingCapacity: true)
         heldCGMouseButtons.removeAll(keepingCapacity: true)
-        hidDashHeldCode = nil
-        hidToggleHeldCode = nil
-        hidBlockHeldCode = nil
+        hidDashHeldKeys.removeAll()
+        hidToggleHeldKeys.removeAll()
+        hidBlockHeldKeys.removeAll()
         mosDashActionCount = 0
         mosToggleActionCount = 0
         mosBlockActionCount = 0

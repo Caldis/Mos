@@ -12,6 +12,7 @@ enum OptionsMigrator {
         let fromVersion: Int
         let toVersion: Int
         let migrated: Bool
+        let failed: Bool
         let backedUpLegacyApplications: Bool
         let deduplicatedPaths: [String]
         let preservedFutureVersion: Bool
@@ -50,6 +51,7 @@ enum OptionsMigrator {
                 fromVersion: OptionsSchemaVersion.current,
                 toVersion: OptionsSchemaVersion.current,
                 migrated: false,
+                failed: false,
                 backedUpLegacyApplications: false,
                 deduplicatedPaths: [],
                 preservedFutureVersion: false
@@ -62,6 +64,7 @@ enum OptionsMigrator {
                 fromVersion: initialVersion,
                 toVersion: initialVersion,
                 migrated: false,
+                failed: false,
                 backedUpLegacyApplications: false,
                 deduplicatedPaths: [],
                 preservedFutureVersion: true
@@ -73,6 +76,7 @@ enum OptionsMigrator {
                 fromVersion: initialVersion,
                 toVersion: initialVersion,
                 migrated: false,
+                failed: false,
                 backedUpLegacyApplications: false,
                 deduplicatedPaths: [],
                 preservedFutureVersion: false
@@ -91,6 +95,7 @@ enum OptionsMigrator {
                     fromVersion: initialVersion,
                     toVersion: workingVersion,
                     migrated: false,
+                    failed: true,
                     backedUpLegacyApplications: v1Result.backedUp,
                     deduplicatedPaths: [],
                     preservedFutureVersion: false
@@ -106,6 +111,7 @@ enum OptionsMigrator {
             fromVersion: initialVersion,
             toVersion: workingVersion,
             migrated: workingVersion != initialVersion,
+            failed: false,
             backedUpLegacyApplications: backedUpLegacy,
             deduplicatedPaths: dedupPaths,
             preservedFutureVersion: false

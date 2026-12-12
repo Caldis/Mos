@@ -46,6 +46,29 @@ class Application: Codable, Equatable {
     /// 单应用维度保留的未来版本未知按钮绑定 (非 Codable 瞬态缓存, encode 时按原相对位置合回).
     var preservedUnknownButtonBindings: [PreservedUnknownItem] = []
 
+    /// 单应用维度保留的未来版本顶层未知字段 (降级回写时不丢失高版本扩展字段).
+    var preservedExtraFields: [String: OptionsCodec.RawJSONValue] = [:]
+
+    /// 单应用 buttons 容器内保留的未来版本未知字段 (除 `binding` 外的扩展字段).
+    var preservedButtonsExtraFields: [String: OptionsCodec.RawJSONValue] = [:]
+
+    private struct DynamicCodingKey: CodingKey {
+        let stringValue: String
+        let intValue: Int?
+        init?(stringValue: String) {
+            self.stringValue = stringValue
+            self.intValue = nil
+        }
+        init?(intValue: Int) {
+            self.stringValue = String(intValue)
+            self.intValue = intValue
+        }
+        init(_ raw: String) {
+            self.stringValue = raw
+            self.intValue = nil
+        }
+    }
+
     /// 滚动域继承开关兼容桥接 (不影响 buttonMode).
     var inherit: Bool {
         get { scrollMode == .inherit }
@@ -106,16 +129,43 @@ class Application: Codable, Equatable {
         includedInScrollAllowlist = try container.decodeIfPresent(Bool.self, forKey: .includedInScrollAllowlist) ?? true
         scroll = try container.decodeIfPresent(OPTIONS_SCROLL_DEFAULT.self, forKey: .scroll) ?? OPTIONS_SCROLL_DEFAULT()
 
+        // 保留顶层未来版本未知字段, 降级回写时无损合回
+        let knownTopLevelKeys: Set<String> = [
+            CodingKeys.schemaVersion.rawValue,
+            CodingKeys.path.rawValue,
+            CodingKeys.bundleIdentifier.rawValue,
+            CodingKeys.displayName.rawValue,
+            CodingKeys.inherit.rawValue,
+            CodingKeys.scrollMode.rawValue,
+            CodingKeys.includedInScrollAllowlist.rawValue,
+            CodingKeys.scroll.rawValue,
+            CodingKeys.buttonMode.rawValue,
+            CodingKeys.buttons.rawValue,
+        ]
+        var extraTopLevel: [String: OptionsCodec.RawJSONValue] = [:]
+        if let dynamicContainer = try? decoder.container(keyedBy: DynamicCodingKey.self) {
+            for key in dynamicContainer.allKeys where !knownTopLevelKeys.contains(key.stringValue) {
+                if let rawValue = try? dynamicContainer.decode(OptionsCodec.RawJSONValue.self, forKey: key) {
+                    extraTopLevel[key.stringValue] = rawValue
+                }
+            }
+        }
+        preservedExtraFields = extraTopLevel
+
         // 按键域: 使用 RawJSONValue 逐条容错解码 buttons.binding, 防止单条未知/损坏绑定导致整应用或整表清空
         let explicitButtonMode = try container.decodeIfPresent(ButtonAppPolicyMode.self, forKey: .buttonMode)
         var decodedBindings: [ButtonBinding] = []
         var decodedUnknowns: [PreservedUnknownItem] = []
+        var extraButtonsFields: [String: OptionsCodec.RawJSONValue] = [:]
         var hasExplicitButtonsObject = false
 
         if container.contains(.buttons) {
             let rawButtons = try container.decodeIfPresent(OptionsCodec.RawJSONValue.self, forKey: .buttons)
             if let rawButtons, case let .object(buttonsObject) = rawButtons {
                 hasExplicitButtonsObject = true
+                for (key, value) in buttonsObject where key != "binding" {
+                    extraButtonsFields[key] = value
+                }
                 if let rawBindingValue = buttonsObject["binding"] {
                     if case let .array(rawBindingArray) = rawBindingValue {
                         let foundationArray = rawBindingArray.map { $0.toFoundationObject() }
@@ -129,6 +179,7 @@ class Application: Codable, Equatable {
 
         buttons = OPTIONS_BUTTONS_DEFAULT(binding: decodedBindings)
         preservedUnknownButtonBindings = decodedUnknowns
+        preservedButtonsExtraFields = extraButtonsFields
 
         if let explicitButtonMode {
             buttonMode = explicitButtonMode
@@ -145,6 +196,14 @@ class Application: Codable, Equatable {
     }
 
     func encode(to encoder: Encoder) throws {
+        // 先写出未来版本顶层未知字段, 随后以已知字段覆写权威值
+        if !preservedExtraFields.isEmpty {
+            var dynamicContainer = encoder.container(keyedBy: DynamicCodingKey.self)
+            for (key, value) in preservedExtraFields {
+                try dynamicContainer.encode(value, forKey: DynamicCodingKey(key))
+            }
+        }
+
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(max(schemaVersion, OptionsSchemaVersion.current), forKey: .schemaVersion)
         try container.encode(path, forKey: .path)
@@ -157,13 +216,15 @@ class Application: Codable, Equatable {
         try container.encode(scroll, forKey: .scroll)
         try container.encode(buttonMode, forKey: .buttonMode)
 
-        // 按原索引合并未知按钮绑定写回
+        // 按原索引合并未知按钮绑定与 buttons 未来版本额外字段写回
         let mergedBindingsArray = try OptionsCodec.mergedButtonBindingJSONArray(
             buttons.binding,
             mergingIndexedUnknowns: preservedUnknownButtonBindings
         )
         if let rawBindings = OptionsCodec.RawJSONValue(foundationObject: mergedBindingsArray) {
-            let rawButtonsObject = OptionsCodec.RawJSONValue.object(["binding": rawBindings])
+            var rawButtonsDict = preservedButtonsExtraFields
+            rawButtonsDict["binding"] = rawBindings
+            let rawButtonsObject = OptionsCodec.RawJSONValue.object(rawButtonsDict)
             try container.encode(rawButtonsObject, forKey: .buttons)
         } else {
             try container.encode(buttons, forKey: .buttons)

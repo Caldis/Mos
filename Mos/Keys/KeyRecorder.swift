@@ -140,7 +140,7 @@ class KeyRecorder: NSObject {
         let keyDown = CGEventMask(1 << CGEventType.keyDown.rawValue)
         let flagsChanged = CGEventMask(1 << CGEventType.flagsChanged.rawValue)
         let bindingEvents = otherDown | keyDown | flagsChanged
-        return recordingMode == .combination ? bindingEvents : bindingEvents | leftDown | rightDown
+        return recordingMode == .adaptive ? bindingEvents | leftDown | rightDown : bindingEvents
     }
     
     // MARK: - Recording Manager
@@ -177,10 +177,10 @@ class KeyRecorder: NSObject {
         if mode == .combination, let window = sourceView.window {
             observeBindingWindow(window)
         }
-        // BLE 通信有延迟，显示面板后再接管可录制的 Logitech 按键
+        // BLE 通信有延迟，显示面板后再接管可录制的 Logitech 按键 (仅 .adaptive 输出录制允许临时接管主键)
         DispatchQueue.main.async { [weak self] in
             guard let self = self, self.isRecording, self.recordingGeneration == generation else { return }
-            self.environment.beginHardwareRecording(mode != .combination)
+            self.environment.beginHardwareRecording(mode == .adaptive)
         }
         // 监听事件
         do {
