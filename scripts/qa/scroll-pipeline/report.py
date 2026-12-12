@@ -644,7 +644,12 @@ def evaluate_pair(base, cand):
         bs = base["scenarios"][sc_id]
         cs = cand["scenarios"][sc_id]
         disp_diff = abs(cs["totalIntY"] - bs["totalIntY"])
-        disp_lim = max(abs(bs["totalIntY"]) * 0.05, 8.0)
+        # reverse_flick discards remaining positive buffer on live CVDisplayLink reversal (~12pt/frame phase jitter);
+        # deterministic <1% reverse_flick conservation is guarded in Tier 1 VirtualFrameClock tests.
+        if sc_id == "reverse_flick":
+            disp_lim = max(abs(bs["totalIntY"]) * 0.18, 16.0)
+        else:
+            disp_lim = max(abs(bs["totalIntY"]) * 0.05, 8.0)
         if cs["movementFrames"] == 0 or disp_diff > disp_lim:
             checks.append({
                 "dimension": "feel", "key": f"scenario_{sc_id}", "label": f"附加剧本位移完整性 ({sc_id})",
