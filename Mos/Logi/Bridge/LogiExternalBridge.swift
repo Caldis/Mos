@@ -7,9 +7,18 @@ import Foundation
 /// `internal` access — same Xcode target as InputEvent / InputPhase, which it
 /// references; making it `public` would force those types public too.
 internal protocol LogiExternalBridge: AnyObject {
-    func dispatchLogiButtonEvent(_ event: InputEvent) -> LogiDispatchResult
-    func handleLogiScrollHotkey(code: UInt16, phase: InputPhase)
+    func dispatchLogiButtonEvent(_ event: InputEvent, scrollHotkeyConsumed: Bool) -> LogiDispatchResult
+    func cancelLogiButtonEvent(_ event: InputEvent, reason: InputReleaseReason)
+    func cancelAllActiveButtonSessions(reason: InputReleaseReason)
+    @discardableResult
+    func handleLogiScrollHotkey(code: UInt16, phase: InputPhase) -> Bool
     func showLogiToast(_ message: String, severity: LogiToastSeverity)
+}
+
+extension LogiExternalBridge {
+    func dispatchLogiButtonEvent(_ event: InputEvent) -> LogiDispatchResult {
+        return dispatchLogiButtonEvent(event, scrollHotkeyConsumed: false)
+    }
 }
 
 internal enum LogiDispatchResult: Equatable {

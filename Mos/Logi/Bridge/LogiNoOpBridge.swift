@@ -7,7 +7,10 @@ import Foundation
 internal final class LogiNoOpBridge: LogiExternalBridge {
     static let shared = LogiNoOpBridge()
     private init() {}
-    func dispatchLogiButtonEvent(_ event: InputEvent) -> LogiDispatchResult { .unhandled }
-    func handleLogiScrollHotkey(code: UInt16, phase: InputPhase) {}
+    func dispatchLogiButtonEvent(_ event: InputEvent, scrollHotkeyConsumed: Bool) -> LogiDispatchResult { .unhandled }
+    func cancelLogiButtonEvent(_ event: InputEvent, reason: InputReleaseReason) {}
+    func cancelAllActiveButtonSessions(reason: InputReleaseReason) {}
+    @discardableResult
+    func handleLogiScrollHotkey(code: UInt16, phase: InputPhase) -> Bool { false }
     func showLogiToast(_ message: String, severity: LogiToastSeverity) {}
 }

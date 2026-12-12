@@ -381,9 +381,10 @@ internal class LogiSessionManager {
     private(set) var recordingIncludesPrimaryButtons: Bool?
     var isRecording: Bool { recordingIncludesPrimaryButtons != nil }
 
-    /// 录制模式: 临时 divert 所有按键
+    /// 录制模式: 先释放所有在途活跃按键会话, 再临时 divert 所有按键
     func temporarilyDivertAll(includingPrimaryButtons: Bool) {
         recordingIncludesPrimaryButtons = includingPrimaryButtons
+        LogiCenter.shared.externalBridge.cancelAllActiveButtonSessions(reason: .cancelRecordingTakeover)
         #if DEBUG
         LogiTrace.log("[Manager] beginRecording sessions=\(sessions.count) candidates=\(sessions.values.filter { $0.isHIDPPCandidate }.count)")
         #endif

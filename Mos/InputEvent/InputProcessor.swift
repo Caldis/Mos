@@ -27,11 +27,20 @@ class InputProcessor: ModifierFlagsProviding {
     private static let pendingTriggerClickLimit = 64
 
     // MARK: - Active Bindings Table
-    /// 跟踪当前按下中的 stateful 动作, 用于 Up 事件配对
-    private var activeBindings: [TriggerKey: ActiveBindingSession] = [:]
+    /// 跟踪当前按下中的 stateful 动作, 按 (runtimeDeviceID, type, code) 隔离多设备与接收器多槽位
+    private var activeBindings: [PressSessionKey: ActiveBindingSession] = [:]
     private var consumedTriggerClicks: Set<NativeMouseClick> = []
 
-    private struct TriggerKey: Hashable {
+    /// 供 ButtonCore 判断是否存在尚未配对释放的在途按压会话
+    var hasPendingSessions: Bool {
+        return !activeBindings.isEmpty || !consumedTriggerClicks.isEmpty
+    }
+
+    /// 在途会话全部清空时回调 (用于空绑定场景释放 ButtonCore tap)
+    var onPendingSessionsDrained: (() -> Void)?
+
+    private struct PressSessionKey: Hashable {
+        let device: RuntimeDeviceID
         let type: EventType
         let code: UInt16
     }
@@ -62,21 +71,69 @@ class InputProcessor: ModifierFlagsProviding {
         var didScroll = false
     }
 
-    /// 清空所有活跃绑定和虚拟修饰键状态 (ButtonCore disable 时调用, 防止状态残留)
-    func clearActiveBindings() {
+    /// 清空所有活跃绑定和虚拟修饰键状态 (禁用/权限丢失/录制接管/tap恢复时调用, 不触发轻点重放)
+    func clearActiveBindings(reason: InputReleaseReason = .cancelTapRecovery) {
         assertMainThread()
-        for session in activeBindings.values where session.action.executionMode == .stateful {
+        let hadPending = hasPendingSessions
+        let sessions = Array(activeBindings.values)
+        activeBindings.removeAll()
+        consumedTriggerClicks.removeAll(keepingCapacity: true)
+        for session in sessions where session.action.executionMode == .stateful {
             ShortcutExecutor.shared.execute(
                 action: session.action,
                 phase: .up,
                 mouseSessionID: session.mouseSessionID
             )
         }
-        activeBindings.removeAll()
-        consumedTriggerClicks.removeAll(keepingCapacity: true)
         activeModifierFlags = 0
         MouseInteractionSessionController.shared.clearAllSessions()
         MouseInteractionSessionController.shared.refreshMotionTapState()
+        _ = reason
+        notifyIfDrained(hadPending: hadPending)
+    }
+
+    /// 显式取消单个设备上的按压会话 (不会触发 mosScroll 轻点重放)
+    @discardableResult
+    func cancelSession(
+        device: RuntimeDeviceID,
+        type: EventType,
+        code: UInt16,
+        reason: InputReleaseReason
+    ) -> Bool {
+        assertMainThread()
+        let hadPending = hasPendingSessions
+        let key = PressSessionKey(device: device, type: type, code: code)
+        guard let session = activeBindings.removeValue(forKey: key) else {
+            return false
+        }
+        release(session, modifiers: nil, releaseEvent: nil, reason: reason)
+        notifyIfDrained(hadPending: hadPending)
+        return true
+    }
+
+    /// 显式取消指定设备/槽位上的全部按压会话 (如接收器单槽位断开)
+    func cancelSessions(forDevice device: RuntimeDeviceID, reason: InputReleaseReason) {
+        assertMainThread()
+        let hadPending = hasPendingSessions
+        let keys = activeBindings.keys.filter { $0.device == device }
+        guard !keys.isEmpty else { return }
+        for key in keys {
+            guard let session = activeBindings.removeValue(forKey: key) else { continue }
+            ShortcutExecutor.shared.execute(
+                action: session.action,
+                phase: .up,
+                mouseSessionID: session.mouseSessionID
+            )
+        }
+        recomputeActiveModifierFlags()
+        _ = reason
+        notifyIfDrained(hadPending: hadPending)
+    }
+
+    private func notifyIfDrained(hadPending: Bool) {
+        if hadPending && !hasPendingSessions {
+            onPendingSessionsDrained?()
+        }
     }
 
     // MARK: - Virtual Modifier Flags
@@ -107,32 +164,38 @@ class InputProcessor: ModifierFlagsProviding {
     /// - Returns: .consumed 表示事件已处理, .passthrough 表示未匹配
     func process(_ event: InputEvent) -> InputResult {
         assertMainThread()
+        let hadPending = hasPendingSessions
         let pendingClick = consumedTriggerClicks.isEmpty ? nil : NativeMouseClick(event)
         if let pendingClick {
             // A new down supersedes a lost up when a producer reuses an event number.
             let matched = consumedTriggerClicks.remove(pendingClick) != nil
             if matched && event.phase == .up {
+                notifyIfDrained(hadPending: hadPending)
                 return .consumed
             }
         }
 
         if event.phase == .up {
-            // Up 事件: 按 (type, code) 查表, 忽略 modifiers (用户可能已松开修饰键)
+            // Up 事件: 按 (runtimeDeviceID, type, code) 查表, 忽略 modifiers (用户可能已松开修饰键或切换应用)
             if releaseActiveBinding(for: event) {
+                notifyIfDrained(hadPending: hadPending)
                 return .consumed
             }
+            notifyIfDrained(hadPending: hadPending)
             return .passthrough
         }
 
         // Down 事件: 统一优先级解析唯一获胜绑定 (type + code + modifiers + deviceFilter)
-        let key = TriggerKey(type: event.type, code: event.code)
+        let key = PressSessionKey(device: event.runtimeDeviceID, type: event.type, code: event.code)
         guard let binding = ButtonUtils.shared.resolveWinningBinding(for: event) else {
+            notifyIfDrained(hadPending: hadPending)
             return .passthrough
         }
         guard let action = ShortcutExecutor.shared.resolveAction(
                 named: binding.systemShortcutName,
                 binding: binding
               ) else {
+            notifyIfDrained(hadPending: hadPending)
             return .passthrough
         }
 
@@ -168,23 +231,30 @@ class InputProcessor: ModifierFlagsProviding {
     }
 
     private func releaseActiveBinding(for event: InputEvent) -> Bool {
-        let key = TriggerKey(type: event.type, code: event.code)
+        let key = PressSessionKey(device: event.runtimeDeviceID, type: event.type, code: event.code)
         if let session = activeBindings.removeValue(forKey: key) {
-            release(session, with: event)
+            release(session, modifiers: event.modifiers, releaseEvent: event, reason: .physicalUp)
             return true
         }
         return false
     }
 
-    private func release(_ session: ActiveBindingSession, with event: InputEvent) {
+    private func release(
+        _ session: ActiveBindingSession,
+        modifiers: CGEventFlags?,
+        releaseEvent: InputEvent?,
+        reason: InputReleaseReason
+    ) {
         ShortcutExecutor.shared.execute(
             action: session.action,
             phase: .up,
             mouseSessionID: session.mouseSessionID,
-            inputModifiers: event.modifiers
+            inputModifiers: modifiers
         )
-        if let tapReplay = session.mosScrollTapReplay,
-           shouldReplayMosScrollTap(tapReplay, releaseEvent: event) {
+        if reason == .physicalUp,
+           let releaseEvent,
+           let tapReplay = session.mosScrollTapReplay,
+           shouldReplayMosScrollTap(tapReplay, releaseEvent: releaseEvent) {
             ShortcutExecutor.shared.replayMouseTap(tapReplay.context)
         }
         recomputeActiveModifierFlags()
@@ -206,7 +276,8 @@ class InputProcessor: ModifierFlagsProviding {
     /// CG 鼠标按钮丢失 Up 事件时的兜底释放。
     /// 只在真实滚轮 delta 到达后调用, 因此不会给普通按键处理路径增加持续开销。
     func releaseMosScrollMouseSessionsIfPhysicalButtonsAreUp() {
-        let releasedKeys = activeBindings.compactMap { key, session -> TriggerKey? in
+        let hadPending = hasPendingSessions
+        let releasedKeys = activeBindings.compactMap { key, session -> PressSessionKey? in
             guard let tapReplay = session.mosScrollTapReplay,
                   let buttonNumber = tapReplay.releaseCheckButtonNumber,
                   !Self.isMouseButtonPressed(buttonNumber) else {
@@ -226,6 +297,7 @@ class InputProcessor: ModifierFlagsProviding {
             )
         }
         recomputeActiveModifierFlags()
+        notifyIfDrained(hadPending: hadPending)
     }
 
     private func mosScrollTapReplay(for action: ResolvedAction, event: InputEvent) -> MosScrollTapReplay? {

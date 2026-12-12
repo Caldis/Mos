@@ -155,6 +155,8 @@ class KeyRecorder: NSObject {
         let generation = recordingGeneration
         isRecording = true
         recordingMode = mode
+        // Cancel any in-flight stateful bindings/virtual modifiers before recording takes over input.
+        InputProcessor.shared.clearActiveBindings(reason: .cancelRecordingTakeover)
         delegate?.onRecordingStarted(self)
         guard isRecording, recordingGeneration == generation else { return }
         // Log

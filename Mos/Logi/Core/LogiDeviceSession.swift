@@ -44,6 +44,7 @@ struct LogiButtonStateTracker {
 class LogiDeviceSession {
 
     // MARK: - Public
+    let sessionID = UUID()
     let hidDevice: IOHIDDevice
     let deviceInfo: InputDevice
     let usagePage: Int
@@ -436,6 +437,12 @@ class LogiDeviceSession {
             device: deviceInfo.name
         )
         #endif
+        guard !LogiCenter.shared.isRecording else {
+            #if DEBUG
+            LogiTrace.log("[Session] applyUsage deferred: recording in progress", device: deviceInfo.name)
+            #endif
+            return
+        }
         // Mid-discovery guard: isHIDPPCandidate is a static vendor/product check and is true
         // throughout discovery. If a setUsage fires before divertBoundControls runs, applyUsage
         // would diff against partial discoveredControls. The post-discovery prime catches up.
@@ -496,7 +503,7 @@ class LogiDeviceSession {
             device: deviceInfo.name
         )
         #endif
-        releaseActiveButtonState(for: toUndivert, reason: "usage removed")
+        releaseActiveButtonState(for: toUndivert, reason: "usage removed", cancelReason: .cancelConfigChange)
         for cid in toDivert {
             setControlReporting(featureIndex: reprogIdx, cid: cid, divert: true)
         }
@@ -1051,7 +1058,7 @@ class LogiDeviceSession {
         controlInfoRetryCounts.removeAll()
         cancelDivertReassertion()
         cancelBLEStandardUndivertGuard()
-        releaseAllActiveButtonState(reason: "teardown")
+        releaseAllActiveButtonState(reason: "teardown", cancelReason: .cancelDeviceDisconnect)
         if let reprogIdx = featureIndex[Self.featureReprogV4] {
             for cid in divertedCIDs {
                 setControlReporting(featureIndex: reprogIdx, cid: cid, divert: false)
@@ -1403,7 +1410,7 @@ class LogiDeviceSession {
         reprogQueryIndex = 0
         reportingQueryIndex = 0
         controlInfoRetryCounts.removeAll()
-        releaseAllActiveButtonState(reason: "rediscover")
+        releaseAllActiveButtonState(reason: "rediscover", cancelReason: .cancelTapRecovery)
         lastApplied.removeAll()
         divertedCIDs.removeAll()
         LogiDebugPanel.log("[\(deviceInfo.name)] Re-discovering features...")
@@ -1449,7 +1456,7 @@ class LogiDeviceSession {
     }
 
     func redivertAllControls() {
-        releaseAllActiveButtonState(reason: "redivert")
+        releaseAllActiveButtonState(reason: "redivert", cancelReason: .cancelConfigChange)
         cancelBLEStandardUndivertGuard()
         reprogInitComplete = true
         divertedCIDs.removeAll()
@@ -1459,7 +1466,7 @@ class LogiDeviceSession {
     }
 
     func undivertAllControls() {
-        releaseAllActiveButtonState(reason: "undivert all")
+        releaseAllActiveButtonState(reason: "undivert all", cancelReason: .cancelConfigChange)
         cancelBLEStandardUndivertGuard()
         guard currentReceiverTargetIsConnected else {
             lastApplied.removeAll()
@@ -1512,7 +1519,7 @@ class LogiDeviceSession {
         reprogControlCount = 0
         reprogQueryIndex = 0
         reportingQueryIndex = 0
-        releaseAllActiveButtonState(reason: "target slot changed")
+        releaseAllActiveButtonState(reason: "target slot changed", cancelReason: .cancelConfigChange)
         lastApplied.removeAll()
         divertedCIDs.removeAll()
         setDiscoveryInFlight(true)
@@ -2047,7 +2054,7 @@ class LogiDeviceSession {
         // scoped 到该 slot 释放其 per-slot 状态 (buttonStateTracker/divertedCIDs/lastApplied 均按 slot).
         let saved = deviceIndex
         deviceIndex = slot
-        releaseAllActiveButtonState(reason: "slot \(slot) disconnected")
+        releaseAllActiveButtonState(reason: "slot \(slot) disconnected", cancelReason: .cancelDeviceDisconnect)
         reprogInitComplete = false
         lastApplied.removeAll()
         divertedCIDs.removeAll()
@@ -3806,7 +3813,7 @@ class LogiDeviceSession {
         #endif
         lastApplied.remove(cid)
         divertedCIDs.remove(cid)
-        releaseActiveButtonState(for: [cid], reason: "divert cleared externally")
+        releaseActiveButtonState(for: [cid], reason: "divert cleared externally", cancelReason: .cancelExternalDivertLoss)
         let mode = LogiSessionManager.shared.recordExternalClear(for: ownershipKey(forCID: cid))
         guard Self.shouldReassertAfterExternalClear(mode: mode) else {
             LogiDebugPanel.log("[\(deviceInfo.name)] External \(reason) cleared divert for \(String(format: "0x%04X", cid)); reassert suspended (\(mode.debugLabel))")
@@ -3869,9 +3876,13 @@ class LogiDeviceSession {
         handshakeComplete = true
         setDiscoveryInFlight(false)
         #if DEBUG
-        LogiTrace.log("[Session] divertBoundControls prime registry discovered=\(discoveredControls.count)", device: deviceInfo.name)
+        LogiTrace.log("[Session] divertBoundControls prime registry discovered=\(discoveredControls.count) recording=\(LogiCenter.shared.isRecording)", device: deviceInfo.name)
         #endif
-        primeFromRegistry()
+        if let includingPrimaryButtons = LogiCenter.shared.recordingIncludesPrimaryButtons {
+            temporarilyDivertAll(includingPrimaryButtons: includingPrimaryButtons)
+        } else {
+            primeFromRegistry()
+        }
         LogiDebugPanel.log("[\(deviceInfo.name)] Init complete, listening for button events")
         // 正常 init 终点直接赋值 handshakeComplete, 不经过 markHandshakeComplete.
         // sweep 中: 由 receiverSlotDiscoveryDidFinish 决定推进下一个 slot 还是(巡检 slot)探测可选功能;
@@ -3903,7 +3914,7 @@ class LogiDeviceSession {
         )
         guard !result.lostCIDs.isEmpty else { return }
 
-        releaseActiveButtonState(for: result.lostCIDs, reason: "divert lost")
+        releaseActiveButtonState(for: result.lostCIDs, reason: "divert lost", cancelReason: .cancelExternalDivertLoss)
         lastApplied = result.lastApplied
         divertedCIDs = result.divertedCIDs
         for cid in result.lostCIDs.sorted() {
@@ -3968,7 +3979,7 @@ class LogiDeviceSession {
             device: deviceInfo.name
         )
         #endif
-        releaseActiveButtonState(for: plan.toUndivert, reason: "recording uses native mouse events")
+        releaseActiveButtonState(for: plan.toUndivert, reason: "recording uses native mouse events", cancelReason: .cancelRecordingTakeover)
         for cid in plan.toDivert.sorted() {
             setControlReporting(featureIndex: idx, cid: cid, divert: true)
         }
@@ -4054,45 +4065,63 @@ class LogiDeviceSession {
 
     // MARK: - Event Dispatch
 
-    /// Emit synthetic releases when Mos changes divert/session ownership and a
-    /// physical release may never arrive. Route through normal dispatch so
-    /// mouse mappings, virtual modifiers, and Mos Scroll all unwind together.
-    private func releaseAllActiveButtonState(reason: String) {
+    /// Emit explicit cancellation releases when Mos changes divert/session ownership and a
+    /// physical release may never arrive. Unwinds scroll hotkeys, stateful bindings, virtual
+    /// modifiers, and replayed native buttons without triggering tap-click replays.
+    private func releaseAllActiveButtonState(reason: String, cancelReason: InputReleaseReason) {
         emitSyntheticButtonReleases(
             for: buttonStateTracker.releaseAll(),
-            reason: reason
+            reason: reason,
+            cancelReason: cancelReason
         )
     }
 
-    private func releaseActiveButtonState(for cids: Set<UInt16>, reason: String) {
+    private func releaseActiveButtonState(
+        for cids: Set<UInt16>,
+        reason: String,
+        cancelReason: InputReleaseReason
+    ) {
         emitSyntheticButtonReleases(
             for: buttonStateTracker.releaseActiveCIDs(in: cids),
-            reason: reason
+            reason: reason,
+            cancelReason: cancelReason
         )
     }
 
-    private func emitSyntheticButtonReleases(for cids: Set<UInt16>, reason: String) {
+    private func emitSyntheticButtonReleases(
+        for cids: Set<UInt16>,
+        reason: String,
+        cancelReason: InputReleaseReason
+    ) {
+        let bridge = LogiCenter.shared.externalBridge
         for cid in cids.sorted() {
             let cidName = LogiCIDDirectory.name(forCID: cid)
             LogiDebugPanel.log(
                 device: deviceInfo.name,
                 type: .buttonEvent,
-                message: "Synthetic Button UP: CID \(String(format: "0x%04X", cid)) (\(cidName)) [\(reason)]"
+                message: "Synthetic Button CANCEL: CID \(String(format: "0x%04X", cid)) (\(cidName)) [\(reason)]"
             )
-            dispatchButtonEvent(cid: cid, isDown: false)
+            let event = makeButtonEvent(cid: cid, isDown: false)
+            _ = bridge.handleLogiScrollHotkey(code: event.code, phase: .up)
+            bridge.cancelLogiButtonEvent(event, reason: cancelReason)
         }
     }
 
-    private func dispatchButtonEvent(cid: UInt16, isDown: Bool) {
+    private func makeButtonEvent(cid: UInt16, isDown: Bool) -> InputEvent {
         let currentFlags = CGEventSource.flagsState(.combinedSessionState)
-        let event = InputEvent(
+        return InputEvent(
             type: .mouse,
             code: LogiCIDDirectory.toMosCode(cid),
             modifiers: currentFlags,
             phase: isDown ? .down : .up,
             source: .hidPP,
-            device: deviceInfo
+            device: deviceInfo,
+            runtimeDeviceID: .hidPP(sessionID: sessionID, slot: deviceIndex)
         )
+    }
+
+    private func dispatchButtonEvent(cid: UInt16, isDown: Bool) {
+        let event = makeButtonEvent(cid: cid, isDown: isDown)
 
         // Always-fired raw event (deterministic for wizard + debug observers)
         NotificationCenter.default.post(
@@ -4108,7 +4137,7 @@ class LogiDeviceSession {
         let bridge = LogiCenter.shared.externalBridge
 
         if LogiCenter.shared.isRecording {
-            let result = bridge.dispatchLogiButtonEvent(event)
+            let result = bridge.dispatchLogiButtonEvent(event, scrollHotkeyConsumed: false)
             #if DEBUG
             LogiDebugPanel.log(
                 device: deviceInfo.name,
@@ -4119,11 +4148,12 @@ class LogiDeviceSession {
             return
         }
 
-        // Side path: scroll hotkey fires regardless of binding outcome.
-        bridge.handleLogiScrollHotkey(code: event.code, phase: event.phase)
+        // Side path: scroll hotkey fires and reports whether ScrollCore consumed this button.
+        let scrollConsumed = bridge.handleLogiScrollHotkey(code: event.code, phase: event.phase)
 
-        // Main routing.
-        let result = bridge.dispatchLogiButtonEvent(event)
+        // Main routing (receives scrollConsumed so receiver standard-button replay skips
+        // buttons already consumed as ScrollCore Dash/Toggle/Block hotkeys).
+        let result = bridge.dispatchLogiButtonEvent(event, scrollHotkeyConsumed: scrollConsumed)
         #if DEBUG
         LogiDebugPanel.log(
             device: deviceInfo.name,

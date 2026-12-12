@@ -15,6 +15,27 @@ enum InputPhase {
     case up
 }
 
+// MARK: - RuntimeDeviceID
+/// 运行时物理设备 / 接收器槽位身份, 用于隔离多设备并发按压会话
+enum RuntimeDeviceID: Hashable {
+    case cgEvent
+    case hidPP(sessionID: UUID, slot: UInt8)
+    case unknown
+}
+
+// MARK: - InputReleaseReason
+/// 活跃按压会话的释放原因: 仅 physicalUp 允许触发点击重放 (如 mosScroll 轻点重放),
+/// 所有 cancel 原因只清理解除状态动作, 不产生误触点击.
+enum InputReleaseReason: Equatable {
+    case physicalUp
+    case cancelConfigChange
+    case cancelDeviceDisconnect
+    case cancelPermissionRevoked
+    case cancelRecordingTakeover
+    case cancelTapRecovery
+    case cancelExternalDivertLoss
+}
+
 // MARK: - InputSource
 /// 事件来源 - 携带源头特有的数据
 /// 注意: 因为 cgEvent 关联值包含 CGEvent (非 Codable), InputEvent 整体不可序列化
@@ -57,6 +78,7 @@ struct InputEvent {
     let phase: InputPhase      // 按下 / 抬起
     let source: InputSource    // 事件来源
     let device: InputDevice?   // 设备信息 (CGEventTap 来源为 nil)
+    let runtimeDeviceID: RuntimeDeviceID
 
     /// 从 CGEvent 构造
     /// 注意: .flagsChanged 事件也属于键盘域 (修饰键按下/抬起), 必须和 keyDown/keyUp 同类处理
@@ -73,17 +95,20 @@ struct InputEvent {
         self.phase = event.isKeyDown ? .down : .up
         self.source = .cgEvent(event)
         self.device = nil
+        self.runtimeDeviceID = .cgEvent
     }
 
     /// 从 HID++ 数据构造
     init(type: EventType, code: UInt16, modifiers: CGEventFlags,
-         phase: InputPhase, source: InputSource, device: InputDevice?) {
+         phase: InputPhase, source: InputSource, device: InputDevice?,
+         runtimeDeviceID: RuntimeDeviceID = .unknown) {
         self.type = type
         self.code = code
         self.modifiers = modifiers
         self.phase = phase
         self.source = source
         self.device = device
+        self.runtimeDeviceID = runtimeDeviceID
     }
 
     // MARK: - Display

@@ -419,6 +419,21 @@ class ShortcutExecutor {
         return createdSessionID
     }
 
+    @discardableResult
+    func replayNativeMouseButton(
+        _ kind: MouseButtonActionKind,
+        phase: InputPhase,
+        mouseSessionID: UUID? = nil,
+        inputModifiers: CGEventFlags? = nil
+    ) -> UUID? {
+        return executeMouseButton(
+            kind,
+            phase: phase,
+            mouseSessionID: mouseSessionID,
+            inputModifiers: inputModifiers
+        )
+    }
+
     func setTestingMouseEventObserver(_ observer: @escaping (CGEvent) -> Void = { _ in }) {
         testingMouseEventObserver = observer
     }
