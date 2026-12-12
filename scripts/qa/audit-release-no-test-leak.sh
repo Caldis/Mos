@@ -43,6 +43,18 @@ FORBIDDEN_PATTERNS=(
   "measureBenchmarkSelection"
   "invalidateBenchmarkFrameRate"
   "XCTestMosScrollBenchmark"
+  "setSnapshotForTests"
+  "testingKeyboardEventObserver"
+  "testingMouseEventObserver"
+  "setTestingMouseEventObserver"
+  "testingReportSink"
+  "testingSendRequestShouldSucceed"
+  "configureSlotForTests"
+  "consumeAckForTests"
+  "remainingSlotCountForTests"
+  "divertedCIDsForSlotForTests"
+  "lastAppliedCIDsForSlotForTests"
+  "injectDivertedButtonEventForTests"
 )
 
 DUMP_FILE="$(mktemp /tmp/mos-release-audit-dump.XXXXXX)"

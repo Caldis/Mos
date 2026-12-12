@@ -8,6 +8,7 @@
 |------|------|------------|
 | 任意代码改动 | `.agents/docs/code-map.md`, `.agents/docs/testing.md`, `.agents/docs/quality-gates.md` | 相关源码、相关 `MosTests/*` |
 | 滚动管线、帧时钟与性能回归 | `.agents/docs/scroll-pipeline-gate.md`, `.agents/docs/testing.md`（滚动管线基准） | `scripts/qa/check-scroll-pipeline.sh`, `scripts/qa/scroll-pipeline-benchmark.py`, `MosTests/ScrollPipelineRegressionTests.swift` |
+| 热键全链路与分应用策略回归 | `.agents/docs/hotkey-pipeline-gate.md`, `.agents/docs/app-policy.md`, `.agents/docs/testing.md` | `scripts/qa/check-hotkey-pipeline.sh`, `scripts/qa/lint-hotkey-boundary.sh`, `scripts/qa/hotkey-pipeline/hotkey-benchmark.py`, `MosTests/HotkeyPipelineRegressionTests.swift` |
 | bugfix | `.agents/docs/testing.md`, `.agents/docs/quality-gates.md` | 历史 issue/plan、相关回归测试 |
 | UI / 文案 / 本地化 | `LOCALIZATION.md`, `.agents/docs/quality-gates.md` | `Mos/mul.lproj/Main.xcstrings`, `Mos/Localizable.xcstrings` |
 | 应用滚动适配器 (个别应用的替代滚动输出) | `.agents/docs/scroll-adapters.md`, `.agents/docs/quality-gates.md` | `Mos/ScrollCore/Adapters/*`, `docs/plans/2026-10-12-iphone-mirroring-scroll.md` |

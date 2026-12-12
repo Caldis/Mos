@@ -129,6 +129,14 @@ if scroll_swift and not test_files:
     notices.append(
         "[PR-HYGIENE] Mos/ScrollCore/ modified without any MosTests/ updates (" + ", ".join(scroll_swift) + ")."
     )
+hotkey_swift = [
+    f for f in changed
+    if f.startswith(("Mos/ButtonCore/", "Mos/InputEvent/", "Mos/Integration/")) and f.endswith(".swift")
+]
+if hotkey_swift and not test_files:
+    notices.append(
+        "[PR-HYGIENE] Hotkey/policy pipeline modified without any MosTests/ updates (" + ", ".join(hotkey_swift) + ")."
+    )
 if scroll_swift:
     added_lines = []
     tracked_scroll = [f for f in scroll_swift if f in diff_files]

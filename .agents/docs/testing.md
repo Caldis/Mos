@@ -21,8 +21,8 @@ xcodebuild -scheme Debug -destination 'platform=macOS' test -only-testing:MosTes
 | Swift 纯逻辑 | 相关 `MosTests/<TestClassName>` | 全量 `xcodebuild ... test` |
 | 新增 / 移动 Swift 文件 | Debug build | 相关测试类 |
 | ScrollCore 热路径 | `scripts/qa/check-scroll-pipeline.sh --tier1-only`（含 `ScrollPipelineRegressionTests`） | 收尾提交前跑 `scripts/qa/check-scroll-pipeline.sh --auto`（触发 Tier 2 7 维门禁与可视化报告），必要时人工滚动验证 |
-| ButtonCore / Shortcut / InputEvent | 相关 ButtonBinding / InputProcessor / ShortcutExecutor 测试 | 偏好设置按钮面板人工验证 |
-| Logi / HID | 相关 `MosTests/Logi*` 测试，`scripts/qa/lint-logi-boundary.sh` | 真实设备测试 |
+| ButtonCore / Shortcut / InputEvent / 分应用策略 | `scripts/qa/check-hotkey-pipeline.sh --tier1-only`（含 `HotkeyPipelineRegressionTests` 21 场景矩阵）与 `scripts/qa/lint-hotkey-boundary.sh` | 收尾提交前跑 `scripts/qa/check-hotkey-pipeline.sh --auto`（触发 Tier 2 真实切片 `-O` 预算与可视化报告），必要时人工验证 |
+| Logi / HID | `scripts/qa/check-hotkey-pipeline.sh --auto`，`scripts/qa/lint-logi-boundary.sh`，相关 `MosTests/Logi*` 测试 | 真实设备测试 |
 | 本地化 / UI 文案 | 检查 `LOCALIZATION.md`，确认 `.xcstrings` 同步 | 长文本、Dark Mode、macOS 10.13 fallback 人工验证 |
 | 准备发布 / appcast 更新 | `release-preparation` skill 内的验证步骤 | GitHub draft 与 appcast URL 对齐 |
 
@@ -61,6 +61,24 @@ python3 scripts/qa/scroll-pipeline-benchmark.py report /tmp/mos-scroll-curves/tr
 - 曲线的 `--targets` 用于测试采用共享发帧档位的历史版本. 按屏出帧的当前版本使用 `curves` 采集各物理屏幕的原生回调与位移
 - `trials.jsonl` 保存原始记录和版本标识. CPU 输出 `cpu-runs.tsv` 和 `cpu-summary.tsv`, 包含单核 CPU、每次输出开销、实际输出频率和配对差值. 曲线输出 `curve-summary.tsv` 和 `curves.html`, 可以切换屏幕和归一化状态. 曲线汇总分别记录源时钟、目标帧率和进入位移计算的频率. T90 为累计输出到达该轮最终位移 90% 的时间
 - 比较两个版本前核对实际时钟绑定、输出频率和累计位移. CPU 数字涵盖探针进程在测量窗口的工作, 曲线以系统投递前的事件为准. 用户在目标应用中实滚验证主观手感
+
+## 热键与分应用策略回归门禁
+
+`scripts/qa/check-hotkey-pipeline.sh` 与 `scripts/qa/hotkey-pipeline/hotkey-benchmark.py` 构成热键全链路 7 维回归门禁 (细则见 `.agents/docs/hotkey-pipeline-gate.md`):
+
+```bash
+# 按 git diff 自动路由 SKIP / Tier 1 / Tier 1+2
+scripts/qa/check-hotkey-pipeline.sh --auto
+
+# 静态边界, 零泄露与反动态 divert 检查
+scripts/qa/lint-hotkey-boundary.sh --check-gate-diff origin/master
+
+# 强制跑完整 Tier 1 (21 场景矩阵 + 19 个相关测试类) + Tier 2 (真实 6 文件 -O 切片零堆分配预算 + 交互式 HTML 报告)
+scripts/qa/check-hotkey-pipeline.sh --force-tier2 --base HEAD --out /tmp/mos-hotkey-gate
+```
+
+- Tier 1 (`MosTests/HotkeyPipelineRegressionTests.swift`) 强校验 `scripts/qa/hotkey-pipeline/scenario-matrix.json` 全部 21 项场景 1:1 执行，并穷举 `ScrollAppPolicyMode(3) x ButtonAppPolicyMode(3)`、`ScrollRole(3)` 与 `InputReleaseReason(7)`。
+- Tier 2 (`scripts/qa/hotkey-pipeline/hotkey-benchmark.py`) 使用 `swiftc -O -whole-module-optimization` 编译真实 6 文件生产热路径切片 (`CompiledButtonPolicy`, `ApplicationPolicyContext`, `InputEvent`, `KeyCode`, `RecordedEvent`, `EnhanceArray`)，校验单次调用纳秒预算与线程隔离 `malloc_logger` 零堆分配，并输出 `summary.json` 与 `hotkey-regression-report.html`。
 
 ## 输入事件端到端复验
 

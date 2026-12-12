@@ -66,15 +66,23 @@ require_file .agents/docs/code-map.md
 require_file .agents/docs/testing.md
 require_file .agents/docs/quality-gates.md
 require_file .agents/docs/scroll-pipeline-gate.md
+require_file .agents/docs/hotkey-pipeline-gate.md
+require_file .agents/docs/app-policy.md
 require_file scripts/qa/check-scroll-pipeline.sh
+require_file scripts/qa/check-hotkey-pipeline.sh
 require_file scripts/qa/lint-scroll-boundary.sh
+require_file scripts/qa/lint-hotkey-boundary.sh
 require_file scripts/qa/lint-pr-hygiene.sh
 require_file scripts/qa/audit-release-no-test-leak.sh
 require_file scripts/qa/scroll-pipeline/BenchmarkSupport.swift
 require_file scripts/qa/scroll-pipeline/golden-baseline.json
 require_file scripts/qa/scroll-pipeline/regression-report.html
+require_file scripts/qa/hotkey-pipeline/scenario-matrix.json
+require_file scripts/qa/hotkey-pipeline/hotkey-benchmark.py
+require_file scripts/qa/hotkey-pipeline/HotkeyBenchmarkSupport.swift
 require_file MosTests/ScrollCoreHandleScrollTests.swift
 require_file MosTests/ScrollUtilsLaunchpadTests.swift
+require_file MosTests/HotkeyPipelineRegressionTests.swift
 require_file .github/workflows/ci.yml
 require_file .github/PULL_REQUEST_TEMPLATE.md
 require_file .github/CODEOWNERS
@@ -112,8 +120,10 @@ require_contains AGENTS.md 'git status --short'
 require_contains AGENTS.md 'xcodebuild -scheme Debug'
 require_contains AGENTS.md 'LOGI_REAL_DEVICE=1'
 require_contains AGENTS.md 'scripts/qa/lint-logi-boundary\.sh'
+require_contains AGENTS.md 'scripts/qa/lint-hotkey-boundary\.sh'
 require_contains AGENTS.md 'scripts/qa/lint-agents\.sh'
 require_contains AGENTS.md 'scripts/qa/check-scroll-pipeline\.sh'
+require_contains AGENTS.md 'scripts/qa/check-hotkey-pipeline\.sh'
 require_contains AGENTS.md 'NSLocalizedString'
 require_contains AGENTS.md 'macOS 10\.13'
 require_contains AGENTS.md '人类确认'

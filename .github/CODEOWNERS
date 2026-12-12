@@ -1,15 +1,24 @@
-# Protect scroll interpolation pipeline, regression referees, CI workflows, and project config
+# Protect scroll & hotkey pipelines, regression referees, CI workflows, and project config
 /Mos/ScrollCore/ @Caldis
+/Mos/ButtonCore/ @Caldis
+/Mos/InputEvent/ @Caldis
+/Mos/Integration/ @Caldis
 /MosTests/ScrollPipelineRegressionTests.swift @Caldis
 /MosTests/ScrollCoreHandleScrollTests.swift @Caldis
 /MosTests/ScrollUtilsLaunchpadTests.swift @Caldis
+/MosTests/HotkeyPipelineRegressionTests.swift @Caldis
 /scripts/qa/scroll-pipeline/ @Caldis
 /scripts/qa/scroll-pipeline-benchmark.py @Caldis
 /scripts/qa/check-scroll-pipeline.sh @Caldis
 /scripts/qa/lint-scroll-boundary.sh @Caldis
+/scripts/qa/hotkey-pipeline/ @Caldis
+/scripts/qa/check-hotkey-pipeline.sh @Caldis
+/scripts/qa/lint-hotkey-boundary.sh @Caldis
 /scripts/qa/lint-pr-hygiene.sh @Caldis
 /scripts/qa/audit-release-no-test-leak.sh @Caldis
 /MosTests/CLIRegistryCoverageTests.swift @Caldis
 /.agents/docs/scroll-pipeline-gate.md @Caldis
+/.agents/docs/hotkey-pipeline-gate.md @Caldis
+/.agents/docs/app-policy.md @Caldis
 /.github/workflows/ci.yml @Caldis
 /Mos.xcodeproj/project.pbxproj @Caldis

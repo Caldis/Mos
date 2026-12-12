@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 1,
+  "description": "Canonical full-pipeline hotkey & per-app policy regression matrix for Mos. Every scenario ID below MUST be executed and verified end-to-end by MosTests/HotkeyPipelineRegressionTests.swift.",
+  "dimensions": [
+    {
+      "id": "dim1_scope_matrix",
+      "name": "Scope & Policy Independence (Global + Per-App 3x3 + Allowlist + Identity)",
+      "zhName": "全局与分应用独立策略矩阵 (3x3 / 白名单 / 身份匹配)"
+    },
+    {
+      "id": "dim2_triggers_actions",
+      "name": "Trigger Sources & Action Types (CG Mouse/Key/Modifier + HID++ Receiver/BLE)",
+      "zhName": "全输入源与全动作类型链路 (CG 鼠键修饰 / HID++ 接收器与 BLE)"
+    },
+    {
+      "id": "dim3_arbitration",
+      "name": "Unified Winner Arbitration & Conflict Precedence",
+      "zhName": "统一获胜绑定仲裁与冲突消解"
+    },
+    {
+      "id": "dim4_concurrency_holds",
+      "name": "Cross-App Holds, Multi-Device/Multi-Slot Concurrency & Virtual Modifiers",
+      "zhName": "跨应用按住配对、多设备多槽位并发与虚拟修饰键聚合"
+    },
+    {
+      "id": "dim5_cancel_recovery",
+      "name": "Explicit Cancellation, Recording Takeover & Multi-Slot Teardown",
+      "zhName": "显式取消语义、录制接管保护与多槽位断连恢复"
+    },
+    {
+      "id": "dim6_lifecycle_usage",
+      "name": "Tap Lifecycle, Synthetic Anti-Loop & Static Hardware Usage Closure",
+      "zhName": "空绑定 Tap 启停、合成防回环与静态硬件用量聚合"
+    },
+    {
+      "id": "dim7_hotpath_budget",
+      "name": "Hot-Path Latency & Zero-Allocation Budget (-O Tier 2 Slice)",
+      "zhName": "热路径 -O 纳秒级耗时与零堆分配预算 (Tier 2)"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "scope.global.cg_mouse_and_key",
+      "dimension": "dim1_scope_matrix",
+      "title": "Global CGEvent mouse & keyboard triggers fire when no per-app entry exists",
+      "scopes": ["global"],
+      "sources": ["cgMouse", "cgKey"]
+    },
+    {
+      "id": "scope.app_3x3_matrix",
+      "dimension": "dim1_scope_matrix",
+      "title": "Exhaustive ScrollAppPolicyMode(3) x ButtonAppPolicyMode(3) 9-cell independence & draft preservation",
+      "scopes": ["global", "perApp"],
+      "sources": ["cgMouse", "cgModifier", "hidppReceiver"]
+    },
+    {
+      "id": "scope.allowlist_interaction",
+      "dimension": "dim1_scope_matrix",
+      "title": "Allowlist mode gates scroll hotkeys independently from button bindings and preserves native Back replay",
+      "scopes": ["global", "perApp", "allowlist"],
+      "sources": ["cgMouse", "cgModifier", "hidppReceiver"]
+    },
+    {
+      "id": "scope.identity_precedence",
+      "dimension": "dim1_scope_matrix",
+      "title": "ApplicationMatcher precedence (bundlePath > executablePath > unique bundleID; ambiguous bundleID falls back to global; exact inherit never falls through)",
+      "scopes": ["global", "perApp"],
+      "sources": ["cgMouse"]
+    },
+    {
+      "id": "scope.device_filter_and_slot_reservation",
+      "dimension": "dim1_scope_matrix",
+      "title": "ActivePolicyTable byDevice reservation & unified receiver wirelessPID DeviceFilter matching",
+      "scopes": ["global", "perApp", "perDevice"],
+      "sources": ["hidppReceiver"]
+    },
+    {
+      "id": "trigger.cg_mouse_all_actions",
+      "dimension": "dim2_triggers_actions",
+      "title": "ButtonCore CGEvent callback drives systemShortcut, customKey, mouseButton, customMouseButton, mosScroll (tap vs scrolled), openTarget, and unknown passthrough",
+      "scopes": ["global"],
+      "sources": ["cgMouse"]
+    },
+    {
+      "id": "trigger.cg_keyboard_and_autorepeat",
+      "dimension": "dim2_triggers_actions",
+      "title": "Keyboard triggers and cross-app autorepeat stay locked to initial press decision without re-arbitration",
+      "scopes": ["global", "perApp"],
+      "sources": ["cgKey"]
+    },
+    {
+      "id": "trigger.cg_scroll_hotkeys_all_roles",
+      "dimension": "dim2_triggers_actions",
+      "title": "ScrollCore.hotkeyEventCallBack drives Dash/Toggle/Block across modifier (L/R), non-modifier key, and CG mouse in global and per-app custom modes plus mosScroll deferral",
+      "scopes": ["global", "perApp"],
+      "sources": ["cgModifier", "cgKey", "cgMouse"]
+    },
+    {
+      "id": "trigger.hidpp_receiver_full_chain",
+      "dimension": "dim2_triggers_actions",
+      "title": "Real LogiDeviceSession -> LogiIntegrationBridge drives receiver standard & vendor buttons across systemShortcut, logiAction, mosScroll, and scroll hotkeys",
+      "scopes": ["global", "perApp"],
+      "sources": ["hidppReceiver"]
+    },
+    {
+      "id": "arbitration.modifier_over_logi_and_device",
+      "dimension": "dim3_arbitration",
+      "title": "Unified winner precedence: modifier count > device specificity > declaration order (Cmd+Back custom beats bare Back logiAction)",
+      "scopes": ["global"],
+      "sources": ["hidppReceiver"]
+    },
+    {
+      "id": "arbitration.button_binding_beats_scroll_hotkey",
+      "dimension": "dim3_arbitration",
+      "title": "Conflicting same-code button binding and scroll hotkey resolve to single winner without dual activation",
+      "scopes": ["global", "perApp"],
+      "sources": ["hidppReceiver"]
+    },
+    {
+      "id": "arbitration.receiver_native_alias_fallback",
+      "dimension": "dim3_arbitration",
+      "title": "Static receiver divert preserves global native Back binding in App B, runs Logi Back override in App A, and replays native Back in disabled App C",
+      "scopes": ["global", "perApp"],
+      "sources": ["hidppReceiver"]
+    },
+    {
+      "id": "arbitration.scroll_hotkey_suppresses_replay",
+      "dimension": "dim3_arbitration",
+      "title": "HID++ scroll hotkey consumption returns .consumed and suppresses native standard-button software replay",
+      "scopes": ["global", "perApp"],
+      "sources": ["hidppReceiver"]
+    },
+    {
+      "id": "arbitration.unowned_divert_never_replays",
+      "dimension": "dim3_arbitration",
+      "title": "BLE or non-owned HID++ reports never synthesize spurious native standard-button replay clicks",
+      "scopes": ["global"],
+      "sources": ["hidppBLE", "hidppReceiver"]
+    },
+    {
+      "id": "session.cross_app_hold_all_types",
+      "dimension": "dim4_concurrency_holds",
+      "title": "Holding virtual modifier, stateful custom key, trigger click, mosScroll, or replayed native Back across App A -> disabled App B unwinds cleanly on UP",
+      "scopes": ["perApp"],
+      "sources": ["cgMouse", "cgKey", "hidppReceiver"]
+    },
+    {
+      "id": "session.multi_slot_virtual_modifiers",
+      "dimension": "dim4_concurrency_holds",
+      "title": "Two receiver slots holding identical or distinct virtual modifiers emit exact aggregated flagsChanged without premature release",
+      "scopes": ["global"],
+      "sources": ["hidppReceiver"]
+    },
+    {
+      "id": "session.multi_slot_scroll_hotkeys",
+      "dimension": "dim4_concurrency_holds",
+      "title": "Two receiver slots holding the same HID++ scroll hotkey keep the role active until the last holder releases",
+      "scopes": ["global"],
+      "sources": ["hidppReceiver"]
+    },
+    {
+      "id": "cancel.all_release_reasons_closure",
+      "dimension": "dim5_cancel_recovery",
+      "title": "Exhaustive InputReleaseReason verification: only physicalUp replays mosScroll tap; all cancel* reasons unwind with zero phantom clicks",
+      "scopes": ["global"],
+      "sources": ["cgMouse", "hidppReceiver"]
+    },
+    {
+      "id": "cancel.recording_takeover_and_primary_guard",
+      "dimension": "dim5_cancel_recovery",
+      "title": "Recording takeover cancels held virtual modifiers, replayed native buttons, and HID++ scroll hotkeys; mid-recording applyUsage defers; singleKey rejects primary buttons",
+      "scopes": ["global", "perApp"],
+      "sources": ["cgMouse", "hidppReceiver"]
+    },
+    {
+      "id": "cancel.tap_timeout_and_multi_slot_teardown",
+      "dimension": "dim5_cancel_recovery",
+      "title": "tapDisabledByTimeout clears pending CG sessions; multi-slot LogiDeviceSession teardown cancels & undiverts all slots; failed OFF retains state; FIFO ACK queue handles OFF->ON",
+      "scopes": ["global"],
+      "sources": ["cgMouse", "hidppReceiver"]
+    },
+    {
+      "id": "lifecycle.tap_pause_antiloop_and_static_usage",
+      "dimension": "dim6_lifecycle_usage",
+      "title": "ButtonCore pauses tap when all scopes empty & resumes on per-app binding; all synthetic outputs carry syntheticCustom and bypass taps; LogiUsageBootstrap statically aggregates per-app usage without dynamic divert",
+      "scopes": ["global", "perApp"],
+      "sources": ["cgMouse", "cgKey", "hidppReceiver"]
+    }
+  ],
+  "tier2HotPathBudgets": {
+    "iterations": 100000,
+    "compiledWinningBindingHitMaxNs": 2500.0,
+    "compiledWinningBindingMissMaxNs": 800.0,
+    "compiledPassthroughMaxNs": 400.0,
+    "applicationIndex200AppsMaxNs": 1000.0,
+    "maxHotPathAllocationsPerOp": 0.0
+  }
+}

@@ -21,6 +21,13 @@
 - [ ] Any test/benchmark hooks in `Mos/` are strictly behind `#if DEBUG` or `#if DEBUG && MOS_SCROLL_BENCHMARK` (Release zero-leak)
 - [ ] Did NOT modify `scripts/qa/scroll-pipeline/golden-baseline.json` or weaken thresholds in `MosTests/ScrollPipelineRegressionTests.swift` without maintainer approval and before/after curve comparison
 
+## Hotkey & Per-App Policy Pipeline Checklist (if touching `Mos/ButtonCore/`, `Mos/InputEvent/`, `Mos/Integration/`, `Mos/Shortcut/`, `Mos/Options/ApplicationPolicyContext.swift`, `Mos/Logi/` divert/usage/session, or scroll hotkeys)
+
+- [ ] `scripts/qa/lint-hotkey-boundary.sh` and `scripts/qa/lint-logi-boundary.sh` passed
+- [ ] `scripts/qa/check-hotkey-pipeline.sh --auto` passed (Tier 1 21-scenario E2E matrix & enum exhaustiveness + Tier 2 `-O` real-slice hot-path zero-alloc budget)
+- [ ] Any test seams in `Mos/` are strictly behind `#if DEBUG` (Release zero-leak)
+- [ ] Did NOT remove scenarios from `scripts/qa/hotkey-pipeline/scenario-matrix.json` or weaken assertions in `MosTests/HotkeyPipelineRegressionTests.swift` without maintainer approval
+
 ## AI-Assisted Disclosure (if applicable)
 
 - [ ] I reviewed every changed line, verified the behavior myself, and followed `AGENTS.md`

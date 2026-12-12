@@ -128,8 +128,8 @@ class ShortcutExecutor {
     /// 修饰键 provider (启动期注入 InputProcessor.shared)。weak: provider 为永生单例。
     weak var modifierFlagsProvider: ModifierFlagsProviding?
 
-    private var testingMouseEventObserver: ((CGEvent) -> Void)?
     #if DEBUG
+    private var testingMouseEventObserver: ((CGEvent) -> Void)?
     var testingKeyboardEventObserver: ((CGEvent) -> Void)?
     #endif
 
@@ -445,6 +445,7 @@ class ShortcutExecutor {
         )
     }
 
+    #if DEBUG
     func setTestingMouseEventObserver(_ observer: @escaping (CGEvent) -> Void = { _ in }) {
         testingMouseEventObserver = observer
     }
@@ -452,6 +453,7 @@ class ShortcutExecutor {
     func clearTestingMouseEventObserver() {
         testingMouseEventObserver = nil
     }
+    #endif
 
     func mouseTapReplayContext(for event: InputEvent) -> MouseTapReplayContext? {
         guard event.type == .mouse,
@@ -800,10 +802,12 @@ class ShortcutExecutor {
     }
 
     private func notifyOrPostMouseEvent(_ event: CGEvent) {
+        #if DEBUG
         if let testingMouseEventObserver {
             testingMouseEventObserver(event)
             return
         }
+        #endif
         event.post(tap: .cghidEventTap)
     }
 }

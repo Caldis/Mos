@@ -43,6 +43,7 @@ jobs:
       base_ref: ${{ steps.base.outputs.ref }}
       needs_macos_build: ${{ steps.route.outputs.needs_macos_build }}
       needs_headless_scroll: ${{ steps.route.outputs.needs_headless_scroll }}
+      needs_hotkey_gate: ${{ steps.route.outputs.needs_hotkey_gate }}
       needs_release_audit: ${{ steps.route.outputs.needs_release_audit }}
 
     steps:
@@ -88,6 +89,20 @@ jobs:
             exit "$LINT_RC"
           fi
           set +e
+          HOTKEY_LINT_OUT="$(scripts/qa/lint-hotkey-boundary.sh --check-gate-diff "${{ steps.base.outputs.ref }}" 2>&1)"
+          HOTKEY_LINT_RC=$?
+          set -e
+          printf '%s\n' "$HOTKEY_LINT_OUT"
+          if printf '%s\n' "$HOTKEY_LINT_OUT" | grep -q '\[HOTKEY-GATE-MODIFIED\]'; then
+            echo "::warning title=Protected Hotkey Gate Modified::This PR modifies protected hotkey-pipeline gate files. Maintainer review is required."
+          fi
+          if printf '%s\n' "$HOTKEY_LINT_OUT" | grep -q '\[HIGH-RISK-HOTKEY-SURFACE\]'; then
+            echo "::warning title=High-Risk Hotkey/HID Surface Modified::This PR touches event-tap, synthetic replay, or HID++ divert primitives. Verify full HotkeyPipelineRegressionTests matrix and real-device checklist."
+          fi
+          if [[ "$HOTKEY_LINT_RC" -ne 0 ]]; then
+            exit "$HOTKEY_LINT_RC"
+          fi
+          set +e
           HYGIENE_OUT="$(scripts/qa/lint-pr-hygiene.sh --base "${{ steps.base.outputs.ref }}" 2>&1)"
           HYGIENE_RC=$?
           set -e
@@ -108,19 +123,23 @@ jobs:
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             echo "needs_macos_build=true" >> "$GITHUB_OUTPUT"
             echo "needs_headless_scroll=true" >> "$GITHUB_OUTPUT"
+            echo "needs_hotkey_gate=true" >> "$GITHUB_OUTPUT"
             echo "needs_release_audit=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           CHANGED="$(git diff --no-renames --name-only "${{ steps.base.outputs.ref }}" --)"
           NEEDS_MACOS="false"
           NEEDS_SCROLL="false"
+          NEEDS_HOTKEY="false"
           NEEDS_RELEASE="false"
           while IFS= read -r f; do
             [[ -z "$f" ]] && continue
             case "$f" in
               Mos/*|MosTests/*|Mos.xcodeproj/*|Config/*|PlugIns/*|\
               scripts/qa/scroll-pipeline/*|scripts/qa/scroll-pipeline-benchmark.py|\
-              scripts/qa/check-scroll-pipeline.sh|scripts/qa/audit-release-no-test-leak.sh|\
+              scripts/qa/check-scroll-pipeline.sh|\
+              scripts/qa/hotkey-pipeline/*|scripts/qa/check-hotkey-pipeline.sh|scripts/qa/lint-hotkey-boundary.sh|\
+              scripts/qa/audit-release-no-test-leak.sh|\
               website/lib/kb/cli-schema.json|.github/workflows/ci.yml)
                 NEEDS_MACOS="true"
                 ;;
@@ -133,15 +152,27 @@ jobs:
                 ;;
             esac
             case "$f" in
+              Mos/ButtonCore/*|Mos/InputEvent/*|Mos/Integration/*|Mos/Shortcut/*|\
+              Mos/Options/*|Mos/Logi/*|Mos/Keys/KeyRecorder.swift|Mos/ScrollCore/ScrollCore.swift|\
+              Mos/Windows/PreferencesWindow/ApplicationView/Application.swift|\
+              Mos/Windows/PreferencesWindow/ButtonsView/RecordedEvent.swift|\
+              MosTests/HotkeyPipelineRegressionTests.swift|\
+              scripts/qa/hotkey-pipeline/*|scripts/qa/check-hotkey-pipeline.sh|\
+              scripts/qa/lint-hotkey-boundary.sh|.github/workflows/ci.yml)
+                NEEDS_HOTKEY="true"
+                ;;
+            esac
+            case "$f" in
               Mos/*|Mos.xcodeproj/*|Config/*|PlugIns/*|\
               scripts/qa/audit-release-no-test-leak.sh|.github/workflows/ci.yml)
                 NEEDS_RELEASE="true"
                 ;;
             esac
           done <<< "$CHANGED"
-          echo "Routing: macos=$NEEDS_MACOS scroll=$NEEDS_SCROLL release=$NEEDS_RELEASE"
+          echo "Routing: macos=$NEEDS_MACOS scroll=$NEEDS_SCROLL hotkey=$NEEDS_HOTKEY release=$NEEDS_RELEASE"
           echo "needs_macos_build=$NEEDS_MACOS" >> "$GITHUB_OUTPUT"
           echo "needs_headless_scroll=$NEEDS_SCROLL" >> "$GITHUB_OUTPUT"
+          echo "needs_hotkey_gate=$NEEDS_HOTKEY" >> "$GITHUB_OUTPUT"
           echo "needs_release_audit=$NEEDS_RELEASE" >> "$GITHUB_OUTPUT"
 
   verify:
@@ -187,7 +218,7 @@ jobs:
           echo "Mos target MACOSX_DEPLOYMENT_TARGET=$TARGET_VER"
           test "$TARGET_VER" = "10.13"
 
-      - name: Build Debug (ad-hoc isolated) & run Tier 1 scroll + CLI/Options parity tests
+      - name: Build Debug (ad-hoc isolated) & run Tier 1 scroll, hotkey matrix & CLI/Options parity tests
         shell: bash
         run: |
           unset MOS_UPDATE_GOLDEN TEST_RUNNER_MOS_UPDATE_GOLDEN
@@ -195,6 +226,8 @@ jobs:
           MOS_SPM_PACKAGES_DIR="$RUNNER_TEMP/mos-spm-cache" \
           MOS_SCROLL_ISOLATED_DERIVED="$RUNNER_TEMP/mos-tier1-derived" \
             scripts/qa/check-scroll-pipeline.sh --tier1-only --contributor --base "${{ needs.lint.outputs.base_ref }}"
+          TEST_RUNNER_MOS_HOTKEY_REPORT_OUT="$RUNNER_TEMP/mos-hotkey-tier1.json" \
+          MOS_HOTKEY_REPORT_OUT="$RUNNER_TEMP/mos-hotkey-tier1.json" \
           xcodebuild -scheme Debug -destination 'platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/mos-tier1-derived" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/mos-spm-cache" \
@@ -203,6 +236,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             ENABLE_HARDENED_RUNTIME=NO \
             test-without-building \
+            -only-testing:MosTests/HotkeyPipelineRegressionTests \
             -only-testing:MosTests/CLIRegistryCoverageTests \
             -only-testing:MosTests/CLIRegistryRoundTripTests \
             -only-testing:MosTests/CLIKnowledgeSyncTests \
@@ -218,6 +252,7 @@ jobs:
             -only-testing:MosTests/InputProcessorTests \
             -only-testing:MosTests/ShortcutExecutorOpenTargetTests \
             -only-testing:MosTests/ScrollActionPortTests \
+            -only-testing:MosTests/ScrollCoreHotkeyTests \
             -only-testing:MosTests/ScrollTargetApplicationRulesTests \
             -only-testing:MosTests/LogiBoundaryEnforcementTests \
             -only-testing:MosTests/LogiUsageBootstrapTests \
@@ -227,13 +262,21 @@ jobs:
             -only-testing:MosTests/LogiDivertReconciliationTests \
             -only-testing:MosTests/LogiTeardownTests
 
-      - name: Run headless -O microbench, zero-alloc, stale-frame & postQueue latency audit
+      - name: Run headless -O scroll microbench, zero-alloc, stale-frame & postQueue latency audit
         if: needs.lint.outputs.needs_headless_scroll == 'true'
         shell: bash
         run: |
           python3 scripts/qa/scroll-pipeline-benchmark.py headless \
             --baseline "${{ needs.lint.outputs.base_ref }}" \
             --out "$RUNNER_TEMP/mos-headless-gate"
+
+      - name: Run headless -O hotkey real-slice microbench & zero-alloc audit
+        if: needs.lint.outputs.needs_hotkey_gate == 'true'
+        shell: bash
+        run: |
+          python3 scripts/qa/hotkey-pipeline/hotkey-benchmark.py \
+            --tier1-json "$RUNNER_TEMP/mos-hotkey-tier1.json" \
+            --out "$RUNNER_TEMP/mos-hotkey-gate"
 
       - name: Build Release & audit zero test/benchmark symbol leak
         if: needs.lint.outputs.needs_release_audit == 'true'

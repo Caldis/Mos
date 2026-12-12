@@ -31,3 +31,8 @@
 - 非物理释放（配置变更、设备断连、权限撤销、录制接管、外部 divert 丢失）必须携带显式 `InputReleaseReason.cancel*` 并走 `cancelSession` / `cancelLogiButtonEvent`，禁止触发 `mosScroll` 的 `replayMouseTap()`。
 - 禁止在前台应用切换时执行动态 HID++ divert。所有分应用 `.custom` 的 Logi 鼠标按键通过 `LogiUsageBootstrap` 静态聚合为 `UsageSource.appButton(key:)`（过滤主键 `0x0050`/`0x0051` 与不可解析动作），接收器侧被 divert 的标准鼠标键（Middle/Back/Forward）在未被滚动热键与按钮绑定消费时由 `LogiIntegrationBridge` 软重放原生鼠标点击。
 - `LogiDeviceSession` 接收器多槽位状态（`pendingSetControlReportingAcks`、`divertReassertionWorkItems`、`LogiOwnershipKey.slot`、`applyUsage`、`temporarilyDivertAll` 与 `teardown`）必须按槽位显式隔离与遍历，录制期间禁止被常规 `applyUsage` 或发现完成覆盖。
+
+## 5. 全链路回归门禁
+
+- 凡触碰分应用策略、按键管线、滚动热键仲裁或 Logi divert 链路，必须遵守 `.agents/docs/hotkey-pipeline-gate.md`，在提交前运行 `scripts/qa/lint-hotkey-boundary.sh`、`scripts/qa/lint-logi-boundary.sh` 与 `scripts/qa/check-hotkey-pipeline.sh --auto`。
+- 新增 `ScrollAppPolicyMode`、`ButtonAppPolicyMode`、`ScrollRole` 或 `InputReleaseReason` 成员时，必须同步补齐 `scripts/qa/hotkey-pipeline/scenario-matrix.json` 与 `MosTests/HotkeyPipelineRegressionTests.swift` 的全链路矩阵覆盖。
