@@ -24,12 +24,14 @@ class ScrollReverseDetailSettingsPopoverViewController: AdaptivePopover, ScrollO
     }
 
     @IBAction func verticalReverseToggle(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         getTargetApplicationScrollOptions().reverseVertical = sender.state == .on
         syncViewWithOptions()
         onOptionsChanged?()
     }
 
     @IBAction func horizontalReverseToggle(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         getTargetApplicationScrollOptions().reverseHorizontal = sender.state == .on
         syncViewWithOptions()
         onOptionsChanged?()

@@ -29,12 +29,15 @@ class PreferencesApplicationViewController: NSViewController {
     @IBOutlet weak var manuallySelectFromFinderMenuItem: NSMenuItem!
 
     override func viewDidLoad() {
+        super.viewDidLoad()
         // 为 "Running Applications" 菜单项动态创建 submenu (避免 Storyboard 中的 menu 父子关系警告)
         runningAndInstalledMenuChildrenContainer = NSMenu(title: "")
         runningAndInstalledManuItem.submenu = runningAndInstalledMenuChildrenContainer
         // 设置图标
         Utils.attachImage(to: runningAndInstalledManuItem, withImage: #imageLiteral(resourceName: "SF.wand.and.rays.inverse"))
         Utils.attachImage(to: manuallySelectFromFinderMenuItem, withImage: #imageLiteral(resourceName: "SF.tray"))
+        // 扩展 [应用程序] 表格为三列 (Application / Scrolling / Buttons)
+        configureButtonsColumnAndHeader()
         // 设置表格代理
         tableView.delegate = self
         // 读取设置
@@ -46,6 +49,10 @@ class PreferencesApplicationViewController: NSViewController {
             self, selector: #selector(handleExternalOptionsChange),
             name: .mosOptionsChangedExternally, object: nil
         )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     @objc private func handleExternalOptionsChange() {
@@ -131,11 +138,68 @@ extension PreferencesApplicationViewController {
  * 表格区域渲染及操作
  **/
 extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableViewDataSource {
-    // 每一列在 Storybroad 中的 identifier
-    fileprivate enum CellIdentifiers {
+    // 每一列在表格中的 identifier
+    enum CellIdentifiers {
         static let applicationCell = "applicationCell"
         static let scrollingCell = "scrollingCell"
+        static let buttonsCell = "buttonsCell"
     }
+
+    private func configureButtonsColumnAndHeader() {
+        let buttonsIdentifier = NSUserInterfaceItemIdentifier(CellIdentifiers.buttonsCell)
+        if tableView.tableColumn(withIdentifier: buttonsIdentifier) == nil {
+            if let appCol = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(CellIdentifiers.applicationCell)) {
+                appCol.width = 258
+            }
+            if let scrollCol = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(CellIdentifiers.scrollingCell)) {
+                scrollCol.width = 80
+            }
+            let buttonsCol = NSTableColumn(identifier: buttonsIdentifier)
+            buttonsCol.width = 80
+            buttonsCol.minWidth = 60
+            buttonsCol.maxWidth = 120
+            buttonsCol.resizingMask = []
+            buttonsCol.title = NSLocalizedString("app_column_buttons", comment: "Application table column header: Buttons")
+            tableView.addTableColumn(buttonsCol)
+        }
+
+        // 在表头内将 Scrolling 标签移至第 2 列中心, 并在第 3 列中心添加 Buttons 标签
+        guard let innerHeader = tableHead.subviews.first(where: { $0 is NSVisualEffectView }) ?? tableHead else {
+            return
+        }
+        let headerLabels = innerHeader.subviews.compactMap { $0 as? NSTextField }
+        guard headerLabels.count == 2 else { return }
+        let sortedLabels = headerLabels.sorted { $0.frame.minX < $1.frame.minX }
+        let scrollingLabel = sortedLabels[1]
+
+        // 调整 Scrolling 标签的 centerX 偏移至列 2 中心 (274 + 40 - 225 = 89)
+        for constraint in innerHeader.constraints {
+            if (constraint.firstItem as? NSView) === scrollingLabel,
+               constraint.firstAttribute == .centerX,
+               constraint.secondAttribute == .centerX {
+                constraint.constant = 89
+            }
+        }
+
+        let buttonsLabel = NSTextField(labelWithString: NSLocalizedString("app_column_buttons", comment: "Application table column header: Buttons"))
+        buttonsLabel.translatesAutoresizingMaskIntoConstraints = false
+        buttonsLabel.font = scrollingLabel.font
+        buttonsLabel.textColor = scrollingLabel.textColor
+        buttonsLabel.alignment = .center
+        buttonsLabel.lineBreakMode = .byClipping
+        buttonsLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        innerHeader.addSubview(buttonsLabel)
+
+        let buttonsCenterX = buttonsLabel.centerXAnchor.constraint(equalTo: innerHeader.centerXAnchor, constant: 169)
+        buttonsCenterX.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            buttonsLabel.centerYAnchor.constraint(equalTo: innerHeader.centerYAnchor),
+            buttonsCenterX,
+            buttonsLabel.leadingAnchor.constraint(greaterThanOrEqualTo: scrollingLabel.trailingAnchor, constant: 8),
+            buttonsLabel.trailingAnchor.constraint(lessThanOrEqualTo: innerHeader.trailingAnchor, constant: -8),
+        ])
+    }
+
     // 切换无数据显示
     func toggleNoDataHint() {
         let hasData = Options.shared.application.applications.count != 0
@@ -146,24 +210,31 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
     }
     private func updateViewVisibility(view: NSView, visible: Bool) {
         view.isHidden = !visible
-        view.animator().alphaValue = visible ? 1 : 0
+        if view.window != nil {
+            view.animator().alphaValue = visible ? 1 : 0
+        } else {
+            view.alphaValue = visible ? 1 : 0
+        }
     }
-    // 点击设置
+    // 点击设置: 滚动
     @objc func settingScrollingButtonClick(_ sender: NSButton!) {
-        // 行号
         let row = sender.tag
-        // 从 SB 构建内容
         let scrollingWithApplicationViewController = Utils.instantiateControllerFromStoryboard(withIdentifier: PANEL_IDENTIFIER.scrollingWithApplication) as PreferencesScrollingWithApplicationViewController
-        // 更新目标数据
         scrollingWithApplicationViewController.updateTargetApplication(with: Options.shared.application.applications.get(by: row))
         scrollingWithApplicationViewController.updateParentData(with: tableView, for: row)
-        // 展示到指定位置
         present(scrollingWithApplicationViewController, asPopoverRelativeTo: sender.bounds, of: sender, preferredEdge: NSRectEdge.maxX, behavior: NSPopover.Behavior.transient)
+    }
+    // 点击设置: 按键 (直接复用 PreferencesButtonsViewController)
+    @objc func settingButtonsButtonClick(_ sender: NSButton!) {
+        let row = sender.tag
+        let buttonsWithApplicationViewController = PreferencesButtonsWithApplicationViewController()
+        buttonsWithApplicationViewController.updateTargetApplication(with: Options.shared.application.applications.get(by: row))
+        buttonsWithApplicationViewController.updateParentData(with: tableView, for: row)
+        present(buttonsWithApplicationViewController, asPopoverRelativeTo: sender.bounds, of: sender, preferredEdge: NSRectEdge.maxX, behavior: NSPopover.Behavior.transient)
     }
     // 构建表格数据 (循环生成行)
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let tableColumnIdentifier = tableColumn?.identifier,
-              let cell = tableView.makeView(withIdentifier: tableColumnIdentifier, owner: self) as? NSTableCellView,
               let application = Options.shared.application.applications.get(by: row) else {
             return nil
         }
@@ -171,20 +242,80 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
         switch tableColumnIdentifier.rawValue {
             // 应用
             case CellIdentifiers.applicationCell:
+                guard let cell = tableView.makeView(withIdentifier: tableColumnIdentifier, owner: self) as? NSTableCellView else {
+                    return nil
+                }
                 cell.imageView?.image = application.getIcon()
                 cell.imageView?.toolTip = application.path
                 cell.textField?.stringValue = application.getName()
                 return cell
             // 设定: 滚动
             case CellIdentifiers.scrollingCell:
-                let button = cell.subviews[0] as! NSButton
+                guard let cell = tableView.makeView(withIdentifier: tableColumnIdentifier, owner: self) as? NSTableCellView,
+                      let button = cell.subviews.first as? NSButton else {
+                    return nil
+                }
                 button.tag = row
                 button.target = self
                 button.action = #selector(settingScrollingButtonClick)
+                ApplicationPolicyModeUI.applyModeButtonStyle(
+                    button,
+                    mode: ApplicationPolicyModeOption(scrollMode: application.scrollMode),
+                    domainTitle: NSLocalizedString("app_column_scrolling", comment: "Application table column header: Scrolling")
+                )
+                return cell
+            // 设定: 按键
+            case CellIdentifiers.buttonsCell:
+                let cell = makeOrReuseActionButtonCell(
+                    in: tableView,
+                    identifier: tableColumnIdentifier,
+                    imageName: "SF.button.horizontal.top.press"
+                )
+                if let button = cell.subviews.first as? NSButton {
+                    button.tag = row
+                    button.target = self
+                    button.action = #selector(settingButtonsButtonClick)
+                    let activeCount = application.buttons.binding.filter { $0.isEnabled }.count
+                    ApplicationPolicyModeUI.applyModeButtonStyle(
+                        button,
+                        mode: ApplicationPolicyModeOption(buttonMode: application.buttonMode),
+                        domainTitle: NSLocalizedString("app_column_buttons", comment: "Application table column header: Buttons"),
+                        customDetailCount: activeCount
+                    )
+                }
                 return cell
             default: break
         }
         return nil
+    }
+
+    private func makeOrReuseActionButtonCell(
+        in tableView: NSTableView,
+        identifier: NSUserInterfaceItemIdentifier,
+        imageName: String
+    ) -> NSTableCellView {
+        if let existing = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView {
+            return existing
+        }
+        let cell = NSTableCellView(frame: NSRect(x: 0, y: 0, width: 80, height: 30))
+        cell.identifier = identifier
+        let button = NSButton(frame: .zero)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.setButtonType(.momentaryPushIn)
+        button.bezelStyle = .roundRect
+        button.isBordered = false
+        button.image = NSImage(named: NSImage.Name(imageName))
+        button.imagePosition = .imageOnly
+        button.imageScaling = .scaleProportionallyDown
+        button.title = ""
+        cell.addSubview(button)
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: 39),
+            button.heightAnchor.constraint(equalToConstant: 22),
+            button.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
+            button.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
     }
     // 行高
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
@@ -258,7 +389,7 @@ extension PreferencesApplicationViewController: NSMenuDelegate {
         applicationSourceMenuControl.popUp(positioning: nil, at: targetPosition, in: targetView)
     }
     
-    // 添加应用 (Copy-on-Fork: 以当前全局滚动设置深拷贝作为初始值; 已存在路径直接选中不覆写原配置)
+    // 添加应用 (Copy-on-Fork: 以当前全局滚动与按键设置深拷贝作为初始草案; 已存在路径直接选中不覆写原配置)
     func appendApplicationWith(path: String, bundleIdentifier: String? = nil) {
         if let existingIndex = Options.shared.application.applications.allElements.firstIndex(where: { $0.path == path }) {
             tableView.selectRowIndexes(IndexSet(integer: existingIndex), byExtendingSelection: false)
@@ -269,7 +400,8 @@ extension PreferencesApplicationViewController: NSMenuDelegate {
         let application = Application(
             path: path,
             bundleIdentifier: resolvedBundleID,
-            scroll: Options.shared.scroll
+            scroll: Options.shared.scroll,
+            buttons: Options.shared.buttons
         )
         Options.shared.application.applications.append(application)
         tableView.reloadData()

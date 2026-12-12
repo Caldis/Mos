@@ -5,10 +5,11 @@ description: Independent scrolling behavior for individual applications, includi
 
 ## The exceptions list
 
-Preferences → Applications holds a list of applications with their own
-scrolling rules. Each entry either **inherits** the global settings or, with
-inherit turned off, adjusts every scrolling setting independently for that
-application — smooth, reverse, step, speed, duration, hotkeys.
+Preferences → Applications holds a list of applications with independent
+scrolling and button policies. Each entry exposes two separate controls —
+**Scrolling** and **Buttons** — and each domain can be set to **Inherit Global**,
+**Custom**, or **Disabled**. Switching away from Custom preserves the app's
+configured draft so returning to Custom restores it without re-entering rules.
 
 Typical uses:
 
@@ -54,8 +55,11 @@ applies to a small set of programs.
 
 ## Button overrides
 
-An entry also supports application-specific mouse-button bindings; see
-[Buttons & Bindings](/kb/en/features/buttons-and-bindings/).
+Click the **Buttons** icon on an application row to open its per-app button
+settings, reusing the same layout as Preferences → Buttons. Set the mode to
+**Inherit Global** to follow global bindings, **Custom** to edit an independent
+binding list for that app, or **Disabled** to pass all buttons directly to the
+application; see [Buttons & Bindings](/kb/en/features/buttons-and-bindings/).
 
 {/* Hidden until CLI ships in a public Mos release:
 ## Scripting

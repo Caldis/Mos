@@ -61,18 +61,21 @@ class ScrollSmoothDetailSettingsPopoverViewController: AdaptivePopover, ScrollOp
     }
 
     @IBAction func verticalSmoothToggle(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         getTargetApplicationScrollOptions().smoothVertical = sender.state == .on
         syncViewWithOptions()
         onOptionsChanged?()
     }
 
     @IBAction func horizontalSmoothToggle(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         getTargetApplicationScrollOptions().smoothHorizontal = sender.state == .on
         syncViewWithOptions()
         onOptionsChanged?()
     }
 
     @IBAction func simulateTrackpadToggle(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         guard !usesIPhoneMirroringAdapter else {
             syncViewWithOptions()
             return

@@ -62,6 +62,17 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
         syncViewWithOptions()
     }
 
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        keyRecorder.stopRecording()
+        currentRecordingPopup = nil
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        keyRecorder.stopRecording()
+    }
+
     override func prepare(for segue: NSStoryboardSegue, sender: Any?) {
         super.prepare(for: segue, sender: sender)
         if let smoothPopover = segue.destinationController as? ScrollSmoothDetailSettingsPopoverViewController {
@@ -79,43 +90,51 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
     
     // 平滑
     @IBAction func scrollSmoothClick(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         getTargetApplicationScrollOptions().smooth = sender.state.rawValue != 0
         syncViewWithOptions()
     }
 
     // 翻转
     @IBAction func scrollReverseClick(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         getTargetApplicationScrollOptions().reverse = sender.state.rawValue != 0
         syncViewWithOptions()
     }
     
     // 加速键 - 点击触发录制
     @IBAction func dashKeyButtonClick(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         currentRecordingPopup = sender
         keyRecorder.startRecording(from: sender, mode: .singleKey)
     }
     // 加速键 - 清除绑定
     @IBAction func dashKeyDelButtonClick(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         getTargetApplicationScrollOptions().dash = nil
         syncViewWithOptions()
     }
     // 转换键 - 点击触发录制
     @IBAction func toggleKeyButtonClick(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         currentRecordingPopup = sender
         keyRecorder.startRecording(from: sender, mode: .singleKey)
     }
     // 转换键 - 清除绑定
     @IBAction func toggleKeyDelButtonClick(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         getTargetApplicationScrollOptions().toggle = nil
         syncViewWithOptions()
     }
     // 禁用键 - 点击触发录制
     @IBAction func disableKeyButtonClick(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         currentRecordingPopup = sender
         keyRecorder.startRecording(from: sender, mode: .singleKey)
     }
     // 禁用键 - 清除绑定
     @IBAction func disableKeyDelButtonClick(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         getTargetApplicationScrollOptions().block = nil
         syncViewWithOptions()
     }
@@ -131,6 +150,7 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
         setScrollStep(value: sender.doubleValue)
     }
     func setScrollStep(value: Double) {
+        guard isTargetApplicationScrollEditable() else { return }
         getTargetApplicationScrollOptions().step = value
         syncViewWithOptions()
     }
@@ -146,6 +166,7 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
         setScrollSpeed(value: sender.doubleValue)
     }
     func setScrollSpeed(value: Double) {
+        guard isTargetApplicationScrollEditable() else { return }
         getTargetApplicationScrollOptions().speed = value
         syncViewWithOptions()
     }
@@ -161,6 +182,7 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
         setScrollDuration(value: sender.doubleValue)
     }
     func setScrollDuration(value: Double) {
+        guard isTargetApplicationScrollEditable() else { return }
         let scrollOptions = getTargetApplicationScrollOptions()
         scrollOptions.duration = value
         syncViewWithOptions()
@@ -168,6 +190,7 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
     
     // 重置
     @IBAction func resetToDefaultClick(_ sender: NSButton) {
+        guard isTargetApplicationScrollEditable() else { return }
         if let target = currentTargetApplication {
             target.scroll = OPTIONS_SCROLL_DEFAULT()
         } else {
@@ -184,45 +207,51 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
 extension PreferencesScrollingViewController {
     // 同步界面与设置
     func syncViewWithOptions() {
-        // 是否继承配置
-        let isNotInherit = !isTargetApplicationInheritOptions()
+        // 是否可编辑 (仅全局与 .custom 允许编辑; .inherit / .disabled 只读)
+        let isEditable = isTargetApplicationScrollEditable()
+        let isDisabled = isTargetApplicationScrollDisabled()
+        if !isEditable {
+            keyRecorder.stopRecording()
+            currentRecordingPopup = nil
+        }
+        view.alphaValue = isDisabled ? 0.55 : 1.0
         // 滚动配置
         let scroll = getTargetApplicationScrollOptions()
         // 平滑
-        scrollSmoothCheckBox.state = NSControl.StateValue(rawValue: scroll.smooth ? 1 : 0)
-        scrollSmoothCheckBox.isEnabled = isNotInherit
+        scrollSmoothCheckBox.state = NSControl.StateValue(rawValue: (!isDisabled && scroll.smooth) ? 1 : 0)
+        scrollSmoothCheckBox.isEnabled = isEditable
         // 翻转
-        scrollReverseCheckBox.state = NSControl.StateValue(rawValue: scroll.reverse ? 1 : 0)
-        scrollReverseCheckBox.isEnabled = isNotInherit
+        scrollReverseCheckBox.state = NSControl.StateValue(rawValue: (!isDisabled && scroll.reverse) ? 1 : 0)
+        scrollReverseCheckBox.isEnabled = isEditable
         // 加速键
-        updateHotkeyButton(dashKeyBindButton, delButton: dashKeyDelButton, hotkey: scroll.dash, enabled: isNotInherit)
+        updateHotkeyButton(dashKeyBindButton, delButton: dashKeyDelButton, hotkey: isDisabled ? nil : scroll.dash, enabled: isEditable)
         // 转换键
-        updateHotkeyButton(toggleKeyBindButton, delButton: toggleKeyDelButton, hotkey: scroll.toggle, enabled: isNotInherit)
+        updateHotkeyButton(toggleKeyBindButton, delButton: toggleKeyDelButton, hotkey: isDisabled ? nil : scroll.toggle, enabled: isEditable)
         // 禁用键
-        updateHotkeyButton(disableKeyBindButton, delButton: disableKeyDelButton, hotkey: scroll.block, enabled: isNotInherit)
+        updateHotkeyButton(disableKeyBindButton, delButton: disableKeyDelButton, hotkey: isDisabled ? nil : scroll.block, enabled: isEditable)
         // 步长
         let step = scroll.step
         scrollStepSlider.doubleValue = step
-        scrollStepSlider.isEnabled = isNotInherit
+        scrollStepSlider.isEnabled = isEditable
         scrollStepStepper.doubleValue = step
-        scrollStepStepper.isEnabled = isNotInherit
+        scrollStepStepper.isEnabled = isEditable
         scrollStepInput.stringValue = String(format: "%.2f", step)
-        scrollStepInput.isEnabled = isNotInherit
+        scrollStepInput.isEnabled = isEditable
         // 速度
         let speed = scroll.speed
         scrollSpeedSlider.doubleValue = speed
-        scrollSpeedSlider.isEnabled = isNotInherit
+        scrollSpeedSlider.isEnabled = isEditable
         scrollSpeedStepper.doubleValue = speed
-        scrollSpeedStepper.isEnabled = isNotInherit
+        scrollSpeedStepper.isEnabled = isEditable
         scrollSpeedInput.stringValue = String(format: "%.2f", speed)
-        scrollSpeedInput.isEnabled = isNotInherit
+        scrollSpeedInput.isEnabled = isEditable
         // 过渡
         scrollDurationSlider.doubleValue = scroll.duration
-        scrollDurationSlider.isEnabled = isNotInherit
+        scrollDurationSlider.isEnabled = isEditable
         scrollDurationStepper.doubleValue = scroll.duration
-        scrollDurationStepper.isEnabled = isNotInherit
+        scrollDurationStepper.isEnabled = isEditable
         scrollDurationInput.stringValue = String(format: "%.2f", scroll.duration)
-        scrollDurationInput.isEnabled = isNotInherit
+        scrollDurationInput.isEnabled = isEditable
         // 更新重置按钮状态
         updateResetButtonState()
     }
@@ -328,6 +357,10 @@ extension PreferencesScrollingViewController {
 // MARK: - KeyRecorderDelegate
 extension PreferencesScrollingViewController: KeyRecorderDelegate {
     func onEventRecorded(_ recorder: KeyRecorder, didRecordEvent event: InputEvent, isDuplicate: Bool) {
+        guard isTargetApplicationScrollEditable() else {
+            currentRecordingPopup = nil
+            return
+        }
         guard let popup = currentRecordingPopup else { return }
 
         let hotkey = ScrollHotkey(from: event)

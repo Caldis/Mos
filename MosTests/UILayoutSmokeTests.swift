@@ -56,6 +56,8 @@ final class UILayoutSmokeTests: XCTestCase {
         for (suffix, appearanceName) in appearances {
             window.appearance = NSAppearance(named: appearanceName)
             view.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+            view.layoutSubtreeIfNeeded()
             guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                 XCTFail("cannot build bitmap rep for \(name)")
                 return
@@ -120,5 +122,140 @@ final class UILayoutSmokeTests: XCTestCase {
         assertNoAmbiguity(in: view)
         assertNoCollapsedText(in: view)
         try writePNG(view, window: window, name: "general-tab")
+    }
+
+    func testApplicationTabThreeColumnLayout() throws {
+        let savedApps = Options.shared.application.applications.allElements
+        defer {
+            Options.shared.withReadingLockForTests {
+                Options.shared.application.applications = EnhanceArray<Application>(
+                    withArray: savedApps,
+                    matchKey: "path",
+                    keyExtractor: { $0.path },
+                    uniqueKey: true,
+                    forObserver: { Options.shared.markChanged(.application) }
+                )
+            }
+        }
+
+        let app1 = Application(path: "/System/Applications/Calculator.app", scrollMode: .inherit, buttonMode: .inherit)
+        app1.displayName = "Calculator"
+        let app2 = Application(
+            path: "/Applications/Xcode.app",
+            scrollMode: .custom,
+            buttons: OPTIONS_BUTTONS_DEFAULT(binding: [
+                ButtonBinding(
+                    triggerEvent: RecordedEvent(type: .mouse, code: 3, modifiers: 0, deviceFilter: nil),
+                    systemShortcutName: "copy",
+                    isEnabled: true
+                ),
+            ]),
+            buttonMode: .custom
+        )
+        app2.displayName = "Xcode"
+        let app3 = Application(path: "/System/Applications/Utilities/Terminal.app", scrollMode: .disabled, buttonMode: .disabled)
+        app3.displayName = "Terminal"
+
+        Options.shared.withReadingLockForTests {
+            Options.shared.application.applications = EnhanceArray<Application>(
+                withArray: [app1, app2, app3],
+                matchKey: "path",
+                keyExtractor: { $0.path },
+                uniqueKey: true,
+                forObserver: { Options.shared.markChanged(.application) }
+            )
+        }
+
+        let storyboard = NSStoryboard(name: "Main", bundle: Bundle(for: PreferencesApplicationViewController.self))
+        guard let controller = storyboard.instantiateController(withIdentifier: PANEL_IDENTIFIER.application) as? PreferencesApplicationViewController else {
+            return XCTFail("cannot instantiate application scene")
+        }
+        let view = controller.view
+        controller.viewWillAppear()
+        let window = layoutInWindow(view, width: 450)
+        defer { window.orderOut(nil) }
+        controller.tableView.reloadData()
+        view.layoutSubtreeIfNeeded()
+        let height = view.fittingSize.height
+        XCTAssert((300...420).contains(height), "application tab height \(height) out of sane range")
+        assertNoAmbiguity(in: view)
+        assertNoCollapsedText(in: view)
+        try writePNG(view, window: window, name: "application-tab")
+    }
+
+    func testPerAppButtonsPopoversLayout() throws {
+        let savedGlobal = Options.shared.buttons.binding
+        defer {
+            Options.shared.withReadingLockForTests {
+                Options.shared.buttons.binding = savedGlobal
+            }
+        }
+
+        let sampleGlobal = [
+            ButtonBinding(
+                triggerEvent: RecordedEvent(type: .mouse, code: 3, modifiers: 0, deviceFilter: nil),
+                systemShortcutName: "missionControl",
+                isEnabled: true
+            ),
+            ButtonBinding(
+                triggerEvent: RecordedEvent(type: .mouse, code: 4, modifiers: 0, deviceFilter: nil),
+                systemShortcutName: "moveSpaceLeft",
+                isEnabled: true
+            ),
+        ]
+        Options.shared.withReadingLockForTests {
+            Options.shared.buttons.binding = sampleGlobal
+        }
+
+        let cases: [(name: String, mode: ButtonAppPolicyMode, bindings: [ButtonBinding])] = [
+            ("app-buttons-popover-inherit", .inherit, []),
+            ("app-buttons-popover-custom", .custom, [
+                ButtonBinding(
+                    triggerEvent: RecordedEvent(type: .mouse, code: 3, modifiers: 0, deviceFilter: nil),
+                    systemShortcutName: "custom::8:1048576",
+                    isEnabled: true
+                ),
+            ]),
+            ("app-buttons-popover-disabled", .disabled, sampleGlobal),
+        ]
+
+        for entry in cases {
+            let app = Application(
+                path: "/Applications/Xcode.app",
+                buttons: OPTIONS_BUTTONS_DEFAULT(binding: entry.bindings),
+                buttonMode: entry.mode
+            )
+            app.displayName = "Xcode"
+
+            let controller = PreferencesButtonsWithApplicationViewController()
+            controller.updateTargetApplication(with: app)
+            let view = controller.view
+            controller.currentContentViewController?.viewWillAppear()
+            let window = layoutInWindow(view, width: 450)
+            defer { window.orderOut(nil) }
+            let height = view.fittingSize.height
+            XCTAssert((360...460).contains(height), "\(entry.name) height \(height) out of sane range")
+            assertNoAmbiguity(in: view)
+            assertNoCollapsedText(in: view)
+            try writePNG(view, window: window, name: entry.name)
+        }
+    }
+
+    func testPerAppScrollingPopoverLayout() throws {
+        let app = Application(path: "/Applications/Xcode.app", scrollMode: .custom)
+        app.displayName = "Xcode"
+        let storyboard = NSStoryboard(name: "Main", bundle: Bundle(for: PreferencesScrollingWithApplicationViewController.self))
+        guard let controller = storyboard.instantiateController(withIdentifier: PANEL_IDENTIFIER.scrollingWithApplication) as? PreferencesScrollingWithApplicationViewController else {
+            return XCTFail("cannot instantiate scrollingWithApplication scene")
+        }
+        controller.updateTargetApplication(with: app)
+        let view = controller.view
+        let window = layoutInWindow(view, width: 450)
+        defer { window.orderOut(nil) }
+        let height = view.fittingSize.height
+        XCTAssert((400...560).contains(height), "scrolling popover height \(height) out of sane range")
+        assertNoAmbiguity(in: view)
+        assertNoCollapsedText(in: view)
+        try writePNG(view, window: window, name: "app-scrolling-popover")
     }
 }
