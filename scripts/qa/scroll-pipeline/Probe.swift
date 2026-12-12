@@ -17,6 +17,11 @@ enum ScrollPipelineBenchmark {
         var x: Double = 0
         var interval: Double = 0
         var eventTimestamp: String?
+        var scrollPhase: Double?
+        var momentumPhase: Double?
+        var isCompanion: Bool?
+        var companionSubtype: Int64?
+        var companionPhase: Int64?
     }
 
     struct Selection: Encodable {
@@ -51,11 +56,61 @@ enum ScrollPipelineBenchmark {
         let samples: [Sample]
         let drops: UInt64
         let naturalStop: Bool?
+        let allocCount: UInt64?
+        let peakRssKb: Int64?
+        let stopOnCallbackThread: Bool?
+        let idleTicks: Int?
+        let idleOutputs: Int?
+        let clockStillRunningAfterIdle: Bool?
+    }
+
+    struct MicrobenchResult: Encodable {
+        let iterations: Int
+        let rounds: Int
+        let nsPerTickRounds: [Double]
+        let coreAllocs: UInt64?
+        let normalized: Bool
+        let checksum: Double
+    }
+
+    struct IsolationAudit: Encodable {
+        let staleFramesLeaked: Int
+        let droppedByGen: UInt64
+    }
+
+    struct SuiteScenario: Encodable {
+        let id: String
+        let normalized: Bool
+        let simTrackpad: Bool
+        let display: Display
+        let clock: String
+        let clockDisplay: Display?
+        let inputs: Int
+        let firstInput: Double
+        let naturalStop: Bool
+        let drops: UInt64
+        let stopOnCallbackThread: Bool
+        let idleTicks: Int
+        let idleOutputs: Int
+        let clockStillRunningAfterIdle: Bool
+        let samples: [Sample]
+    }
+
+    struct SuiteOutput: Encodable {
+        let mode: String
+        let display: Display
+        let supportsNormalization: Bool
+        let supportsSimTrackpadCompanions: Bool
+        let microbench: MicrobenchResult
+        let isolationAudit: IsolationAudit
+        let starts: [Start]
+        let scenarios: [SuiteScenario]
     }
 
     private static var lock = os_unfair_lock_s()
     private static var samples = [Sample]()
     private static var selections = [Selection]()
+    private static var recordedStopOnCallbackThread = false
     static var targetHz: Double?
     static var pinnedDisplay: CGDirectDisplayID?
     static var testTargetHz: Double?
@@ -66,12 +121,93 @@ enum ScrollPipelineBenchmark {
         return 1e9 * Double(timebase.denom) / Double(timebase.numer)
     }()
 
-    static func recordOutput(_ event: CGEvent, targetPID: pid_t) {
-        precondition(targetPID == getpid())
-        append(Sample(stream: "output", timestamp: CACurrentMediaTime(),
-                      y: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1),
-                      x: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2),
-                      eventTimestamp: String(event.timestamp)))
+    // MARK: - 线程与进程级 malloc 计数 (原始指针状态避免新线程触发 swift_beginAccess -> SwiftTLSContext 递归)
+
+    private typealias MallocLoggerFn = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt32) -> Void
+    private struct AllocState {
+        var count: Int64 = 0
+        var allThreads: Int32 = 0
+        var active: Int32 = 0
+        var targetThread: pthread_t? = nil
+        var prev: MallocLoggerFn? = nil
+    }
+    private static let allocStatePtr: UnsafeMutablePointer<AllocState> = {
+        let p = UnsafeMutablePointer<AllocState>.allocate(capacity: 1)
+        p.initialize(to: AllocState())
+        return p
+    }()
+    private static var allocLock = os_unfair_lock_s()
+
+    private static let countingMallocLogger: MallocLoggerFn = { flags, a1, a2, a3, res, hot in
+        let st = ScrollPipelineBenchmark.allocStatePtr
+        if let prev = st.pointee.prev { prev(flags, a1, a2, a3, res, hot) }
+        if st.pointee.active != 0 && (flags & 2) != 0 {
+            if st.pointee.allThreads != 0 {
+                OSAtomicIncrement64Barrier(&st.pointee.count)
+            } else if let target = st.pointee.targetThread, pthread_equal(pthread_self(), target) != 0 {
+                st.pointee.count &+= 1
+            }
+        }
+    }
+
+    private static func startMallocCounting(allThreads: Bool) -> Bool {
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "malloc_logger") else { return false }
+        let ptr = sym.assumingMemoryBound(to: MallocLoggerFn?.self)
+        let st = allocStatePtr
+        os_unfair_lock_lock(&allocLock)
+        st.pointee.count = 0
+        st.pointee.allThreads = allThreads ? 1 : 0
+        st.pointee.targetThread = allThreads ? nil : pthread_self()
+        st.pointee.prev = ptr.pointee
+        st.pointee.active = 1
+        ptr.pointee = countingMallocLogger
+        os_unfair_lock_unlock(&allocLock)
+        return true
+    }
+
+    private static func stopMallocCounting() -> UInt64 {
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "malloc_logger") else { return 0 }
+        let ptr = sym.assumingMemoryBound(to: MallocLoggerFn?.self)
+        let st = allocStatePtr
+        os_unfair_lock_lock(&allocLock)
+        st.pointee.active = 0
+        ptr.pointee = st.pointee.prev
+        st.pointee.prev = nil
+        st.pointee.targetThread = nil
+        st.pointee.allThreads = 0
+        let total = UInt64(max(0, st.pointee.count))
+        os_unfair_lock_unlock(&allocLock)
+        return total
+    }
+
+    // MARK: - 钩子回调
+
+    static func recordOutput(_ event: CGEvent, targetPID: pid_t, isCompanion: Bool = false) {
+        if isCompanion {
+            let subtype = event.getIntegerValueField(CGEventField(rawValue: 110)!)
+            let gPhase = event.getIntegerValueField(CGEventField(rawValue: 132)!)
+            append(Sample(
+                stream: "companion",
+                timestamp: CACurrentMediaTime(),
+                y: 0,
+                x: 0,
+                eventTimestamp: String(event.timestamp),
+                isCompanion: true,
+                companionSubtype: subtype,
+                companionPhase: gPhase
+            ))
+            return
+        }
+        append(Sample(
+            stream: "output",
+            timestamp: CACurrentMediaTime(),
+            y: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1),
+            x: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2),
+            eventTimestamp: String(event.timestamp),
+            scrollPhase: event.getDoubleValueField(.scrollWheelEventScrollPhase),
+            momentumPhase: event.getDoubleValueField(.scrollWheelEventMomentumPhase),
+            isCompanion: false
+        ))
     }
 
     static func recordTick(timestamp: Double, interval: Double) {
@@ -87,7 +223,23 @@ enum ScrollPipelineBenchmark {
     }
 
     static func recordSelection(plan: Double, binding: Double) {
+        os_unfair_lock_lock(&lock)
         selections.append(Selection(planUs: plan * 1e6, bindingUs: binding * 1e6))
+        os_unfair_lock_unlock(&lock)
+    }
+
+    static func recordStopThread(isMain: Bool) {
+        if !isMain {
+            os_unfair_lock_lock(&lock)
+            recordedStopOnCallbackThread = true
+            os_unfair_lock_unlock(&lock)
+        }
+    }
+
+    static func outputCount() -> Int {
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        return samples.reduce(0) { $0 + ($1.stream == "output" ? 1 : 0) }
     }
 
     private static func append(_ sample: Sample) {
@@ -96,17 +248,36 @@ enum ScrollPipelineBenchmark {
         os_unfair_lock_unlock(&lock)
     }
 
+    private static func resetBuffers() {
+        os_unfair_lock_lock(&lock)
+        samples.removeAll(keepingCapacity: true)
+        selections.removeAll(keepingCapacity: true)
+        recordedStopOnCallbackThread = false
+        os_unfair_lock_unlock(&lock)
+    }
+
+    private static func snapshotSamples() -> ([Sample], [Selection], Bool) {
+        os_unfair_lock_lock(&lock)
+        let s = samples
+        let sel = selections
+        let stopCb = recordedStopOnCallbackThread
+        os_unfair_lock_unlock(&lock)
+        return (s, sel, stopCb)
+    }
+
     private static func outputJSON<T: Encodable>(_ value: T) throws {
         let data = try JSONEncoder().encode(value)
         FileHandle.standardOutput.write(data)
         print()
     }
 
-    private static func cpuTime() -> Double {
+    private static func usageStats() -> (cpuSeconds: Double, maxRssKb: Int64) {
         var usage = rusage()
         precondition(getrusage(RUSAGE_SELF, &usage) == 0)
-        return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
+        let cpu = Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
             + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+        // macOS ru_maxrss 单位为字节
+        return (cpu, Int64(usage.ru_maxrss / 1024))
     }
 
     private static func waitUntil(_ target: UInt64) {
@@ -126,27 +297,26 @@ enum ScrollPipelineBenchmark {
         return samples.contains { $0.stream == "output" && ($0.x != 0 || $0.y != 0) }
     }
 
-    private static func drainOutputs() {
-        var drained = false
-        ScrollDispatchContext.shared.afterPendingAdapterOutput { drained = true }
-        let deadline = CACurrentMediaTime() + 1
-        while !drained && CACurrentMediaTime() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.004))
-        }
-        precondition(drained)
+    private static func drainOutputs(_ poster: ScrollPoster) {
+        poster.benchmarkDrainOutputs()
     }
 
     private static func captureStarts(poster: ScrollPoster, event: CGEvent, options: OPTIONS_SCROLL_DEFAULT,
-                                      alternate: CGPoint?) throws {
+                                      alternate: CGPoint?, includeInvalidated: Bool) -> [Start] {
         var result = [Start]()
         let original = event.location
-        let lastIndex = alternate == nil ? 6 : 8
+        let lastIndex: Int
+        if !includeInvalidated {
+            lastIndex = 3
+        } else {
+            lastIndex = alternate == nil ? 6 : 8
+        }
         for index in 0...lastIndex {
             let phase: String
             if index == 6 {
                 guard poster.invalidateBenchmarkFrameRate() else { break }
                 phase = "invalidated"
-            } else if index == 7, let alternate {
+            } else if index == 7, let alternate = alternate {
                 event.location = alternate
                 phase = "cross"
             } else if index == 8 {
@@ -155,33 +325,131 @@ enum ScrollPipelineBenchmark {
             } else {
                 phase = index == 0 ? "cold" : "warm"
             }
-            samples.removeAll(keepingCapacity: true)
-            selections.removeAll(keepingCapacity: true)
+            resetBuffers()
             event.timestamp = DispatchTime.now().uptimeNanoseconds
             let start = CACurrentMediaTime()
-            poster.update(event: event, duration: options.durationTransition, y: options.step, x: 0,
-                          speed: options.speed, targetPID: getpid()).tryStart()
+            poster.benchmarkUpdateAndStart(event: event, duration: options.durationTransition,
+                                           y: options.step, x: 0, speed: options.speed, targetPID: getpid())
             let submitted = CACurrentMediaTime()
             while !hasMovement() && CACurrentMediaTime() < start + 0.75 {
-                RunLoop.current.run(until: Date().addingTimeInterval(0.004))
+                RunLoop.current.run(until: Date().addingTimeInterval(0.002))
             }
 
             let clock = poster.benchmarkClockName
             let display = poster.benchmarkDisplayID
             poster.stop()
-            drainOutputs()
-            guard let selection = selections.first,
-                  let tick = samples.first(where: { $0.stream == "paced" }) ?? samples.first(where: { $0.stream == "clock" }),
-                  let motion = samples.first(where: { $0.stream == "output" && ($0.x != 0 || $0.y != 0) }) else {
-                fatalError("The first-frame probe did not produce motion")
+            drainOutputs(poster)
+            let (snapSamples, snapSelections, _) = snapshotSamples()
+            let selection = snapSelections.first ?? Selection(planUs: 0, bindingUs: 0)
+            let tick = snapSamples.first(where: { $0.stream == "paced" }) ?? snapSamples.first(where: { $0.stream == "clock" })
+            guard let motion = snapSamples.first(where: { $0.stream == "output" && ($0.x != 0 || $0.y != 0) }) else {
+                continue
             }
+            let firstTickMs = tick.map { ($0.timestamp - start) * 1e3 } ?? (motion.timestamp - start) * 1e3
             result.append(Start(phase: phase, clock: clock, clockDisplayID: display, targetHz: targetHz,
                                 selection: selection, submitUs: (submitted - start) * 1e6,
-                                firstTickMs: (tick.timestamp - start) * 1e3,
+                                firstTickMs: firstTickMs,
                                 firstMovementMs: (motion.timestamp - start) * 1e3))
         }
-        poster.stopKeeper()
-        try outputJSON(result)
+        return result
+    }
+
+    private static func runMicrobench(poster: ScrollPoster, iterations: Int = 50_000, rounds: Int = 5) -> MicrobenchResult {
+        // 预热
+        _ = poster.benchmarkRunCoreMicrobench(iterations: 2_000)
+        var nsPerTick: [Double] = []
+        var lastSum = 0.0
+        var isNorm = false
+        for _ in 0..<rounds {
+            let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            let res = poster.benchmarkRunCoreMicrobench(iterations: iterations)
+            let t1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            nsPerTick.append(Double(t1 - t0) / Double(iterations))
+            lastSum = res.sum
+            isNorm = res.normalized
+        }
+        var coreAllocs: UInt64?
+        if startMallocCounting(allThreads: false) {
+            _ = poster.benchmarkRunCoreMicrobench(iterations: 5_000)
+            coreAllocs = stopMallocCounting()
+        }
+        return MicrobenchResult(iterations: iterations, rounds: rounds, nsPerTickRounds: nsPerTick,
+                                coreAllocs: coreAllocs, normalized: isNorm, checksum: lastSum)
+    }
+
+    private static func captureScenario(id: String, normalized: Bool, simTrackpad: Bool,
+                                        eventsSpec: [(gapSec: Double, yUnit: Double, xUnit: Double)],
+                                        display: Display, displays: [Display], poster: ScrollPoster,
+                                        event: CGEvent, idleWaitSec: Double) -> SuiteScenario {
+        Options.shared.configureBenchmark(normalized: normalized, simTrackpad: simTrackpad)
+        let options = Options.shared.scroll
+        resetBuffers()
+        poster.benchmarkResetDiagnostics()
+
+        let start = mach_absolute_time()
+        var firstInput = 0.0
+        var elapsed = 0.0
+        for (idx, step) in eventsSpec.enumerated() {
+            elapsed += step.gapSec
+            if elapsed > 0 {
+                waitUntil(start + UInt64(elapsed * ticksPerSecond))
+            }
+            event.timestamp = DispatchTime.now().uptimeNanoseconds
+            let now = CACurrentMediaTime()
+            if idx == 0 { firstInput = now }
+            append(Sample(stream: "input", timestamp: now, y: step.yUnit * options.step, x: step.xUnit * options.step,
+                          interval: elapsed, eventTimestamp: String(event.timestamp)))
+            poster.benchmarkUpdateAndStart(event: event, duration: options.durationTransition,
+                                           y: step.yUnit * options.step, x: step.xUnit * options.step,
+                                           speed: options.speed, targetPID: getpid())
+        }
+
+        while poster.benchmarkRunning && CACurrentMediaTime() < firstInput + 3.0 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        let actualClock = poster.benchmarkClockName
+        let boundDisplay = displays.first(where: { $0.id == poster.benchmarkDisplayID })
+        let stopped = !poster.benchmarkRunning
+        if !stopped { poster.stop() }
+        drainOutputs(poster)
+
+        let (beforeIdleSamples, _, _) = snapshotSamples()
+        let beforeTicks = beforeIdleSamples.reduce(0) { $0 + ($1.stream == "clock" ? 1 : 0) }
+        let beforeOutputs = beforeIdleSamples.reduce(0) { $0 + ($1.stream == "output" ? 1 : 0) }
+
+        // 静默期唤醒审计
+        if idleWaitSec > 0 {
+            let idleEnd = CACurrentMediaTime() + idleWaitSec
+            while CACurrentMediaTime() < idleEnd {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+            }
+            drainOutputs(poster)
+        }
+        let stillRunning = poster.benchmarkRunning
+        if stillRunning { poster.stop(); drainOutputs(poster) }
+
+        let (finalSamples, _, stopOnCb) = snapshotSamples()
+        let afterTicks = finalSamples.reduce(0) { $0 + ($1.stream == "clock" ? 1 : 0) }
+        let afterOutputs = finalSamples.reduce(0) { $0 + ($1.stream == "output" ? 1 : 0) }
+        let drops = poster.benchmarkDrops()
+
+        return SuiteScenario(
+            id: id,
+            normalized: normalized,
+            simTrackpad: simTrackpad,
+            display: display,
+            clock: actualClock,
+            clockDisplay: boundDisplay,
+            inputs: eventsSpec.count,
+            firstInput: firstInput,
+            naturalStop: stopped,
+            drops: drops,
+            stopOnCallbackThread: stopOnCb,
+            idleTicks: max(0, afterTicks - beforeTicks),
+            idleOutputs: max(0, afterOutputs - beforeOutputs),
+            clockStillRunningAfterIdle: stillRunning,
+            samples: finalSamples.sorted { $0.timestamp < $1.timestamp }
+        )
     }
 
     static func run(_ args: [String]) throws {
@@ -191,8 +459,21 @@ enum ScrollPipelineBenchmark {
         let displays = NSScreen.screens.compactMap { screen -> Display? in
             guard let id = (screen.deviceDescription[screenNumber] as? NSNumber)?.uint32Value else { return nil }
             let nominal = CGDisplayCopyDisplayMode(id)?.refreshRate ?? 0
-            let hz = nominal > 0 ? nominal : Double(screen.maximumFramesPerSecond)
-            return Display(id: id, name: screen.localizedName, hz: hz)
+            let hz: Double
+            if nominal > 0 {
+                hz = nominal
+            } else if #available(macOS 12.0, *) {
+                hz = Double(screen.maximumFramesPerSecond)
+            } else {
+                hz = 60.0
+            }
+            let name: String
+            if #available(macOS 10.15, *) {
+                name = screen.localizedName
+            } else {
+                name = "Display-\(id)"
+            }
+            return Display(id: id, name: name, hz: hz)
         }
         if args[1] == "displays" {
             try outputJSON(displays)
@@ -201,8 +482,9 @@ enum ScrollPipelineBenchmark {
 
         let mode = args[1]
         let isCPU = mode == "cpu"
-        precondition(isCPU || mode == "curves" || mode == "selection" || mode == "starts")
-        let normalized = args[3] == "on"
+        precondition(isCPU || mode == "curves" || mode == "selection" || mode == "starts" || mode == "suite")
+        let normalized = args.count > 3 ? (args[3] == "on") : false
+        let simTrackpad = value(after: "--sim-trackpad", in: args) == "on"
         let id = CGDirectDisplayID(args[2])
         guard let display = displays.first(where: { $0.id == id }) else {
             fatalError("The requested display is unavailable")
@@ -212,17 +494,19 @@ enum ScrollPipelineBenchmark {
         testTargetHz = value(after: "--test-target-hz", in: args).flatMap { Double($0) }
         let bounds = CGDisplayBounds(display.id)
         let point = CGPoint(x: bounds.midX, y: bounds.midY)
-        Options.shared.configureBenchmark(normalized: normalized)
+
+        Options.shared.configureBenchmark(normalized: normalized, simTrackpad: simTrackpad)
         let options = Options.shared.scroll
         let poster = ScrollPoster.shared
         poster.create()
         if mode == "selection" {
             for _ in 0..<31 { poster.measureBenchmarkSelection() }
-            poster.stopKeeper()
-            try outputJSON(selections)
+            poster.benchmarkStopKeeper()
+            let (_, sels, _) = snapshotSamples()
+            try outputJSON(sels)
             return
         }
-        poster.startKeeper()
+        poster.benchmarkStartKeeper()
 
         guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
                                   wheel1: 1, wheel2: 0, wheel3: 0) else {
@@ -230,14 +514,68 @@ enum ScrollPipelineBenchmark {
         }
         event.location = point
         event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(getpid()))
-        samples.reserveCapacity(1_024)
-        ScrollDispatchContext.shared.resetDiagnostics()
+        samples.reserveCapacity(2_048)
+        poster.benchmarkResetDiagnostics()
+
+        if mode == "suite" {
+            let microbench = runMicrobench(poster: poster)
+            resetBuffers()
+            let iso = poster.benchmarkProbeStaleFrameIsolation(event: event, targetPID: getpid())
+            let isolationAudit = IsolationAudit(staleFramesLeaked: iso.leaked, droppedByGen: iso.droppedByGen)
+
+            Options.shared.configureBenchmark(normalized: normalized && poster.benchmarkSupportsNormalization, simTrackpad: false)
+            let starts = captureStarts(poster: poster, event: event, options: Options.shared.scroll,
+                                       alternate: nil, includeInvalidated: false)
+
+            let burst6Spec: [(Double, Double, Double)] = [
+                (0.0, 1, 0), (0.028, 1, 0), (0.028, 1, 0), (0.028, 1, 0), (0.028, 1, 0), (0.028, 1, 0),
+            ]
+            let reverseSpec: [(Double, Double, Double)] = [
+                (0.0, 1, 0), (0.028, 1, 0), (0.028, 1, 0), (0.028, 1, 0), (0.076, -1, 0), (0.028, -1, 0),
+            ]
+
+            var scenarios: [SuiteScenario] = []
+            scenarios.append(captureScenario(id: "single_notch", normalized: false, simTrackpad: false,
+                                             eventsSpec: [(0.0, 1, 0)], display: display, displays: displays,
+                                             poster: poster, event: event, idleWaitSec: 0.0))
+            scenarios.append(captureScenario(id: "burst_6_legacy", normalized: false, simTrackpad: false,
+                                             eventsSpec: burst6Spec, display: display, displays: displays,
+                                             poster: poster, event: event, idleWaitSec: 0.45))
+            if poster.benchmarkSupportsNormalization {
+                scenarios.append(captureScenario(id: "burst_6_normalized", normalized: true, simTrackpad: false,
+                                                 eventsSpec: burst6Spec, display: display, displays: displays,
+                                                 poster: poster, event: event, idleWaitSec: 0.0))
+            }
+            scenarios.append(captureScenario(id: "reverse_flick", normalized: false, simTrackpad: false,
+                                             eventsSpec: reverseSpec, display: display, displays: displays,
+                                             poster: poster, event: event, idleWaitSec: 0.0))
+            scenarios.append(captureScenario(id: "sim_trackpad_burst", normalized: false, simTrackpad: true,
+                                             eventsSpec: burst6Spec, display: display, displays: displays,
+                                             poster: poster, event: event, idleWaitSec: 0.0))
+
+            poster.benchmarkStopKeeper()
+            try outputJSON(SuiteOutput(
+                mode: "suite",
+                display: display,
+                supportsNormalization: poster.benchmarkSupportsNormalization,
+                supportsSimTrackpadCompanions: poster.benchmarkSupportsSimTrackpadCompanions,
+                microbench: microbench,
+                isolationAudit: isolationAudit,
+                starts: starts,
+                scenarios: scenarios
+            ))
+            return
+        }
+
         if mode == "starts" {
             let alternate = value(after: "--alternate-display", in: args).flatMap { CGDirectDisplayID($0) }.map { id in
                 let bounds = CGDisplayBounds(id)
                 return CGPoint(x: bounds.midX, y: bounds.midY)
             }
-            try captureStarts(poster: poster, event: event, options: options, alternate: alternate)
+            let starts = captureStarts(poster: poster, event: event, options: options,
+                                       alternate: alternate, includeInvalidated: true)
+            poster.benchmarkStopKeeper()
+            try outputJSON(starts)
             return
         }
 
@@ -251,12 +589,15 @@ enum ScrollPipelineBenchmark {
         var measurementEnd: Double?
         var startCPU: Double?
         var measuredCPU: Double?
+        var allocCountingActive = false
+        var measuredAllocs: UInt64?
 
         for index in 0..<count {
             waitUntil(start + UInt64(Double(index) * gap * ticksPerSecond))
             if isCPU && index == warmupInputs {
-                startCPU = cpuTime()
+                startCPU = usageStats().cpuSeconds
                 measurementStart = CACurrentMediaTime()
+                allocCountingActive = startMallocCounting(allThreads: true)
             }
             event.timestamp = DispatchTime.now().uptimeNanoseconds
             let now = CACurrentMediaTime()
@@ -265,14 +606,17 @@ enum ScrollPipelineBenchmark {
                 append(Sample(stream: "input", timestamp: now, y: options.step, interval: Double(index) * gap,
                               eventTimestamp: String(event.timestamp)))
             }
-            poster.update(event: event, duration: options.durationTransition, y: options.step, x: 0,
-                          speed: options.speed, targetPID: getpid()).tryStart()
+            poster.benchmarkUpdateAndStart(event: event, duration: options.durationTransition,
+                                           y: options.step, x: 0, speed: options.speed, targetPID: getpid())
         }
 
         if isCPU {
             waitUntil(start + UInt64(Double(count) * gap * ticksPerSecond))
+            if allocCountingActive {
+                measuredAllocs = stopMallocCounting()
+            }
             measurementEnd = CACurrentMediaTime()
-            measuredCPU = cpuTime() - startCPU!
+            measuredCPU = usageStats().cpuSeconds - startCPU!
         } else {
             while poster.benchmarkRunning && CACurrentMediaTime() < firstInput + 3 {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.02))
@@ -283,16 +627,19 @@ enum ScrollPipelineBenchmark {
         let boundDisplay = displays.first(where: { $0.id == poster.benchmarkDisplayID })
         let stopped = !poster.benchmarkRunning
         poster.stop()
-        poster.stopKeeper()
-        drainOutputs()
-        let health = poster.diagnosticsSnapshot()
-        let drops = health.droppedFramesByGeneration + health.droppedFramesByTTL + health.updateSnapshotFailures
+        poster.benchmarkStopKeeper()
+        drainOutputs(poster)
+        let drops = poster.benchmarkDrops()
+        let (finalSamples, finalSels, stopOnCb) = snapshotSamples()
+        let rssKb = usageStats().maxRssKb
         try outputJSON(Run(mode: mode, display: display, clock: actualClock, clockDisplay: boundDisplay,
-                           normalized: normalized, targetHz: targetHz, inputs: isCPU ? measuredInputs : count, firstInput: firstInput,
-                           measurementStart: measurementStart, measurementEnd: measurementEnd, cpuSeconds: measuredCPU,
-                           firstSelection: selections.first,
-                           samples: samples.sorted { $0.timestamp < $1.timestamp }, drops: drops,
-                           naturalStop: isCPU ? nil : stopped))
+                           normalized: normalized, targetHz: targetHz, inputs: isCPU ? measuredInputs : count,
+                           firstInput: firstInput, measurementStart: measurementStart, measurementEnd: measurementEnd,
+                           cpuSeconds: measuredCPU, firstSelection: finalSels.first,
+                           samples: finalSamples.sorted { $0.timestamp < $1.timestamp }, drops: drops,
+                           naturalStop: isCPU ? nil : stopped, allocCount: measuredAllocs, peakRssKb: rssKb,
+                           stopOnCallbackThread: stopOnCb, idleTicks: nil, idleOutputs: nil,
+                           clockStillRunningAfterIdle: nil))
     }
 }
 

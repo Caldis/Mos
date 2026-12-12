@@ -124,3 +124,17 @@ private final class ScreenFrameClock: NSObject, ScrollFrameClock {
         onTick?(FrameTick(timestamp: CACurrentMediaTime(), interval: interval))
     }
 }
+
+#if DEBUG && MOS_SCROLL_BENCHMARK
+@available(macOS 14.0, *)
+private extension ScreenFrameClock {
+    var benchmarkDisplay: CGDirectDisplayID? { screen.frameClockDisplayID }
+}
+
+extension FrameClockFactory {
+    static func benchmarkDisplay(_ clock: ScrollFrameClock) -> CGDirectDisplayID? {
+        guard #available(macOS 14.0, *) else { return nil }
+        return (clock as? ScreenFrameClock)?.benchmarkDisplay
+    }
+}
+#endif

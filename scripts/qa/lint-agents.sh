@@ -65,6 +65,11 @@ require_file .agents/INDEX.md
 require_file .agents/docs/code-map.md
 require_file .agents/docs/testing.md
 require_file .agents/docs/quality-gates.md
+require_file .agents/docs/scroll-pipeline-gate.md
+require_file scripts/qa/check-scroll-pipeline.sh
+require_file scripts/qa/audit-release-no-test-leak.sh
+require_file scripts/qa/scroll-pipeline/golden-baseline.json
+require_file scripts/qa/scroll-pipeline/regression-report.html
 require_file .agents/skills/README.md
 require_file docs/README.md
 require_file scripts/README.md
@@ -100,6 +105,7 @@ require_contains AGENTS.md 'xcodebuild -scheme Debug'
 require_contains AGENTS.md 'LOGI_REAL_DEVICE=1'
 require_contains AGENTS.md 'scripts/qa/lint-logi-boundary\.sh'
 require_contains AGENTS.md 'scripts/qa/lint-agents\.sh'
+require_contains AGENTS.md 'scripts/qa/check-scroll-pipeline\.sh'
 require_contains AGENTS.md 'NSLocalizedString'
 require_contains AGENTS.md 'macOS 10\.13'
 require_contains AGENTS.md '人类确认'

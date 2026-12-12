@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mos 滚动插值流水线回归看板</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --surface-2: #f0f3f7;
+      --fg: #181a1f;
+      --muted: #5a6472;
+      --border: #dce2ea;
+      --base-color: #2563eb;
+      --cand-color: #059669;
+      --warn: #d97706;
+      --fail: #dc2626;
+      --ok: #16a34a;
+      --purple: #7c3aed;
+      --env-fill: rgba(37, 99, 235, 0.10);
+      --fail-fill: rgba(220, 38, 38, 0.14);
+      --warn-fill: rgba(217, 119, 6, 0.14);
+      --ok-fill: rgba(22, 163, 74, 0.12);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1217;
+        --surface: #171b22;
+        --surface-2: #1f2530;
+        --fg: #ebedf2;
+        --muted: #98a2b3;
+        --border: #2c3442;
+        --base-color: #60a5fa;
+        --cand-color: #34d399;
+        --warn: #f59e0b;
+        --fail: #f87171;
+        --ok: #4ade80;
+        --purple: #a78bfa;
+        --env-fill: rgba(96, 165, 250, 0.14);
+        --fail-fill: rgba(248, 113, 113, 0.18);
+        --warn-fill: rgba(245, 158, 11, 0.18);
+        --ok-fill: rgba(74, 222, 128, 0.15);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--fg);
+      font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    }
+    .shell { max-width: 1280px; margin: 0 auto; display: grid; gap: 16px; }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .header-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .title-group { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+    h2 { margin: 0 0 10px 0; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 12px;
+    }
+    .badge.PASS { background: var(--ok-fill); color: var(--ok); }
+    .badge.WARN { background: var(--warn-fill); color: var(--warn); }
+    .badge.FAIL { background: var(--fail-fill); color: var(--fail); }
+    .badge.INCONCLUSIVE { background: var(--surface-2); color: var(--muted); }
+    .meta-strip { color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 14px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .ctrl { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    select, button {
+      font: inherit; color: var(--fg); background: var(--surface-2);
+      border: 1px solid var(--border); border-radius: 7px; padding: 5px 10px; cursor: pointer;
+    }
+    button:hover { border-color: var(--base-color); }
+    button.active { background: var(--base-color); color: #fff; border-color: var(--base-color); }
+    .grid-2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+    .tabular { font-variant-numeric: tabular-nums; }
+    svg { display: block; width: 100%; height: auto; }
+    .replay-wrap { display: grid; gap: 10px; }
+    .replay-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .replay-toolbar input[type="range"] { flex: 1; min-width: 140px; }
+    canvas.replay-canvas {
+      width: 100%; height: 280px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--surface-2); display: block;
+    }
+    .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .swatch { display: inline-block; width: 16px; height: 0; border-top: 2.5px solid currentColor; vertical-align: middle; margin-right: 5px; }
+    .swatch.dashed { border-top-style: dashed; }
+    .diag-list { display: grid; gap: 8px; margin-top: 10px; }
+    .diag-item {
+      padding: 10px 12px; border-radius: 8px; border-left: 3px solid var(--border);
+      background: var(--surface-2); font-size: 12px;
+    }
+    .diag-item.FAIL { border-left-color: var(--fail); }
+    .diag-item.WARN { border-left-color: var(--warn); }
+    .diag-item.INCONCLUSIVE { border-left-color: var(--muted); }
+    .diag-item .diag-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; margin-bottom: 4px; }
+    .diag-item .diag-sub { color: var(--muted); margin-top: 2px; }
+    .history-table-wrap { overflow-x: auto; margin-top: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th:first-child, td:first-child { text-align: left; }
+    tr.row-click { cursor: pointer; }
+    tr.row-click:hover { background: var(--surface-2); }
+    .pill {
+      display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600;
+    }
+    .pill.bad { background: var(--fail-fill); color: var(--fail); }
+    .pill.ok { background: var(--ok-fill); color: var(--ok); }
+    .pill.warn { background: var(--warn-fill); color: var(--warn); }
+    .node-pulse { animation: pulse 1.6s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+    .flow-dot { offset-rotate: 0deg; }
+    .tooltip-bar {
+      font-size: 12px; color: var(--muted); min-height: 18px;
+      display: flex; gap: 16px; flex-wrap: wrap;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <!-- 1. 顶部总览与版本/剧本切换 -->
+  <section class="panel">
+    <div class="header-bar">
+      <div class="title-group">
+        <h1>Mos 滚动插值流水线回归看板</h1>
+        <span id="verdict-badge" class="badge PASS">PASS</span>
+      </div>
+      <div class="controls">
+        <label class="ctrl">基线 (Baseline)
+          <select id="sel-base"></select>
+        </label>
+        <label class="ctrl">候选 (Candidate)
+          <select id="sel-cand"></select>
+        </label>
+        <label class="ctrl">输入剧本
+          <select id="sel-scenario"></select>
+        </label>
+      </div>
+    </div>
+    <div id="meta-strip" class="meta-strip" style="margin-top: 8px;"></div>
+  </section>
+
+  <!-- 2. 七维偏移仪表 + 同步并排手感回放器 -->
+  <div class="grid-2">
+    <section class="panel">
+      <h2>七维偏移仪表 (绿区为容忍带, 越界项置顶)</h2>
+      <div id="bullet-chart"></div>
+    </section>
+
+    <section class="panel">
+      <h2>同步并排手感回放 (Ghost Scroll Replay)</h2>
+      <div class="replay-wrap">
+        <div class="replay-toolbar">
+          <button id="btn-play" type="button">播放</button>
+          <button id="btn-speed-1x" class="active" type="button">1.0x</button>
+          <button id="btn-speed-slow" type="button">0.25x 慢放</button>
+          <input id="scrub" type="range" min="0" max="1000" value="0">
+          <span id="replay-clock" class="tabular" style="font-size:12px;color:var(--muted);min-width:74px;text-align:right;">0 ms</span>
+        </div>
+        <canvas id="replay-canvas" class="replay-canvas" width="540" height="280"></canvas>
+      </div>
+    </section>
+  </div>
+
+  <!-- 3. 联动多轨波形对比 -->
+  <section class="panel">
+    <h2>联动波形对比 (累计位移 / 速度与逐帧残差 / 相位与帧间隔 / CPU 与分配)</h2>
+    <div class="legend">
+      <span style="color:var(--base-color)"><span class="swatch dashed"></span>Baseline</span>
+      <span style="color:var(--cand-color)"><span class="swatch"></span>Candidate</span>
+      <span style="color:var(--fail)"><span class="swatch"></span>越界 / 异常点</span>
+    </div>
+    <div id="hover-readout" class="tooltip-bar tabular">悬停波形图可联动读取任意时刻的 Baseline 与 Candidate 差值</div>
+    <div id="waveform-charts" style="display:grid;gap:12px;margin-top:6px;"></div>
+  </section>
+
+  <!-- 4. 交互式流水线节点归因与修复建议 -->
+  <section class="panel">
+    <h2>流水线节点高亮与根因定位</h2>
+    <div id="pipeline-diagram"></div>
+    <div id="diagnostics-panel" class="diag-list"></div>
+  </section>
+
+  <!-- 5. 跨版本演进趋势与矩阵 (History 模式自动显示) -->
+  <section id="history-section" class="panel" hidden>
+    <h2>历史版本演进矩阵 (4.0 -> 最新版, 点击任意行切换 Candidate)</h2>
+    <div id="history-trends"></div>
+    <div class="history-table-wrap">
+      <table class="tabular" id="history-table"></table>
+    </div>
+  </section>
+</div>
+
+<script type="application/json" id="report-data">__REPORT_DATA__</script>
+<script>
+(() => {
+  const DATA = JSON.parse(document.getElementById("report-data").textContent);
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs = {}, text) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const svgEl = (tag, attrs = {}, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+
+  const selBase = document.getElementById("sel-base");
+  const selCand = document.getElementById("sel-cand");
+  const selScenario = document.getElementById("sel-scenario");
+  const verdictBadge = document.getElementById("verdict-badge");
+  const metaStrip = document.getElementById("meta-strip");
+
+  const SCENARIO_LABELS = {
+    single_notch: "单格轻滚 (Single Notch)",
+    burst_6_legacy: "6 连滚 · 原始节奏 (Burst Legacy)",
+    burst_6_normalized: "6 连滚 · 归一化 (Burst Normalized)",
+    reverse_flick: "惯性反向急拉 (Reverse Flick)",
+    sim_trackpad_burst: "模拟触控板阶段 (Sim Trackpad)",
+  };
+
+  DATA.variants.forEach((v, idx) => {
+    selBase.append(el("option", { value: idx }, `${v.label} (${v.revision.slice(0, 7)})`));
+    selCand.append(el("option", { value: idx }, `${v.label} (${v.revision.slice(0, 7)})`));
+  });
+  selBase.value = "0";
+  selCand.value = String(Math.max(0, DATA.variants.length - 1));
+
+  const allScenarioIds = Array.from(new Set(DATA.variants.flatMap(v => Object.keys(v.scenarios))));
+  allScenarioIds.forEach(id => {
+    selScenario.append(el("option", { value: id }, SCENARIO_LABELS[id] || id));
+  });
+  if (allScenarioIds.includes("burst_6_legacy")) selScenario.value = "burst_6_legacy";
+
+  // Client-side pairwise evaluator (mirrors report.py so picking any two versions in history mode updates live)
+  function evalPair(base, cand, scId) {
+    const bSc = base.scenarios[scId] || base.scenarios.burst_6_legacy;
+    const cSc = cand.scenarios[scId] || cand.scenarios.burst_6_legacy;
+    const checks = [];
+    const push = (dim, key, label, bv, cv, unit, relLim, absLim, dir, node, cause, fix) => {
+      if (bv == null || cv == null) return;
+      const delta = cv - bv;
+      const pct = Math.abs(bv) > 1e-6 ? (delta / Math.abs(bv)) * 100 : 0;
+      const limit = Math.max(Math.abs(bv) * relLim, absLim);
+      let status = "PASS";
+      if (dir === "both") {
+        if (Math.abs(delta) > limit) status = "FAIL";
+        else if (Math.abs(delta) > limit * 0.7) status = "WARN";
+      } else if (dir === "upper") {
+        if (delta > limit) status = "FAIL";
+        else if (delta > limit * 0.7) status = "WARN";
+      }
+      checks.push({ dim, key, label, baseline: +bv.toFixed(3), candidate: +cv.toFixed(3),
+        delta: +delta.toFixed(3), deltaPct: +pct.toFixed(1), unit, limit: +limit.toFixed(3),
+        dir, status, node, cause, fix });
+    };
+    if (bSc && cSc) {
+      push("feel", "total_int_y", "总位移守恒", bSc.totalIntY, cSc.totalIntY, "pt", 0.03, 5, "both",
+           "point_accumulator", "累计输出位移相对基线偏离, 检查死区截断、步长换算与整点结转",
+           "核对 ScrollPoster.update、frameDeadZone 与 ScrollPointAccumulator");
+      push("feel", "t90_ms", "T90 收敛时间", bSc.t90Ms, cSc.t90Ms, "ms", 0.08, 35, "both",
+           "frame_timing", "90% 位移收敛时间偏移, 体感过急或偏拖沓",
+           "核对 FrameTiming.fraction、Interpolator.lerp 与时钟绑定刷新率");
+      push("feel", "settling_time_ms", "停稳时间", bSc.settlingTimeMs, cSc.settlingTimeMs, "ms", 0.10, 45, "both",
+           "scroll_poster", "收尾停帧时间偏移, 易表现为刹不住车或提前生硬截断",
+           "核对 deadZone、momentumEndDelay 与 trackingEndAdvance");
+      push("feel", "rms_jerk_float", "急动度 (Jerk)", bSc.rmsJerkFloat, cSc.rmsJerkFloat, "", 0.25, 15, "both",
+           "scroll_filter", "加速度变化率偏离 (偏高为顿挫感, 偏低为过度平滑发黏)",
+           "检查 ScrollFilter.fill 0.23 窗口权重与变 dt 速度重缩放");
+      push("feel", "gap_p95_ms", "帧间隔 P95", bSc.gapP95Ms, cSc.gapP95Ms, "ms", 0.25, 5, "upper",
+           "frame_clock", "高分位帧间隔增大, 易造成肉眼可见微卡顿",
+           "排查 FrameClock 回调抖动、stateLock 持锁区间与 postQueue 排队");
+    }
+    const cpuDelta = cand.cpu.pctMedian - base.cpu.pctMedian;
+    const cpuLimit = Math.max(0.35, base.cpu.pctMedian * 0.12);
+    const spread = Math.max(base.cpu.pctSpread, cand.cpu.pctSpread);
+    let cpuStatus = "PASS";
+    if (cpuDelta > cpuLimit) cpuStatus = spread > 1.2 ? "INCONCLUSIVE" : "FAIL";
+    else if (cpuDelta > cpuLimit * 0.55) cpuStatus = "WARN";
+    checks.push({
+      dim: "cpu", key: "cpu_pct", label: "持续滚动单核 CPU",
+      baseline: base.cpu.pctMedian, candidate: cand.cpu.pctMedian,
+      delta: +cpuDelta.toFixed(3), deltaPct: +((cpuDelta / Math.max(base.cpu.pctMedian, 0.01)) * 100).toFixed(1),
+      unit: "%", limit: +cpuLimit.toFixed(3), dir: "upper", status: cpuStatus, node: "scroll_poster",
+      cause: "持续 80Hz 滚动窗口 CPU 占用抬升",
+      fix: "排查热路径新增对象分配、锁竞争、高频字典查找或跨线程 Options 读取",
+    });
+    push("cpu", "microbench_ns", "-O 微基准耗时", base.microbench.nsPerTickP50, cand.microbench.nsPerTickP50,
+         "ns", 0.15, 2.5, "upper", "interpolator",
+         "纯核心数学计算耗时上升 (无系统调度噪声)",
+         "检查 Interpolator / ScrollFilter / FrameTiming 的浮点计算与内联");
+    push("memory", "allocs_per_out", "单帧堆分配", base.cpu.allocsPerOutputMedian, cand.cpu.allocsPerOutputMedian,
+         "allocs", 0.10, 1.5, "upper", "dispatch_context",
+         "每帧热路径堆分配次数上涨",
+         "检查 ScrollPoster.processing 与 ScrollDispatchContext.enqueue 中的闭包捕获与对象构造");
+    push("latency", "warm_first_ms", "热启动首帧延迟", base.latency.warmFirstMovementMs, cand.latency.warmFirstMovementMs,
+         "ms", 0.25, 10, "upper", "frame_clock",
+         "会话启动到首个非零帧耗时变长",
+         "检查 displayForSession 缓存命中与 DisplayLink 换绑路径");
+    checks.push({
+      dim: "integrity", key: "stale_leak", label: "停滚旧帧泄露",
+      baseline: base.integrity.staleFramesLeaked, candidate: cand.integrity.staleFramesLeaked,
+      delta: cand.integrity.staleFramesLeaked - base.integrity.staleFramesLeaked, deltaPct: 0,
+      unit: "帧", limit: 0, dir: "upper",
+      status: cand.integrity.staleFramesLeaked > 0 ? "FAIL" : "PASS", node: "dispatch_context",
+      cause: "stop() 后旧会话异步帧继续投递, 易导致切窗串滚或代理崩溃 (#868)",
+      fix: "通过 ScrollDispatchContext.advanceGeneration() 失效旧代次并严格拦截过期快照",
+    });
+    checks.push({
+      dim: "concurrency", key: "stop_cb", label: "回调线程直接 stop()",
+      baseline: base.integrity.stopOnCallbackThread ? 1 : 0, candidate: cand.integrity.stopOnCallbackThread ? 1 : 0,
+      delta: (cand.integrity.stopOnCallbackThread ? 1 : 0) - (base.integrity.stopOnCallbackThread ? 1 : 0), deltaPct: 0,
+      unit: "flag", limit: 0, dir: "upper",
+      status: cand.integrity.stopOnCallbackThread ? "FAIL" : "PASS", node: "scroll_poster",
+      cause: "在 CVDisplayLink 回调线程内直接调用 stop(), 存在死锁与主线程状态竞态",
+      fix: "processing() 中置位 frameStopScheduled 并异步派发到主线程执行 stop(phase)",
+    });
+    const idleBad = cand.integrity.idleOutputs > 0 || cand.integrity.clockStillRunning;
+    checks.push({
+      dim: "idle", key: "idle_wakeups", label: "静默期残留唤醒",
+      baseline: base.integrity.idleOutputs, candidate: cand.integrity.idleOutputs,
+      delta: cand.integrity.idleOutputs - base.integrity.idleOutputs, deltaPct: 0,
+      unit: "帧", limit: 0, dir: "upper", status: idleBad ? "FAIL" : "PASS", node: "scroll_poster",
+      cause: "停滚后时钟仍未彻底停止或残留输出回调",
+      fix: "核对停帧条件与 clock.stop() 路径",
+    });
+    const st = new Set(checks.map(c => c.status));
+    const verdict = st.has("FAIL") ? "FAIL" : st.has("INCONCLUSIVE") ? "INCONCLUSIVE" : st.has("WARN") ? "WARN" : "PASS";
+    return { verdict, checks };
+  }
+
+  // Render diverging bullet chart
+  function renderBulletChart(ev) {
+    const container = document.getElementById("bullet-chart");
+    container.replaceChildren();
+    const order = { FAIL: 0, INCONCLUSIVE: 1, WARN: 2, PASS: 3 };
+    const sorted = [...ev.checks].sort((a, b) => order[a.status] - order[b.status]);
+    const rowH = 30, padL = 148, padR = 128, w = 640, h = sorted.length * rowH + 22;
+    const plotW = w - padL - padR;
+    const midX = padL + plotW / 2;
+    const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}` });
+
+    // Center zero line & tolerance shaded band (±1.0x normalized limit maps to ±35% of half plot)
+    const tolPx = plotW * 0.24;
+    svg.append(svgEl("rect", { x: midX - tolPx, y: 4, width: tolPx * 2, height: h - 18, fill: "var(--ok-fill)", rx: 4 }));
+    svg.append(svgEl("line", { x1: midX, y1: 4, x2: midX, y2: h - 14, stroke: "var(--border)", "stroke-width": 1.5 }));
+    svg.append(svgEl("text", { x: midX, y: h - 2, "text-anchor": "middle", fill: "var(--muted)", "font-size": 10 }, "0 (无偏离)"));
+    svg.append(svgEl("text", { x: midX - tolPx, y: h - 2, "text-anchor": "middle", fill: "var(--ok)", "font-size": 10 }, "-容忍界"));
+    svg.append(svgEl("text", { x: midX + tolPx, y: h - 2, "text-anchor": "middle", fill: "var(--ok)", "font-size": 10 }, "+容忍界"));
+
+    sorted.forEach((c, i) => {
+      const y = 18 + i * rowH;
+      const color = c.status === "FAIL" ? "var(--fail)" : c.status === "WARN" ? "var(--warn)" : c.status === "INCONCLUSIVE" ? "var(--muted)" : "var(--ok)";
+      svg.append(svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", fill: "var(--fg)", "font-size": 11.5 }, c.label));
+      svg.append(svgEl("line", { x1: padL, y1: y, x2: w - padR, y2: y, stroke: "var(--border)", "stroke-width": 1, "stroke-dasharray": "2 3" }));
+
+      let ratio = 0;
+      if (c.limit > 0) {
+        ratio = c.delta / c.limit;
+      } else {
+        ratio = c.status === "FAIL" ? 1.8 : 0;
+      }
+      const clamped = Math.max(-1.95, Math.min(1.95, ratio));
+      const dotX = midX + clamped * tolPx;
+      const x1 = Math.min(midX, dotX), bw = Math.max(2, Math.abs(dotX - midX));
+      svg.append(svgEl("rect", { x: x1, y: y - 4, width: bw, height: 8, rx: 3, fill: color, opacity: 0.78 }));
+      svg.append(svgEl("circle", { cx: dotX, cy: y, r: 4.5, fill: color, stroke: "var(--surface)", "stroke-width": 1.5 }));
+
+      let valText = "";
+      if (c.unit === "flag") {
+        valText = c.candidate ? "触发" : "正常";
+      } else {
+        const sign = c.delta > 0 ? "+" : "";
+        valText = `${c.candidate}${c.unit} (${sign}${c.delta})`;
+      }
+      svg.append(svgEl("text", { x: w - padR + 8, y: y + 4, fill: color, "font-size": 11, "font-weight": 600 }, valText));
+    });
+    container.append(svg);
+  }
+
+  // Interactive Side-by-Side Ghost Scroll Replay
+  let replayState = { playing: false, speed: 1.0, tMs: 0, maxMs: 1000, rafId: null, lastFrame: 0, bSc: null, cSc: null, bLabel: "", cLabel: "" };
+  const canvas = document.getElementById("replay-canvas");
+  const ctx = canvas.getContext("2d");
+  const scrub = document.getElementById("scrub");
+  const replayClock = document.getElementById("replay-clock");
+  const btnPlay = document.getElementById("btn-play");
+  const btn1x = document.getElementById("btn-speed-1x");
+  const btnSlow = document.getElementById("btn-speed-slow");
+
+  function sampleScenarioAt(sc, tMs) {
+    if (!sc || !sc.points.length) return { cumY: 0, deltaY: 0, phase: "Idle" };
+    let cumY = 0, deltaY = 0, sp = 0, mp = 0;
+    for (let i = 0; i < sc.points.length; i++) {
+      const p = sc.points[i];
+      if (p[0] <= tMs) {
+        cumY = p[2]; deltaY = p[1]; sp = p[3]; mp = p[4];
+      } else {
+        break;
+      }
+    }
+    let phase = "Idle";
+    if (sp === 1) phase = "TrackingBegin";
+    else if (sp === 2) phase = "Tracking";
+    else if (sp === 4) phase = "TrackingEnd";
+    else if (mp === 1) phase = "MomentumBegin";
+    else if (mp === 2) phase = "Momentum";
+    else if (mp === 3) phase = "MomentumEnd";
+    else if (Math.abs(deltaY) > 0) phase = "Scrolling";
+    return { cumY, deltaY, phase };
+  }
+
+  function drawReplay() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const cw = Math.max(300, Math.round(rect.width)), ch = 280;
+    if (canvas.width !== cw * dpr || canvas.height !== ch * dpr) {
+      canvas.width = cw * dpr; canvas.height = ch * dpr;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const style = getComputedStyle(document.documentElement);
+    const bg = style.getPropertyValue("--surface-2").trim();
+    const card = style.getPropertyValue("--surface").trim();
+    const fg = style.getPropertyValue("--fg").trim();
+    const muted = style.getPropertyValue("--muted").trim();
+    const border = style.getPropertyValue("--border").trim();
+    const cBase = style.getPropertyValue("--base-color").trim();
+    const cCand = style.getPropertyValue("--cand-color").trim();
+    const cFail = style.getPropertyValue("--fail").trim();
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, cw, ch);
+
+    const b = sampleScenarioAt(replayState.bSc, replayState.tMs);
+    const c = sampleScenarioAt(replayState.cSc, replayState.tMs);
+    const diff = c.cumY - b.cumY;
+
+    // Detect active input pulse within 24ms
+    const inputs = (replayState.cSc && replayState.cSc.inputs) || [];
+    const pulsing = inputs.some(inp => Math.abs(replayState.tMs - inp[0]) < 22);
+
+    const halfW = (cw - 36) / 2;
+    const drawPane = (x0, title, accent, state, ghostOffset) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x0, 12, halfW, ch - 24, 8);
+      ctx.fillStyle = card;
+      ctx.fill();
+      ctx.strokeStyle = pulsing ? accent : border;
+      ctx.lineWidth = pulsing ? 2 : 1;
+      ctx.stroke();
+      ctx.clip();
+
+      // Virtual scrolling lines
+      const rowGap = 28;
+      const offset = ((state.cumY % rowGap) + rowGap) % rowGap;
+      for (let y = 46 - offset; y < ch; y += rowGap) {
+        const idx = Math.round((y + state.cumY) / rowGap);
+        ctx.fillStyle = border;
+        ctx.fillRect(x0 + 12, y, halfW - 24, 1);
+        ctx.fillStyle = bg;
+        ctx.fillRect(x0 + 14, y + 6, Math.min(halfW - 44, 70 + ((Math.abs(idx * 37) % 90))), 10);
+        ctx.fillStyle = muted;
+        ctx.font = "10px -apple-system, system-ui, sans-serif";
+        ctx.fillText(`#${idx}`, x0 + halfW - 34, y + 15);
+      }
+
+      // Moving marker bar showing absolute displacement progress
+      const maxDisp = Math.max(100, Math.abs((replayState.bSc?.totalIntY) || 100), Math.abs((replayState.cSc?.totalIntY) || 100));
+      const trackY = 56, trackH = ch - 96;
+      const normY = Math.max(0, Math.min(1, Math.abs(state.cumY) / maxDisp));
+      ctx.fillStyle = border;
+      ctx.fillRect(x0 + halfW - 8, trackY, 4, trackH);
+      ctx.fillStyle = accent;
+      ctx.fillRect(x0 + halfW - 9, trackY + normY * (trackH - 22), 6, 22);
+
+      // Ghost marker from baseline on candidate pane
+      if (ghostOffset !== null) {
+        const gNorm = Math.max(0, Math.min(1, Math.abs(ghostOffset) / maxDisp));
+        ctx.fillStyle = cBase;
+        ctx.globalAlpha = 0.45;
+        ctx.fillRect(x0 + halfW - 14, trackY + gNorm * (trackH - 22), 4, 22);
+        ctx.globalAlpha = 1;
+      }
+
+      // Top HUD bar
+      ctx.fillStyle = card;
+      ctx.fillRect(x0, 12, halfW, 34);
+      ctx.fillStyle = border;
+      ctx.fillRect(x0, 46, halfW, 1);
+      ctx.fillStyle = accent;
+      ctx.font = "600 11.5px -apple-system, system-ui, sans-serif";
+      ctx.fillText(title, x0 + 10, 31);
+      ctx.fillStyle = muted;
+      ctx.font = "11px ui-monospace, SFMono-Regular, monospace";
+      ctx.fillText(`${state.cumY.toFixed(0)} pt · ${state.phase}`, x0 + halfW - 125, 31);
+      ctx.restore();
+    };
+
+    drawPane(12, `Baseline · ${replayState.bLabel}`, cBase, b, null);
+    drawPane(24 + halfW, `Candidate · ${replayState.cLabel}`, cCand, c, b.cumY);
+
+    // Center diff pill
+    const diffText = `Δ ${diff >= 0 ? "+" : ""}${diff.toFixed(1)} pt`;
+    ctx.fillStyle = Math.abs(diff) > 15 ? cFail : card;
+    ctx.strokeStyle = Math.abs(diff) > 15 ? cFail : border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(cw / 2 - 42, ch - 34, 84, 22, 11);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = Math.abs(diff) > 15 ? "#fff" : fg;
+    ctx.font = "600 11px ui-monospace, SFMono-Regular, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(diffText, cw / 2, ch - 19);
+    ctx.textAlign = "left";
+
+    replayClock.textContent = `${Math.round(replayState.tMs)} ms`;
+    scrub.value = String(Math.round((replayState.tMs / Math.max(1, replayState.maxMs)) * 1000));
+  }
+
+  function stepReplay(now) {
+    if (!replayState.playing) return;
+    if (!replayState.lastFrame) replayState.lastFrame = now;
+    const dt = (now - replayState.lastFrame) * replayState.speed;
+    replayState.lastFrame = now;
+    replayState.tMs += dt;
+    if (replayState.tMs > replayState.maxMs + 250) replayState.tMs = 0;
+    drawReplay();
+    replayState.rafId = requestAnimationFrame(stepReplay);
+  }
+
+  btnPlay.addEventListener("click", () => {
+    replayState.playing = !replayState.playing;
+    replayState.lastFrame = 0;
+    btnPlay.textContent = replayState.playing ? "暂停" : "播放";
+    if (replayState.playing) replayState.rafId = requestAnimationFrame(stepReplay);
+  });
+  btn1x.addEventListener("click", () => {
+    replayState.speed = 1.0; btn1x.classList.add("active"); btnSlow.classList.remove("active");
+  });
+  btnSlow.addEventListener("click", () => {
+    replayState.speed = 0.25; btnSlow.classList.add("active"); btn1x.classList.remove("active");
+  });
+  scrub.addEventListener("input", () => {
+    replayState.tMs = (Number(scrub.value) / 1000) * replayState.maxMs;
+    drawReplay();
+  });
+
+  // Linked Multi-Track Waveform Charts
+  function renderWaveforms(base, cand, scId) {
+    const wrap = document.getElementById("waveform-charts");
+    const readout = document.getElementById("hover-readout");
+    wrap.replaceChildren();
+    const bSc = base.scenarios[scId];
+    const cSc = cand.scenarios[scId];
+    if (!bSc || !cSc) {
+      wrap.append(el("p", { style: "color:var(--muted)" }, `所选版本中至少一方不支持剧本 ${scId} (例如旧版本无时间归一化)`));
+      return;
+    }
+
+    const w = 1180, padL = 54, padR = 20, padT = 18, padB = 24;
+    const plotW = w - padL - padR;
+    const allPts = [...bSc.points, ...cSc.points];
+    const xMax = Math.max(100, Math.ceil(Math.max(...allPts.map(p => p[0])) / 50) * 50);
+    const xOf = t => padL + (t / xMax) * plotW;
+
+    const crosshairs = [];
+    const makeTrack = (title, h, yMin, yMax, drawFn) => {
+      const box = el("div");
+      box.append(el("div", { style: "font-size:12px;color:var(--muted);margin-bottom:2px;" }, title));
+      const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}` });
+      const plotH = h - padT - padB;
+      const yOf = v => padT + (1 - (v - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
+
+      // Grid lines
+      for (let i = 0; i <= 4; i++) {
+        const val = yMin + (yMax - yMin) * (i / 4);
+        const y = yOf(val);
+        svg.append(svgEl("line", { x1: padL, y1: y, x2: w - padR, y2: y, stroke: "var(--border)", "stroke-width": 1 }));
+        svg.append(svgEl("text", { x: padL - 6, y: y + 3.5, "text-anchor": "end", fill: "var(--muted)", "font-size": 10 }, Math.round(val)));
+      }
+      // Input tick shading
+      if (cSc.inputs.length) {
+        const t0 = cSc.inputs[0][0], t1 = cSc.inputs[cSc.inputs.length - 1][0];
+        svg.append(svgEl("rect", { x: xOf(t0), y: padT, width: Math.max(3, xOf(t1) - xOf(t0)), height: plotH, fill: "var(--surface-2)", opacity: 0.7 }));
+      }
+      drawFn(svg, xOf, yOf, plotH);
+
+      // X ticks
+      for (let t = 0; t <= xMax; t += Math.max(50, Math.ceil(xMax / 10 / 50) * 50)) {
+        const x = xOf(t);
+        svg.append(svgEl("text", { x, y: h - 6, "text-anchor": "middle", fill: "var(--muted)", "font-size": 10 }, `${t} ms`));
+      }
+      const cross = svgEl("line", { x1: -10, y1: padT, x2: -10, y2: padT + plotH, stroke: "var(--muted)", "stroke-width": 1, "stroke-dasharray": "3 3" });
+      svg.append(cross);
+      crosshairs.push(cross);
+
+      const overlay = svgEl("rect", { x: padL, y: padT, width: plotW, height: plotH, fill: "transparent", style: "cursor:crosshair" });
+      overlay.addEventListener("mousemove", evt => {
+        const r = svg.getBoundingClientRect();
+        const svgX = ((evt.clientX - r.left) / r.width) * w;
+        const t = Math.max(0, Math.min(xMax, ((svgX - padL) / plotW) * xMax));
+        crosshairs.forEach(line => { line.setAttribute("x1", xOf(t)); line.setAttribute("x2", xOf(t)); });
+        const bs = sampleScenarioAt(bSc, t), cs = sampleScenarioAt(cSc, t);
+        const d = cs.cumY - bs.cumY;
+        readout.textContent = `时刻 ${t.toFixed(0)} ms  |  Baseline 累计 ${bs.cumY.toFixed(1)} pt (Δ=${bs.deltaY.toFixed(1)})  |  Candidate 累计 ${cs.cumY.toFixed(1)} pt (Δ=${cs.deltaY.toFixed(1)})  |  偏差 ${d >= 0 ? "+" : ""}${d.toFixed(1)} pt`;
+      });
+      svg.append(overlay);
+      box.append(svg);
+      wrap.append(box);
+    };
+
+    // Track A: Cumulative Displacement + Tolerance Envelope
+    const cums = allPts.map(p => p[2]);
+    const yMinA = Math.min(0, ...cums) * 1.08;
+    const yMaxA = Math.max(10, ...cums) * 1.08;
+    makeTrack("轨道 A · 累计位移 (pt) 与 ±3% 包络带", 165, yMinA, yMaxA, (svg, xOf, yOf) => {
+      const tol = Math.max(Math.abs(bSc.totalIntY) * 0.03, 5);
+      if (bSc.points.length > 1) {
+        const upper = bSc.points.map(p => `${xOf(p[0]).toFixed(1)},${yOf(p[2] + tol).toFixed(1)}`).join(" ");
+        const lower = [...bSc.points].reverse().map(p => `${xOf(p[0]).toFixed(1)},${yOf(p[2] - tol).toFixed(1)}`).join(" ");
+        svg.append(svgEl("polygon", { points: `${upper} ${lower}`, fill: "var(--env-fill)" }));
+        const dBase = bSc.points.map((p, i) => `${i ? "L" : "M"}${xOf(p[0]).toFixed(1)},${yOf(p[2]).toFixed(1)}`).join(" ");
+        svg.append(svgEl("path", { d: dBase, fill: "none", stroke: "var(--base-color)", "stroke-width": 2, "stroke-dasharray": "6 4" }));
+      }
+      if (cSc.points.length > 1) {
+        const dCand = cSc.points.map((p, i) => `${i ? "L" : "M"}${xOf(p[0]).toFixed(1)},${yOf(p[2]).toFixed(1)}`).join(" ");
+        svg.append(svgEl("path", { d: dCand, fill: "none", stroke: "var(--cand-color)", "stroke-width": 2.2 }));
+      }
+    });
+
+    // Track B: Per-Frame Displacement (Speed) + Residual
+    const deltas = allPts.map(p => p[1]);
+    const yMinB = Math.min(0, ...deltas) * 1.15;
+    const yMaxB = Math.max(5, ...deltas) * 1.15;
+    makeTrack("轨道 B · 单帧输出位移 (pt/frame)", 140, yMinB, yMaxB, (svg, xOf, yOf) => {
+      if (bSc.points.length > 1) {
+        const dBase = bSc.points.map((p, i) => `${i ? "L" : "M"}${xOf(p[0]).toFixed(1)},${yOf(p[1]).toFixed(1)}`).join(" ");
+        svg.append(svgEl("path", { d: dBase, fill: "none", stroke: "var(--base-color)", "stroke-width": 1.8, "stroke-dasharray": "5 3" }));
+      }
+      if (cSc.points.length > 1) {
+        const dCand = cSc.points.map((p, i) => `${i ? "L" : "M"}${xOf(p[0]).toFixed(1)},${yOf(p[1]).toFixed(1)}`).join(" ");
+        svg.append(svgEl("path", { d: dCand, fill: "none", stroke: "var(--cand-color)", "stroke-width": 2 }));
+      }
+    });
+
+    // Track C: Frame Gap Jitter (ms) + Phase Markers
+    const allGaps = [...bSc.gaps, ...cSc.gaps].map(g => g[1]);
+    const yMaxC = Math.max(25, ...(allGaps.length ? allGaps : [25])) * 1.15;
+    makeTrack("轨道 C · 帧输出间隔 (ms) 与阶段事件刻度", 125, 0, yMaxC, (svg, xOf, yOf, plotH) => {
+      bSc.gaps.forEach(([t, g]) => svg.append(svgEl("circle", { cx: xOf(t), cy: yOf(g), r: 2.3, fill: "var(--base-color)", opacity: 0.65 })));
+      cSc.gaps.forEach(([t, g]) => svg.append(svgEl("circle", { cx: xOf(t), cy: yOf(g), r: 2.5, fill: g > 24 ? "var(--fail)" : "var(--cand-color)" })));
+      // Phase boundary vertical markers (TrackingEnd / MomentumBegin / MomentumEnd)
+      cSc.phases.forEach(([t, lbl]) => {
+        if (lbl.endsWith("Begin") || lbl.endsWith("End")) {
+          const x = xOf(t);
+          svg.append(svgEl("line", { x1: x, y1: padT, x2: x, y2: padT + plotH, stroke: "var(--purple)", "stroke-width": 1, "stroke-dasharray": "2 2", opacity: 0.7 }));
+        }
+      });
+    });
+
+    // Track D: CPU Paired Rounds + Microbench + Allocs comparison bar chart
+    const cpuBox = el("div");
+    cpuBox.append(el("div", { style: "font-size:12px;color:var(--muted);margin-bottom:4px;" }, "轨道 D · CPU 配对轮次散点 / -O 微基准 / 单帧堆分配对比"));
+    const cpuSvg = svgEl("svg", { viewBox: "0 0 1180 110" });
+    const drawMiniCard = (x, title, bVal, cVal, unit, lowerBetter = true) => {
+      cpuSvg.append(svgEl("rect", { x, y: 6, width: 276, height: 96, rx: 8, fill: "var(--surface-2)", stroke: "var(--border)" }));
+      cpuSvg.append(svgEl("text", { x: x + 12, y: 26, fill: "var(--muted)", "font-size": 11.5 }, title));
+      const mx = Math.max(1e-3, bVal || 0, cVal || 0);
+      const bw = ((bVal || 0) / mx) * 165, cwBar = ((cVal || 0) / mx) * 165;
+      cpuSvg.append(svgEl("text", { x: x + 12, y: 52, fill: "var(--base-color)", "font-size": 11 }, "Base"));
+      cpuSvg.append(svgEl("rect", { x: x + 48, y: 42, width: Math.max(2, bw), height: 12, rx: 3, fill: "var(--base-color)" }));
+      cpuSvg.append(svgEl("text", { x: x + 220, y: 52, fill: "var(--fg)", "font-size": 11 }, bVal == null ? "N/A" : `${bVal}${unit}`));
+      cpuSvg.append(svgEl("text", { x: x + 12, y: 78, fill: "var(--cand-color)", "font-size": 11 }, "Cand"));
+      const worse = lowerBetter && cVal != null && bVal != null && cVal > bVal * 1.12;
+      cpuSvg.append(svgEl("rect", { x: x + 48, y: 68, width: Math.max(2, cwBar), height: 12, rx: 3, fill: worse ? "var(--fail)" : "var(--cand-color)" }));
+      cpuSvg.append(svgEl("text", { x: x + 220, y: 78, fill: worse ? "var(--fail)" : "var(--fg)", "font-size": 11, "font-weight": worse ? 600 : 400 }, cVal == null ? "N/A" : `${cVal}${unit}`));
+    };
+    drawMiniCard(0, "80Hz 持续单核 CPU (%)", base.cpu.pctMedian, cand.cpu.pctMedian, "%");
+    drawMiniCard(296, "每次输出 CPU (µs/output)", base.cpu.usPerOutputMedian, cand.cpu.usPerOutputMedian, "µs");
+    drawMiniCard(592, "-O 纯核心微基准 (ns/tick)", base.microbench.nsPerTickP50, cand.microbench.nsPerTickP50, "ns");
+    drawMiniCard(888, "持续单帧堆分配 (allocs/out)", base.cpu.allocsPerOutputMedian, cand.cpu.allocsPerOutputMedian, "");
+    cpuBox.append(cpuSvg);
+    wrap.append(cpuBox);
+  }
+
+  // Animated SVG Pipeline Architecture & Root-Cause Attribution
+  function renderPipeline(ev) {
+    const nodes = [
+      { id: "scroll_core", label: "ScrollCore", sub: "CGEventTap 入口", x: 14 },
+      { id: "scroll_poster", label: "ScrollPoster", sub: "会话与停帧", x: 146 },
+      { id: "frame_clock", label: "FrameClock", sub: "显示链回调", x: 278 },
+      { id: "frame_timing", label: "FrameTiming", sub: "时间归一化", x: 410 },
+      { id: "interpolator", label: "Interpolator", sub: "lerp 插值", x: 542 },
+      { id: "scroll_filter", label: "ScrollFilter", sub: "0.23 滤波", x: 674 },
+      { id: "point_accumulator", label: "Accumulator", sub: "整点结转", x: 806 },
+      { id: "scroll_phase", label: "ScrollPhase", sub: "触控板相位", x: 938 },
+      { id: "dispatch_context", label: "DispatchCtx", sub: "代次与投递", x: 1070 },
+    ];
+    const nodeStatus = {};
+    ev.checks.forEach(c => {
+      const rank = { PASS: 0, WARN: 1, INCONCLUSIVE: 1, FAIL: 2 };
+      if ((rank[c.status] || 0) > (rank[nodeStatus[c.node]] || 0)) nodeStatus[c.node] = c.status;
+    });
+
+    const svg = svgEl("svg", { viewBox: "0 0 1196 108" });
+    const defs = svgEl("defs");
+    const marker = svgEl("marker", { id: "arrow", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 6, markerHeight: 6, orient: "auto" });
+    marker.append(svgEl("path", { d: "M0,1 L7,4 L0,7 Z", fill: "var(--muted)" }));
+    defs.append(marker);
+    svg.append(defs);
+
+    for (let i = 0; i < nodes.length - 1; i++) {
+      const a = nodes[i], b = nodes[i + 1];
+      const pathId = `edge-${i}`;
+      svg.append(svgEl("path", { id: pathId, d: `M${a.x + 112},52 L${b.x - 2},52`, stroke: "var(--border)", "stroke-width": 2, "marker-end": "url(#arrow)", fill: "none" }));
+      const dot = svgEl("circle", { r: 3, fill: "var(--cand-color)" });
+      const anim = svgEl("animateMotion", { dur: "1.4s", repeatCount: "indefinite", begin: `${(i * 0.16).toFixed(2)}s` });
+      anim.append(svgEl("mpath", { href: `#${pathId}` }));
+      dot.append(anim);
+      svg.append(dot);
+    }
+
+    nodes.forEach(n => {
+      const st = nodeStatus[n.id] || "PASS";
+      const stroke = st === "FAIL" ? "var(--fail)" : st === "WARN" ? "var(--warn)" : "var(--border)";
+      const fill = st === "FAIL" ? "var(--fail-fill)" : st === "WARN" ? "var(--warn-fill)" : "var(--surface-2)";
+      const g = svgEl("g", st === "FAIL" ? { class: "node-pulse" } : {});
+      g.append(svgEl("rect", { x: n.x, y: 22, width: 112, height: 60, rx: 9, fill, stroke, "stroke-width": st === "PASS" ? 1.2 : 2.2 }));
+      g.append(svgEl("text", { x: n.x + 56, y: 47, "text-anchor": "middle", fill: "var(--fg)", "font-size": 12, "font-weight": 600 }, n.label));
+      g.append(svgEl("text", { x: n.x + 56, y: 66, "text-anchor": "middle", fill: "var(--muted)", "font-size": 10.5 }, n.sub));
+      if (st !== "PASS") {
+        g.append(svgEl("circle", { cx: n.x + 102, cy: 31, r: 5, fill: stroke }));
+      }
+      svg.append(g);
+    });
+    const host = document.getElementById("pipeline-diagram");
+    host.replaceChildren(svg);
+
+    const diagHost = document.getElementById("diagnostics-panel");
+    diagHost.replaceChildren();
+    const issues = ev.checks.filter(c => c.status !== "PASS");
+    if (!issues.length) {
+      diagHost.append(el("div", { class: "diag-item" }, "当前对比组全部 7 个维度指标均位于容忍带内, 未检出退化或并发/泄露缺陷"));
+    } else {
+      issues.forEach(c => {
+        const card = el("div", { class: `diag-item ${c.status}` });
+        const head = el("div", { class: "diag-head" });
+        head.append(el("span", {}, `[${c.status}] ${c.label} · 关联节点: ${c.node}`));
+        head.append(el("span", { class: "tabular" }, `${c.baseline} → ${c.candidate} ${c.unit} (Δ ${c.delta >= 0 ? "+" : ""}${c.delta})`));
+        card.append(head);
+        card.append(el("div", { class: "diag-sub" }, `受影响原因: ${c.cause}`));
+        card.append(el("div", { class: "diag-sub" }, `排查与修复方向: ${c.fix}`));
+        diagHost.append(card);
+      });
+    }
+  }
+
+  // History multi-version trends & interactive table
+  function renderHistory() {
+    const sec = document.getElementById("history-section");
+    if (DATA.variants.length <= 2) { sec.hidden = true; return; }
+    sec.hidden = false;
+
+    const trendHost = document.getElementById("history-trends");
+    trendHost.replaceChildren();
+    const vs = DATA.variants;
+    const w = 1180, h = 150, padL = 52, padR = 24, padT = 22, padB = 34;
+    const plotW = w - padL - padR, plotH = h - padT - padB;
+    const xAt = i => padL + (vs.length > 1 ? (i / (vs.length - 1)) * plotW : plotW / 2);
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}` });
+    const cpuMax = Math.max(1, ...vs.map(v => v.cpu.pctMedian)) * 1.25;
+    const allocMax = Math.max(1, ...vs.map(v => v.cpu.allocsPerOutputMedian || 0)) * 1.25;
+    const yCpu = v => padT + (1 - v / cpuMax) * plotH;
+    const yAlloc = v => padT + (1 - (v || 0) / allocMax) * plotH;
+
+    // CPU polyline
+    const cpuPath = vs.map((v, i) => `${i ? "L" : "M"}${xAt(i).toFixed(1)},${yCpu(v.cpu.pctMedian).toFixed(1)}`).join(" ");
+    svg.append(svgEl("path", { d: cpuPath, fill: "none", stroke: "var(--base-color)", "stroke-width": 2.2 }));
+    // Allocs polyline
+    const allocPath = vs.map((v, i) => `${i ? "L" : "M"}${xAt(i).toFixed(1)},${yAlloc(v.cpu.allocsPerOutputMedian).toFixed(1)}`).join(" ");
+    svg.append(svgEl("path", { d: allocPath, fill: "none", stroke: "var(--purple)", "stroke-width": 1.8, "stroke-dasharray": "5 3" }));
+
+    vs.forEach((v, i) => {
+      const x = xAt(i), yc = yCpu(v.cpu.pctMedian);
+      const hasDefect = v.integrity.staleFramesLeaked > 0 || v.integrity.stopOnCallbackThread || v.integrity.idleOutputs > 0 || (v.integrity.starvedOutputs || 0) > 0;
+      svg.append(svgEl("circle", { cx: x, cy: yc, r: hasDefect ? 6 : 4, fill: hasDefect ? "var(--fail)" : "var(--base-color)", stroke: "var(--surface)", "stroke-width": 1.5 }));
+      svg.append(svgEl("text", { x, y: yc - 9, "text-anchor": "middle", fill: "var(--fg)", "font-size": 10 }, `${v.cpu.pctMedian.toFixed(2)}%`));
+      svg.append(svgEl("text", { x, y: h - 12, "text-anchor": "middle", fill: hasDefect ? "var(--fail)" : "var(--muted)", "font-size": 10.5, "font-weight": hasDefect ? 600 : 400 }, v.label));
+    });
+    svg.append(svgEl("text", { x: padL, y: 12, fill: "var(--base-color)", "font-size": 10.5 }, "实线: 单核 CPU % (红点 = 检出旧帧泄露或回调线程 stop 缺陷)"));
+    svg.append(svgEl("text", { x: padL + 360, y: 12, fill: "var(--purple)", "font-size": 10.5 }, "虚线: 单帧堆分配 (allocs/output)"));
+    trendHost.append(svg);
+
+    const tbl = document.getElementById("history-table");
+    tbl.replaceChildren();
+    const thead = el("thead");
+    const hr = el("tr");
+    ["版本", "刷新率", "总位移(pt)", "T90(ms)", "停稳(ms)", "Jerk", "CPU %", "µs/out", "微基准(ns)", "堆分配/out", "旧帧泄露", "回调线程stop", "归一化", "伴随手势"].forEach(t => hr.append(el("th", {}, t)));
+    thead.append(hr);
+    tbl.append(thead);
+
+    const tbody = el("tbody");
+    vs.forEach((v, idx) => {
+      const tr = el("tr", { class: "row-click" });
+      tr.addEventListener("click", () => { selCand.value = String(idx); update(); });
+      const cells = [
+        `${v.label} (${v.revision.slice(0, 7)})`,
+        `${v.headline.clockHz.toFixed(0)} Hz`,
+        v.headline.totalIntY.toFixed(1),
+        v.headline.t90Ms.toFixed(1),
+        v.headline.settlingTimeMs.toFixed(1),
+        v.headline.rmsJerkFloat.toFixed(1),
+        `${v.cpu.pctMedian.toFixed(2)}%`,
+        v.cpu.usPerOutputMedian.toFixed(1),
+        v.microbench.nsPerTickP50.toFixed(1),
+        v.cpu.allocsPerOutputMedian == null ? "N/A" : v.cpu.allocsPerOutputMedian.toFixed(1),
+      ];
+      cells.forEach(txt => tr.append(el("td", {}, txt)));
+
+      const tdLeak = el("td");
+      tdLeak.append(el("span", { class: `pill ${v.integrity.staleFramesLeaked > 0 ? "bad" : "ok"}` },
+        v.integrity.staleFramesLeaked > 0 ? `泄露 ${v.integrity.staleFramesLeaked}` : "隔离"));
+      tr.append(tdLeak);
+
+      const tdCb = el("td");
+      tdCb.append(el("span", { class: `pill ${v.integrity.stopOnCallbackThread ? "bad" : "ok"}` },
+        v.integrity.stopOnCallbackThread ? "风险" : "安全"));
+      tr.append(tdCb);
+
+      tr.append(el("td", {}, v.supportsNormalization ? "支持" : "无"));
+      tr.append(el("td", {}, v.supportsSimTrackpadCompanions ? `${v.integrity.companionCount} 帧` : "无"));
+      tbody.append(tr);
+    });
+    tbl.append(tbody);
+  }
+
+  function update() {
+    const base = DATA.variants[Number(selBase.value)];
+    const cand = DATA.variants[Number(selCand.value)];
+    const scId = selScenario.value;
+    const ev = evalPair(base, cand, scId);
+
+    verdictBadge.className = `badge ${ev.verdict}`;
+    verdictBadge.textContent = ev.verdict;
+    const dirty = DATA.dirtyFiles && DATA.dirtyFiles.length ? `Dirty 文件: ${DATA.dirtyFiles.join(", ")}` : "工作区干净";
+    metaStrip.textContent = `测试屏: ${DATA.display.name} (${DATA.display.hz} Hz)  ·  CPU 轮次: ${DATA.rounds}  ·  对比: ${base.label} vs ${cand.label}  ·  ${dirty}`;
+
+    renderBulletChart(ev);
+    renderWaveforms(base, cand, scId);
+    renderPipeline(ev);
+
+    replayState.bSc = base.scenarios[scId] || base.scenarios.burst_6_legacy;
+    replayState.cSc = cand.scenarios[scId] || cand.scenarios.burst_6_legacy;
+    replayState.bLabel = base.label;
+    replayState.cLabel = cand.label;
+    const maxB = replayState.bSc?.points.length ? replayState.bSc.points[replayState.bSc.points.length - 1][0] : 800;
+    const maxC = replayState.cSc?.points.length ? replayState.cSc.points[replayState.cSc.points.length - 1][0] : 800;
+    replayState.maxMs = Math.max(200, maxB, maxC);
+    replayState.tMs = 0;
+    drawReplay();
+  }
+
+  selBase.addEventListener("change", update);
+  selCand.addEventListener("change", update);
+  selScenario.addEventListener("change", update);
+  window.addEventListener("resize", drawReplay);
+  renderHistory();
+  update();
+})();
+</script>
+</body>
+</html>

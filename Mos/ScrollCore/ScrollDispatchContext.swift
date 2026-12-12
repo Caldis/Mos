@@ -6,6 +6,7 @@
 //
 
 import Cocoa
+import QuartzCore
 import os
 
 final class ScrollDispatchContext {
@@ -33,8 +34,28 @@ final class ScrollDispatchContext {
         let route: Route
     }
 
+    /// 轻量值类型帧载荷: 帧时钟线程在无锁/短锁下构造, 将 CGEvent 拷贝与字段编码移出显示链线程
+    struct FrameRequest {
+        let y: Double
+        let x: Double
+        let phaseValues: (scroll: Double, momentum: Double)?
+        let includesGestureCompanions: Bool
+        let trackpadSender: Int64?
+    }
+
+    private struct QueuedFrame {
+        let template: CGEvent
+        let templateRevision: UInt64
+        let targetPID: pid_t
+        let generation: UInt64
+        let capturedAt: CFTimeInterval
+        let route: Route
+        let request: FrameRequest
+    }
+
     private struct SnapshotState {
         var eventTemplate: CGEvent?
+        var templateRevision: UInt64 = 0
         var targetPID: pid_t = 0
         var generation: UInt64 = 0
         var updatedAt: CFTimeInterval = 0.0
@@ -47,6 +68,10 @@ final class ScrollDispatchContext {
     private var state = SnapshotState()
     private var lock = os_unfair_lock_s()
     private let postQueue = DispatchQueue(label: "me.caldis.mos.scrollposter.post", qos: .userInteractive)
+    // 以下状态仅在串行 postQueue (或单测同步模式) 内访问, 无需加锁
+    private var cachedTemplateRevision: UInt64 = 0
+    private var workingEvent: CGEvent?
+    private var workingEventHasPhaseOrDevice = false
     // The active series belongs to the process and sender that received its first companion.
     private var gestureCompanions = TrackpadGestureCompanions()
     private var gestureDestination: (pid: pid_t, sender: Int64)?
@@ -54,6 +79,9 @@ final class ScrollDispatchContext {
     // 需覆盖最长惯性减速阶段 (通常 1-3s, 极端 ~5s)
 #if DEBUG
     var eventTTL: CFTimeInterval = 5.0
+    var nowProviderForTests: (() -> CFTimeInterval)?
+    var deliveryInterceptorForTests: ((CGEvent, pid_t, Bool) -> Void)?
+    var synchronousDeliveryForTests = false
 #else
     private let eventTTL: CFTimeInterval = 5.0
 #endif
@@ -86,8 +114,9 @@ final class ScrollDispatchContext {
         let pid = targetPID ?? pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
         os_unfair_lock_lock(&lock)
         state.eventTemplate = template
+        state.templateRevision &+= 1
         state.targetPID = pid
-        state.updatedAt = CFAbsoluteTimeGetCurrent()
+        state.updatedAt = currentTime()
         state.route = route
         if let sink = route.sink { state.lastSink = sink }
         os_unfair_lock_unlock(&lock)
@@ -97,8 +126,13 @@ final class ScrollDispatchContext {
     func advanceGeneration() {
         os_unfair_lock_lock(&lock)
         state.generation &+= 1
-        cancelGestureSeriesLocked()
+        let shouldCancelSync = cancelGestureSeriesLocked()
         os_unfair_lock_unlock(&lock)
+#if DEBUG
+        if shouldCancelSync { cancelGestureSeries() }
+#else
+        _ = shouldCancelSync
+#endif
     }
 
     func clearContext() {
@@ -112,11 +146,16 @@ final class ScrollDispatchContext {
     func invalidateAll() {
         os_unfair_lock_lock(&lock)
         state.generation &+= 1
-        cancelGestureSeriesLocked()
+        let shouldCancelSync = cancelGestureSeriesLocked()
         state.eventTemplate = nil
         state.targetPID = 0
         state.updatedAt = 0.0
         os_unfair_lock_unlock(&lock)
+#if DEBUG
+        if shouldCancelSync { cancelGestureSeries() }
+#else
+        _ = shouldCancelSync
+#endif
     }
 
     func preparePostingSnapshot() -> PostingSnapshot? {
@@ -131,36 +170,152 @@ final class ScrollDispatchContext {
         return snapshot
     }
 
+    @inline(__always)
+    private func currentTime() -> CFTimeInterval {
+#if DEBUG
+        return nowProviderForTests?() ?? CACurrentMediaTime()
+#else
+        return CACurrentMediaTime()
+#endif
+    }
+
+    @inline(__always)
+    private func postEvent(_ event: CGEvent, to pid: pid_t, isCompanion: Bool) {
+#if DEBUG && MOS_SCROLL_BENCHMARK
+        ScrollPipelineBenchmark.recordOutput(event, targetPID: pid, isCompanion: isCompanion)
+#elseif DEBUG
+        if let interceptor = deliveryInterceptorForTests {
+            interceptor(event, pid, isCompanion)
+            return
+        }
+        event.postToPid(pid)
+#else
+        event.postToPid(pid)
+#endif
+    }
+
+    private func deliverSnapshot(_ snapshot: PostingSnapshot, includesGestureCompanions: Bool) {
+        guard isDeliverable(snapshot, mayBeginGestureSeries: includesGestureCompanions) else { return }
+        if includesGestureCompanions {
+            postGestureCompanions(for: snapshot)
+        } else {
+            cancelGestureSeries()
+        }
+        // 使用 CGEventPostToPid 直接投递到目标进程:
+        // 1. 不依赖 proxy → 无生命周期崩溃 (issue #868)
+        // 2. 不经过 session event tap 链路重新路由 → 动量阶段光标移动不会
+        //    将滚动事件"带到"其他应用, 始终送达原始滚动目标进程
+        // 3. 进程内通过 event.location 做窗口级 hit-testing, 路由到正确窗口
+        // 合成事件标记 (eventSourceUserData) 作为防御性旁路保留
+        postEvent(snapshot.event, to: snapshot.targetPID, isCompanion: false)
+        if ScrollMonitorTrace.isRecording {
+            ScrollMonitorTrace.shared.recordPosted(snapshot.event, to: .process(Int64(snapshot.targetPID)))
+        }
+        recordPostedFrame()
+    }
+
     func enqueue(_ snapshot: PostingSnapshot, includesGestureCompanions: Bool = false) {
+#if DEBUG
+        if synchronousDeliveryForTests {
+            deliverSnapshot(snapshot, includesGestureCompanions: includesGestureCompanions)
+            return
+        }
+#endif
         postQueue.async { [self] in
-            guard self.isDeliverable(snapshot, mayBeginGestureSeries: includesGestureCompanions) else { return }
-            if includesGestureCompanions {
-                self.postGestureCompanions(for: snapshot)
-            } else {
-                self.cancelGestureSeries()
-            }
-            // 使用 CGEventPostToPid 直接投递到目标进程:
-            // 1. 不依赖 proxy → 无生命周期崩溃 (issue #868)
-            // 2. 不经过 session event tap 链路重新路由 → 动量阶段光标移动不会
-            //    将滚动事件"带到"其他应用, 始终送达原始滚动目标进程
-            // 3. 进程内通过 event.location 做窗口级 hit-testing, 路由到正确窗口
-            // 合成事件标记 (eventSourceUserData) 作为防御性旁路保留
-            snapshot.event.postToPid(snapshot.targetPID)
-            if ScrollMonitorTrace.isRecording {
-                ScrollMonitorTrace.shared.recordPosted(snapshot.event, to: .process(Int64(snapshot.targetPID)))
-            }
-            self.recordPostedFrame()
+            self.deliverSnapshot(snapshot, includesGestureCompanions: includesGestureCompanions)
         }
     }
 
+    /// 热路径帧入队: 仅读取模板引用与元数据, 在串行 postQueue 上按 templateRevision 复用可写 CGEvent,
+    /// 消除每帧在显示链线程上的 CGEvent.copy() 与双层嵌套锁争用
+    func enqueueFrame(_ request: FrameRequest) {
+        os_unfair_lock_lock(&lock)
+        guard state.targetPID != 0, let template = state.eventTemplate else {
+            os_unfair_lock_unlock(&lock)
+            return
+        }
+        let queued = QueuedFrame(
+            template: template,
+            templateRevision: state.templateRevision,
+            targetPID: state.targetPID,
+            generation: state.generation,
+            capturedAt: state.updatedAt,
+            route: state.route,
+            request: request
+        )
+        os_unfair_lock_unlock(&lock)
+#if DEBUG
+        if synchronousDeliveryForTests {
+            deliverQueuedFrame(queued)
+            return
+        }
+#endif
+        postQueue.async { [self] in
+            self.deliverQueuedFrame(queued)
+        }
+    }
+
+    private func deliverQueuedFrame(_ queued: QueuedFrame) {
+        let includesCompanions = queued.request.includesGestureCompanions
+        guard isDeliverable(generation: queued.generation, capturedAt: queued.capturedAt,
+                            mayBeginGestureSeries: includesCompanions) else { return }
+        if let sink = queued.route.sink {
+            cancelGestureSeries()
+            sink.frame(y: queued.request.y, x: queued.request.x, at: queued.template.location)
+            recordPostedFrame()
+            return
+        }
+        let hasPhaseOrDevice = queued.request.phaseValues != nil || queued.request.trackpadSender != nil
+        let event: CGEvent
+        if cachedTemplateRevision == queued.templateRevision,
+           workingEventHasPhaseOrDevice == hasPhaseOrDevice,
+           let reusable = workingEvent {
+            event = reusable
+        } else {
+            guard let cloned = queued.template.copy() else { return }
+            cloned.setDoubleValueField(.scrollWheelEventIsContinuous, value: 1.0)
+            ScrollUtils.shared.markSyntheticSmoothEvent(cloned)
+            workingEvent = cloned
+            cachedTemplateRevision = queued.templateRevision
+            workingEventHasPhaseOrDevice = hasPhaseOrDevice
+            event = cloned
+        }
+        if let phase = queued.request.phaseValues {
+            event.setDoubleValueField(.scrollWheelEventScrollPhase, value: phase.scroll)
+            event.setDoubleValueField(.scrollWheelEventMomentumPhase, value: phase.momentum)
+        }
+        event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: queued.request.y)
+        event.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: queued.request.x)
+        if let sender = queued.request.trackpadSender {
+            TrackpadEventField.setDeviceFields(
+                event, sender: sender,
+                y: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1),
+                x: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2)
+            )
+        }
+        if includesCompanions {
+            postGestureCompanions(for: event, pid: queued.targetPID)
+        } else {
+            cancelGestureSeries()
+        }
+        postEvent(event, to: queued.targetPID, isCompanion: false)
+        if ScrollMonitorTrace.isRecording {
+            ScrollMonitorTrace.shared.recordPosted(event, to: .process(Int64(queued.targetPID)))
+        }
+        recordPostedFrame()
+    }
+
     private func postGestureCompanions(for snapshot: PostingSnapshot) {
-        let pid = snapshot.targetPID
-        let sender = snapshot.event.getIntegerValueField(TrackpadEventField.sender)
+        postGestureCompanions(for: snapshot.event, pid: snapshot.targetPID)
+    }
+
+    private func postGestureCompanions(for scrollEvent: CGEvent, pid: pid_t) {
+        let sender = scrollEvent.getIntegerValueField(TrackpadEventField.sender)
         if let destination = gestureDestination, destination.pid != pid || destination.sender != sender {
             cancelGestureSeries()
         }
-        for event in gestureCompanions.events(for: snapshot.event) {
-            event.postToPid(pid)
+        for event in gestureCompanions.events(for: scrollEvent) {
+            postEvent(event, to: pid, isCompanion: true)
         }
         gestureDestination = gestureCompanions.isActive ? (pid, sender) : nil
     }
@@ -169,18 +324,32 @@ final class ScrollDispatchContext {
         guard let destination = gestureDestination else { return }
         gestureDestination = nil
         for event in gestureCompanions.cancel() {
-            event.postToPid(destination.pid)
+            postEvent(event, to: destination.pid, isCompanion: true)
         }
     }
 
-    private func cancelGestureSeriesLocked() {
-        guard state.mayHaveGestureSeries else { return }
+    @discardableResult
+    private func cancelGestureSeriesLocked() -> Bool {
+        guard state.mayHaveGestureSeries else { return false }
         state.mayHaveGestureSeries = false
+#if DEBUG
+        if synchronousDeliveryForTests { return true }
+#endif
         postQueue.async { [self] in self.cancelGestureSeries() }
+        return false
     }
 
     /// 适配器路由的一帧位移。与 enqueue 使用同一队列与同一套代次/TTL 校验, 保证帧顺序
     func enqueueAdapterFrame(_ snapshot: PostingSnapshot, sink: ScrollOutputSink, y: Double, x: Double) {
+#if DEBUG
+        if synchronousDeliveryForTests {
+            guard isDeliverable(snapshot) else { return }
+            cancelGestureSeries()
+            sink.frame(y: y, x: x, at: snapshot.event.location)
+            recordPostedFrame()
+            return
+        }
+#endif
         postQueue.async { [self] in
             guard self.isDeliverable(snapshot) else { return }
             self.cancelGestureSeries()
@@ -217,10 +386,15 @@ final class ScrollDispatchContext {
 
     /// 代次与 TTL 校验, 进程路由与适配器路由共用
     private func isDeliverable(_ snapshot: PostingSnapshot, mayBeginGestureSeries: Bool = false) -> Bool {
+        isDeliverable(generation: snapshot.generation, capturedAt: snapshot.capturedAt,
+                      mayBeginGestureSeries: mayBeginGestureSeries)
+    }
+
+    private func isDeliverable(generation: UInt64, capturedAt: CFTimeInterval, mayBeginGestureSeries: Bool) -> Bool {
         os_unfair_lock_lock(&lock)
         defer { os_unfair_lock_unlock(&lock) }
-        let validGeneration = snapshot.generation == state.generation
-        let validTTL = CFAbsoluteTimeGetCurrent() - snapshot.capturedAt <= eventTTL
+        let validGeneration = generation == state.generation
+        let validTTL = currentTime() - capturedAt <= eventTTL
         if validGeneration && validTTL && mayBeginGestureSeries { state.mayHaveGestureSeries = true }
 #if DEBUG
         if !validGeneration {
@@ -233,7 +407,7 @@ final class ScrollDispatchContext {
     }
 
     private func recordPostedFrame() {
-#if DEBUG
+#if DEBUG && !MOS_SCROLL_BENCHMARK
         os_unfair_lock_lock(&lock)
         postedFrames &+= 1
         os_unfair_lock_unlock(&lock)

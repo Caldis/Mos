@@ -54,6 +54,7 @@ xcodebuild -scheme Debug -destination 'platform=macOS' test -only-testing:MosTes
 LOGI_REAL_DEVICE=1 xcodebuild -scheme Debug -testPlan DebugWithDevice -destination 'platform=macOS' test
 scripts/qa/lint-logi-boundary.sh
 scripts/qa/lint-agents.sh
+scripts/qa/check-scroll-pipeline.sh --auto
 ```
 
 真实设备测试前必须确认 Logi 设备已连接。`scripts/qa/lint-logi-boundary.sh` 用于守住 `Mos/Logi` 和 `Mos/Integration` 的边界。
@@ -66,6 +67,7 @@ scripts/qa/lint-agents.sh
 
 - bugfix 优先补回归测试；无法测试时说明原因和人工验证路径。
 - Swift 逻辑改动至少跑相关 `MosTests`。
+- 滚动插值流水线改动（`Mos/ScrollCore/`、`FrameClock/`、热路径 `Adapters/Shared/`、`ScrollCore.swift` 回调段或 `AppDelegate.swift` 显示变更回调）必须按 `.agents/docs/scroll-pipeline-gate.md` 执行 `scripts/qa/check-scroll-pipeline.sh --auto`（迭代期 Tier 1 确定性 7 维门禁，收尾/提交前 Tier 2 `-O` 真机配对门禁与可视化对比报告）；生产源码内测试/基准插桩严格限制在 `#if DEBUG` / `#if DEBUG && MOS_SCROLL_BENCHMARK` 且禁止静默刷新黄金基线。
 - Xcode 工程、target membership 或跨模块改动跑 Debug build。
 - UI 布局改动(storyboard 或纯代码视图)跑 `scripts/qa/render-ui.sh` 并逐张目检渲染 PNG;细则见 `.agents/docs/quality-gates.md` 的「UI 与本地化」。
 - Logi/HID 改动跑相关单测，并在涉及边界时跑 `scripts/qa/lint-logi-boundary.sh`。

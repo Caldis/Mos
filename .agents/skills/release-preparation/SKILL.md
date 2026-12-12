@@ -83,6 +83,8 @@ When setting up release capability on another Mac owned by `@Caldis`, keep **all
 - The build must change even when `MARKETING_VERSION` stays the same, including hotfixes, re-runs, and same-version releases.
 - Choose the build from the release date (`YYYYMMDD.1` by default); if another release/build already uses that value, increment `.N`.
 - After editing, verify both `CURRENT_PROJECT_VERSION` occurrences in `Mos.xcodeproj/project.pbxproj` match. Do not phrase this step to the user as optional.
+- Before packaging the exported Release `Mos.app`, run `scripts/qa/audit-release-no-test-leak.sh <path-to-Mos.app>` to verify zero `#if DEBUG` / `MOS_SCROLL_BENCHMARK` test or benchmark symbols leaked into the production binary.
+- For releases containing `Mos/ScrollCore/` changes, run `scripts/qa/check-scroll-pipeline.sh --force-tier2 --base <previous-release-tag>` and attach the interactive `regression-report.html` summary before cutting the release.
 
 ## Knowledge Base Sync (per release)
 

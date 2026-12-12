@@ -112,6 +112,21 @@ class Options {
         defer { readingOptionsLock = false }
         body()
     }
+    /// 测试/基准钩子: 以内存固定默认值覆盖滚动配置, 不读写宿主 UserDefaults
+    func configureFixedDefaultsForTests(normalized: Bool, simTrackpad: Bool = false) {
+        withReadingLockForTests {
+            let defaults = OPTIONS_SCROLL_DEFAULT()
+            defaults.smoothSimTrackpad = simTrackpad
+            scroll = defaults
+            scrollNormalizeTiming = normalized
+            application = OPTIONS_APPLICATION_DEFAULT()
+        }
+    }
+    #if MOS_SCROLL_BENCHMARK
+    func configureBenchmark(normalized: Bool, simTrackpad: Bool = false) {
+        configureFixedDefaultsForTests(normalized: normalized, simTrackpad: simTrackpad)
+    }
+    #endif
     #endif
 }
 

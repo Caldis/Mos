@@ -18,6 +18,14 @@
 - 把 UI、持久化或外部服务调用塞进事件热路径。
 - 没有必要的跨模块依赖。
 
+## 滚动插值流水线回归与零泄露
+
+详细标准与 7 维验收指标见 `.agents/docs/scroll-pipeline-gate.md`。核心守门约束：
+
+- 触及滚动插值核心路径（`ScrollPoster`、`ScrollFilter`、`Interpolator`、`FrameClock/*`、`ScrollPhase`、`ScrollDispatchContext`、热路径 `Adapters/Shared/*`、`ScrollCore` 回调段）时，迭代中跑 `scripts/qa/check-scroll-pipeline.sh --tier1-only`，收尾提交前跑 `scripts/qa/check-scroll-pipeline.sh --auto`（触发 Tier 2 7 维配对门禁与交互式 `regression-report.html`）。
+- 生产代码内仅允许 `#if DEBUG` 薄测试 seam 与 `#if DEBUG && MOS_SCROLL_BENCHMARK` 基准打点；`#else`（Release）分支保持零额外字段、零额外分支、零符号残留。发版归档前须跑 `scripts/qa/audit-release-no-test-leak.sh` 机械验证零泄露。
+- 禁止未经维护者审阅曲线 diff 私自以 `MOS_UPDATE_GOLDEN=1` 覆盖 `scripts/qa/scroll-pipeline/golden-baseline.json`，禁止以 `--rounds < 3` 或 `-Onone` 耗时替代 `-O` 性能结论。
+
 ## 持久化兼容
 
 改动 `UserDefaults` key、shortcut identifier、Logi cache key、CID/feature 常量或 Sparkle `CURRENT_PROJECT_VERSION` / appcast build number 时，必须考虑旧用户数据能否继续读取、更新检测是否仍正常。

@@ -20,7 +20,7 @@ xcodebuild -scheme Debug -destination 'platform=macOS' test -only-testing:MosTes
 | 文档 / agent 配置 | `git diff --check`，检查相关链接和路径 | `rg` 查旧路径或旧入口 |
 | Swift 纯逻辑 | 相关 `MosTests/<TestClassName>` | 全量 `xcodebuild ... test` |
 | 新增 / 移动 Swift 文件 | Debug build | 相关测试类 |
-| ScrollCore 热路径 | 相关 ScrollCore / Interpolator / ScrollFilter 测试 | 全量测试，必要时人工滚动验证 |
+| ScrollCore 热路径 | `scripts/qa/check-scroll-pipeline.sh --tier1-only`（含 `ScrollPipelineRegressionTests`） | 收尾提交前跑 `scripts/qa/check-scroll-pipeline.sh --auto`（触发 Tier 2 7 维门禁与可视化报告），必要时人工滚动验证 |
 | ButtonCore / Shortcut / InputEvent | 相关 ButtonBinding / InputProcessor / ShortcutExecutor 测试 | 偏好设置按钮面板人工验证 |
 | Logi / HID | 相关 `MosTests/Logi*` 测试，`scripts/qa/lint-logi-boundary.sh` | 真实设备测试 |
 | 本地化 / UI 文案 | 检查 `LOCALIZATION.md`，确认 `.xcstrings` 同步 | 长文本、Dark Mode、macOS 10.13 fallback 人工验证 |
@@ -31,6 +31,20 @@ xcodebuild -scheme Debug -destination 'platform=macOS' test -only-testing:MosTes
 `scripts/qa/scroll-pipeline-benchmark.py` 在临时源码副本中构建 Mos. 探针使用实际帧时钟、ScrollPoster、CGEvent 字段编码和投递队列, 在系统投递之前记录出帧. 运行入口使用独立进程, 测量范围从 ScrollPoster 收到输入到投递队列出口. 需要 macOS、Xcode、Python 3 和已唤醒的显示器. `nsscreen` 需要 macOS 14 或更高版本
 
 ```bash
+# 统一路径自动路由门禁（按 git diff 自动执行 SKIP / Tier 1 / Tier 1+2）
+scripts/qa/check-scroll-pipeline.sh --auto
+
+# 7 维配对门禁（默认对比 HEAD，输出 summary.json 与交互式 regression-report.html）
+python3 scripts/qa/scroll-pipeline-benchmark.py gate --baseline HEAD --out /tmp/mos-scroll-gate
+
+# 跨历史版本 7 维演进回测
+python3 scripts/qa/scroll-pipeline-benchmark.py history \
+  --revisions 4.0.0 4.0.1 4.0.2 4.2.0 4.2.1 4.3.0-beta-20260820.1 4.4.0 4.4.1 WORKTREE \
+  --rounds 3 --out /tmp/mos-scroll-history
+
+# Release 二进制零泄露审计
+scripts/qa/audit-release-no-test-leak.sh /path/to/Release/Mos.app
+
 python3 scripts/qa/scroll-pipeline-benchmark.py cpu \
   --baseline a4c6794 --out /tmp/mos-scroll-cpu
 python3 scripts/qa/scroll-pipeline-benchmark.py curves --out /tmp/mos-scroll-curves

@@ -6,6 +6,7 @@
 
 import Cocoa
 import CoreVideo
+import QuartzCore
 import os
 
 final class DisplayLinkFrameClock: ScrollFrameClock {
@@ -73,6 +74,11 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
         var created: CVDisplayLink?
         let result = CVDisplayLinkCreateWithActiveCGDisplays(&created)
         if result == kCVReturnSuccess, let valid = created {
+#if DEBUG && MOS_SCROLL_BENCHMARK
+            if let pinned = ScrollPipelineBenchmark.pinnedDisplay {
+                precondition(CVDisplayLinkSetCurrentCGDisplay(valid, pinned) == kCVReturnSuccess)
+            }
+#endif
             if let display = preferredDisplay {
                 let binding = bind(display, to: valid)
                 if binding != kCVReturnSuccess {
@@ -128,8 +134,9 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
 
     /// 启动时重置帧间隔基准, 并给 keeper 一个宽限期, 防止误判新启动的 link 为僵尸
     private func markStarted() {
+        let now = CACurrentMediaTime()
         os_unfair_lock_lock(&tickLock)
-        lastCallbackTime = CFAbsoluteTimeGetCurrent()
+        lastCallbackTime = now
         lastTickTimestamp = 0
         os_unfair_lock_unlock(&tickLock)
     }
@@ -137,7 +144,7 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
     private func fire() {
         let now = CACurrentMediaTime()
         os_unfair_lock_lock(&tickLock)
-        lastCallbackTime = CFAbsoluteTimeGetCurrent()
+        lastCallbackTime = now
         let previous = lastTickTimestamp
         lastTickTimestamp = now
         os_unfair_lock_unlock(&tickLock)
@@ -177,8 +184,8 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
             os_unfair_lock_lock(&tickLock)
             let lastTime = lastCallbackTime
             os_unfair_lock_unlock(&tickLock)
-            // lastTime > 0 避免首次回调前误判
-            if lastTime > 0 && CFAbsoluteTimeGetCurrent() - lastTime > 2.0 {
+            // lastTime > 0 避免首次回调前误判 (统一使用单调时钟 CACurrentMediaTime)
+            if lastTime > 0 && CACurrentMediaTime() - lastTime > 2.0 {
                 NSLog("ScrollPoster: zombie CVDisplayLink detected, recreating")
                 rebuild()
             }
@@ -260,3 +267,9 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
         return mx
     }
 }
+
+#if DEBUG && MOS_SCROLL_BENCHMARK
+extension DisplayLinkFrameClock {
+    var benchmarkDisplay: CGDirectDisplayID? { link.map { CVDisplayLinkGetCurrentCGDisplay($0) } }
+}
+#endif

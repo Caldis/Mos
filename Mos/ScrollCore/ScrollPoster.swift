@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import QuartzCore
 import os
 
 class ScrollPoster {
@@ -16,6 +17,26 @@ class ScrollPoster {
 
     typealias ScreenClockFactory = (CGDirectDisplayID?, @escaping () -> Void) -> ScrollFrameClock?
 
+#if DEBUG
+    init(clockOverride: ScrollFrameClockKind? = nil,
+         makeDisplayClock: @escaping () -> ScrollFrameClock = { DisplayLinkFrameClock() },
+         makeFixedClock: @escaping () -> ScrollFrameClock = { FixedRateFrameClock() },
+         makeScreenClock: @escaping ScreenClockFactory = FrameClockFactory.screen,
+         displayLayout: @escaping () -> ScrollDisplayLayout = ScrollDisplayLayout.active,
+         dispatchContext: ScrollDispatchContext = .shared,
+         scrollPhase: ScrollPhase = .shared) {
+        self.dispatchContext = dispatchContext
+        self.scrollPhase = scrollPhase
+        self.clockOverride = clockOverride
+        self.makeDisplayClock = makeDisplayClock
+        self.makeFixedClock = makeFixedClock
+        self.makeScreenClock = makeScreenClock
+        self.displayLayout = displayLayout
+        clock = clockOverride == .fixedRate ? makeFixedClock() : makeDisplayClock()
+        NSLog("Module initialized: ScrollPoster")
+        bindClock()
+    }
+#else
     init(clockOverride: ScrollFrameClockKind? = nil,
          makeDisplayClock: @escaping () -> ScrollFrameClock = { DisplayLinkFrameClock() },
          makeFixedClock: @escaping () -> ScrollFrameClock = { FixedRateFrameClock() },
@@ -30,6 +51,7 @@ class ScrollPoster {
         NSLog("Module initialized: ScrollPoster")
         bindClock()
     }
+#endif
 
     // 插值器
     private let filter = ScrollFilter()
@@ -55,6 +77,8 @@ class ScrollPoster {
     private var delta = (y: 0.0, x: 0.0)  // 滚动方向记录
     private var buffer = (y: 0.0, x: 0.0)  // 滚动缓冲距离
     private var pointAccumulator = ScrollPointAccumulator()
+    private var activeTargetPID: pid_t = 0
+    private var activeIsProcessRoute = true
     // 滚动配置
     private var shifting = false
     private var duration = Options.shared.scroll.durationTransition
@@ -72,7 +96,16 @@ class ScrollPoster {
     private let momentumEndDelay: CFTimeInterval = 0.13
     // 状态锁和投递上下文
     private var stateLock = os_unfair_lock_s()
+#if DEBUG
+    private let dispatchContext: ScrollDispatchContext
+    private let scrollPhase: ScrollPhase
+    var nowProviderForTests: (() -> CFTimeInterval)?
+    var stopDispatcherForTests: ((@escaping () -> Void) -> Void)?
+    var smoothedFrameObserverForTests: ((Double, Double, Double) -> Void)?
+#else
     private let dispatchContext = ScrollDispatchContext.shared
+    private let scrollPhase = ScrollPhase.shared
+#endif
     // 滚动配置快照: 主线程在 update 时捕获, 帧时钟线程只读, 避免热路径跨线程读 Options/ScrollCore
     private struct ConfigSnapshot {
         var simTrackpadEnabled: Bool
@@ -101,10 +134,15 @@ extension ScrollPoster {
                 inputLocation = event.location
             }
         }
+        let resolvedPID = targetPID ?? pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
+        let isProcessRoute: Bool
+        if case .process = route { isProcessRoute = true } else { isProcessRoute = false }
+        var pendingFrames = PendingFrameBatch()
         os_unfair_lock_lock(&stateLock)
-        defer { os_unfair_lock_unlock(&stateLock) }
         inputRevision &+= 1
         frameStopScheduled = !clockSessionActive
+        activeTargetPID = resolvedPID
+        activeIsProcessRoute = isProcessRoute
         // 捕获本次手势的配置快照 (主线程读 Options/ScrollCore, 帧时钟线程只读)
         captureConfigSnapshotLocked()
         // 更新滚动配置
@@ -123,20 +161,22 @@ extension ScrollPoster {
             current.x = 0.0
         }
         delta = (y: y, x: x)
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = currentTime()
         let interval = lastManualEventTime > 0.0 ? now - lastManualEventTime : nil
         let separatedByTime = interval == nil ? true : interval! >= manualSeparationThreshold
-        let phase = ScrollPhase.shared.phase
+        let phase = scrollPhase.phase
         let separatedPhase = (phase == .Idle || phase == .Leave || phase == .MomentumEnd || phase == .TrackingEnd)
         let separated = manualInputEnded || separatedByTime || separatedPhase
         if separated { pointAccumulator = ScrollPointAccumulator() }
-        let plan = ScrollPhase.shared.onManualInputDetected(isSeparated: separated)
-        perform(plan, emitTargetImmediately: false)
+        let plan = scrollPhase.onManualInputDetected(isSeparated: separated)
+        collectPlan(plan, emitTargetImmediately: false, into: &pendingFrames)
         lastManualEventTime = now
         manualInputEnded = false
         momentumActive = false
         momentumEndScheduledTime = nil
         trackingEndScheduledTime = nil
+        os_unfair_lock_unlock(&stateLock)
+        dispatchBatch(pendingFrames)
         return self
     }
     func updateShifting(enable: Bool) {
@@ -159,14 +199,18 @@ extension ScrollPoster {
         }
     }
     func brake() {
+        var pendingFrames = PendingFrameBatch()
         os_unfair_lock_lock(&stateLock)
         buffer = current
         pointAccumulator = ScrollPointAccumulator()
-        perform(ScrollPhase.shared.onMomentumFinish(), emitTargetImmediately: true)
+        collectPlan(scrollPhase.onMomentumFinish(), emitTargetImmediately: true, into: &pendingFrames)
         manualInputEnded = true
         momentumActive = false
         momentumEndScheduledTime = nil
+        // 设定停帧时间基准, 让 processing() 在滤波归零后自然停止帧时钟, 防止后台空转
+        trackingEndScheduledTime = currentTime()
         os_unfair_lock_unlock(&stateLock)
+        dispatchBatch(pendingFrames)
     }
     func reset() {
         clockSessionActive = false
@@ -176,7 +220,7 @@ extension ScrollPoster {
         os_unfair_lock_lock(&stateLock)
         inputRevision &+= 1
         frameStopScheduled = true
-        resetUnlocked()
+        resetStateOnlyUnlocked()
         os_unfair_lock_unlock(&stateLock)
     }
 
@@ -204,16 +248,16 @@ extension ScrollPoster {
     }
 #endif
 
-    private func resetUnlocked() {
-        // 重置数值
-        dispatchContext.clearContext()
+    private func resetStateOnlyUnlocked() {
         current = ( y: 0.0, x: 0.0 )
         delta = ( y: 0.0, x: 0.0 )
         buffer = ( y: 0.0, x: 0.0 )
         pointAccumulator = ScrollPointAccumulator()
+        activeTargetPID = 0
+        activeIsProcessRoute = true
         // 重置插值器
         filter.reset()
-        ScrollPhase.shared.reset()
+        scrollPhase.reset()
         manualInputEnded = true
         momentumActive = false
         lastManualEventTime = 0.0
@@ -253,6 +297,9 @@ extension ScrollPoster {
 
     // 停止事件发送器
     func stop(_ requestedPhase: Phase = Phase.MomentumEnd) {
+#if DEBUG && MOS_SCROLL_BENCHMARK
+        ScrollPipelineBenchmark.recordStopThread(isMain: Thread.isMainThread)
+#endif
         clockSessionActive = false
         inputLocation = nil
         os_unfair_lock_lock(&stateLock)
@@ -263,40 +310,44 @@ extension ScrollPoster {
         clock.stop()
         // 失效旧会话异步帧，收尾帧使用新代次
         dispatchContext.advanceGeneration()
+        var pendingFrames = PendingFrameBatch()
+        let enableSimTrackpad: Bool
         os_unfair_lock_lock(&stateLock)
-
         // 判断是否启用触控板模拟 (读 update 时主线程捕获的快照, 避免跨线程读)
-        let enableSimTrackpad = config.simTrackpadEnabled
+        enableSimTrackpad = config.simTrackpadEnabled
         let plan: ScrollPhase.TransitionPlan
         if requestedPhase == Phase.MomentumEnd {
-            plan = ScrollPhase.shared.onMomentumFinish()
+            plan = scrollPhase.onMomentumFinish()
         } else {
-            plan = ScrollPhase.shared.onManualInputEnded()
+            plan = scrollPhase.onManualInputEnded()
         }
-
-        // 发送结束事件
         if enableSimTrackpad {
-            perform(plan, emitTargetImmediately: true)
+            collectPlan(plan, emitTargetImmediately: true, into: &pendingFrames)
+        }
+        manualInputEnded = true
+        momentumActive = false
+        // 重置状态 (此时不递增 generation, 待收尾帧入队后再清理 dispatchContext 模板)
+        resetStateOnlyUnlocked()
+        os_unfair_lock_unlock(&stateLock)
+
+        // 发送结束事件 (在 clearContext 之前完成, 保证收尾帧读取到有效模板)
+        if enableSimTrackpad {
+            dispatchBatch(pendingFrames)
         } else {
             if let snapshot = dispatchContext.preparePostingSnapshot(),
-               ScrollUtils.shared.isEventTargetingChrome(snapshot.event),
-               let phaseValues = phaseValues(for: .TrackingEnd) {
+               ScrollUtils.shared.isEventTargetingChrome(snapshot.event) {
                 _ = post(
                     snapshot,
                     (y: 0.0, x: 0.0),
-                    phaseOverride: phaseValues,
+                    phaseOverride: Phase.TrackingEnd.wheelPhaseValues,
                     fallbackToCurrentPhase: false
                 )
             }
         }
         // 适配器路由不使用阶段帧, 会话结束时单独结束其手势
         dispatchContext.enqueueAdapterEnd()
-        manualInputEnded = true
-        momentumActive = false
-        // 重置参数 (不递增 generation, 保留本次收尾帧有效性)
-        resetUnlocked()
-        os_unfair_lock_unlock(&stateLock)
-#if DEBUG
+        dispatchContext.clearContext()
+#if DEBUG && !MOS_SCROLL_BENCHMARK
         let diag = diagnosticsSnapshot()
         if diag.droppedFramesByGeneration > 0 || diag.droppedFramesByTTL > 0 || diag.updateSnapshotFailures > 0 {
             NSLog("[ScrollPoster] diag: posted=%llu dropGen=%llu dropTTL=%llu skipSynth=%llu snapFail=%llu",
@@ -361,8 +412,18 @@ private extension ScrollPoster {
         let normalizesTiming = config.normalizesTiming
         os_unfair_lock_unlock(&stateLock)
 
-        let display = normalizesTiming && clock.kind == .displayLink ? displayForSession() : nil
+        let display: ScrollDisplayLayout.Display?
+#if DEBUG && MOS_SCROLL_BENCHMARK
+        let selectionStart = CACurrentMediaTime()
+        display = normalizesTiming && clock.kind == .displayLink ? displayForSession() : nil
+        let afterPlan = CACurrentMediaTime()
+        ScrollPipelineBenchmark.targetHz = display?.hz
         (clock as? DisplayLinkFrameClock)?.setPreferredDisplay(display)
+        ScrollPipelineBenchmark.recordSelection(plan: afterPlan - selectionStart, binding: CACurrentMediaTime() - afterPlan)
+#else
+        display = normalizesTiming && clock.kind == .displayLink ? displayForSession() : nil
+        (clock as? DisplayLinkFrameClock)?.setPreferredDisplay(display)
+#endif
 
         os_unfair_lock_lock(&stateLock)
         frameStopScheduled = false
@@ -403,40 +464,101 @@ private extension ScrollPoster {
 
 // MARK: - 数据处理及发送
 private extension ScrollPoster {
-    func perform(_ plan: ScrollPhase.TransitionPlan, emitTargetImmediately: Bool, delta: (y: Double, x: Double) = (0.0, 0.0)) {
+    /// 栈上定长 3 槽批次容器: 单次回调最多产出 2 个阶段帧 + 1 个位移帧, 零堆数组分配
+    struct PendingFrameBatch {
+        var first: ScrollDispatchContext.FrameRequest?
+        var second: ScrollDispatchContext.FrameRequest?
+        var third: ScrollDispatchContext.FrameRequest?
+
+        mutating func append(_ request: ScrollDispatchContext.FrameRequest) {
+            if first == nil { first = request }
+            else if second == nil { second = request }
+            else { third = request }
+        }
+    }
+
+    @inline(__always)
+    func dispatchBatch(_ batch: PendingFrameBatch) {
+        if let f1 = batch.first { dispatchContext.enqueueFrame(f1) }
+        if let f2 = batch.second { dispatchContext.enqueueFrame(f2) }
+        if let f3 = batch.third { dispatchContext.enqueueFrame(f3) }
+    }
+
+    func collectPlan(_ plan: ScrollPhase.TransitionPlan, emitTargetImmediately: Bool,
+                     delta: (y: Double, x: Double) = (0.0, 0.0), into batch: inout PendingFrameBatch) {
         if plan.queue.isEmpty && plan.target == nil {
             return
         }
         for item in plan.queue {
-            emitPhase(item, delta: delta)
+            collectPhase(item, delta: delta, into: &batch)
         }
         if let target = plan.target {
             if emitTargetImmediately {
-                emitPhase(target, delta: delta)
+                collectPhase(target, delta: delta, into: &batch)
             } else {
-                ScrollPhase.shared.apply(phase: target.0, autoAdvance: target.1)
+                scrollPhase.apply(phase: target.0, autoAdvance: target.1)
             }
         }
     }
 
-    func emitPhase(_ item: (Phase, Phase?), delta: (y: Double, x: Double)) {
-        ScrollPhase.shared.apply(phase: item.0, autoAdvance: item.1)
-        guard let snapshot = dispatchContext.preparePostingSnapshot() else {
-            ScrollPhase.shared.didDeliverFrame()
+    func collectPhase(_ item: (Phase, Phase?), delta: (y: Double, x: Double), into batch: inout PendingFrameBatch) {
+        scrollPhase.apply(phase: item.0, autoAdvance: item.1)
+        if activeTargetPID != 0 {
+            let phaseVals = config.simTrackpadEnabled ? item.0.wheelPhaseValues : nil
+            batch.append(ScrollDispatchContext.FrameRequest(
+                y: delta.y,
+                x: delta.x,
+                phaseValues: phaseVals,
+                includesGestureCompanions: config.simTrackpadEnabled,
+                trackpadSender: config.trackpadSender
+            ))
+        }
+        scrollPhase.didDeliverFrame()
+    }
+
+    @inline(__always)
+    func currentTime() -> CFTimeInterval {
+#if DEBUG
+        return nowProviderForTests?() ?? CACurrentMediaTime()
+#else
+        return CACurrentMediaTime()
+#endif
+    }
+
+    @inline(__always)
+    func currentTime(tickTimestamp: CFTimeInterval) -> CFTimeInterval {
+#if DEBUG
+        return nowProviderForTests?() ?? tickTimestamp
+#else
+        return tickTimestamp
+#endif
+    }
+
+    @inline(__always)
+    func dispatchStopOnMain(_ work: @escaping () -> Void) {
+#if DEBUG
+        if let dispatcher = stopDispatcherForTests {
+            dispatcher(work)
             return
         }
-        let phaseOverride = resolveSimTrackpadEnabled() ? phaseValues(for: item.0) : nil
-        _ = post(snapshot, delta, phaseOverride: phaseOverride, fallbackToCurrentPhase: false)
+#endif
+        DispatchQueue.main.async(execute: work)
     }
 
     // 处理滚动事件
     func processing(_ tick: FrameTick, clockRevision: UInt64) {
         var pendingStopPhase: Phase?
+        var pendingFrames = PendingFrameBatch()
+        let inputRevision: UInt64
+        var monitorFrame: (y: Double, x: Double)?
         os_unfair_lock_lock(&stateLock)
         guard self.clockRevision == clockRevision, !frameStopScheduled else {
             os_unfair_lock_unlock(&stateLock)
             return
         }
+#if DEBUG && MOS_SCROLL_BENCHMARK
+        ScrollPipelineBenchmark.recordTick(timestamp: tick.timestamp, interval: tick.interval)
+#endif
         let timing = config.normalizesTiming ? FrameTiming(interval: tick.interval, enabled: true) : .legacy
         let transition = timing.fraction(duration)
         // 计算插值
@@ -453,12 +575,12 @@ private extension ScrollPoster {
         let filledValue = filter.fill(with: frame, timing: timing)
         // 变换滚动结果，将滤波后的插值映射到当前姿态（考虑灵敏度、方向等因素）
         let shiftedValue = shift(with: filledValue)
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = currentTime(tickTimestamp: tick.timestamp)
         // 检测是否已经超过手动输入的持续时间阈值，准备结束手动阶段
         if !manualInputEnded && lastManualEventTime > 0.0 && now - lastManualEventTime > manualContinuationThreshold {
-            let endPlan = ScrollPhase.shared.onManualInputEnded()
+            let endPlan = scrollPhase.onManualInputEnded()
             if !(endPlan.queue.isEmpty && endPlan.target == nil) {
-                perform(endPlan, emitTargetImmediately: true)
+                collectPlan(endPlan, emitTargetImmediately: true, into: &pendingFrames)
             }
             manualInputEnded = true
             if trackingEndScheduledTime == nil {
@@ -472,10 +594,10 @@ private extension ScrollPoster {
         let deadZone = config.deadZone
         if manualInputEnded && residualMagnitude > deadZone {
             if !momentumActive {
-                perform(ScrollPhase.shared.onMomentumStart(), emitTargetImmediately: false)
+                collectPlan(scrollPhase.onMomentumStart(), emitTargetImmediately: false, into: &pendingFrames)
                 momentumActive = true
             } else {
-                perform(ScrollPhase.shared.onMomentumOngoing(), emitTargetImmediately: false)
+                collectPlan(scrollPhase.onMomentumOngoing(), emitTargetImmediately: false, into: &pendingFrames)
             }
             momentumEndScheduledTime = nil
             trackingEndScheduledTime = nil
@@ -492,11 +614,33 @@ private extension ScrollPoster {
         // 发送滚动结果 - 只有当输出值超过死区阈值时才发送
         let frameDeadZone = deadZone * timing.scale
         let outputMagnitude = max(abs(shiftedValue.y), abs(shiftedValue.x))
+#if DEBUG
+        smoothedFrameObserverForTests?(shiftedValue.y, shiftedValue.x, frameDeadZone)
+#endif
         if outputMagnitude > frameDeadZone {
             if ScrollMonitorTrace.isRecording {
-                ScrollMonitorTrace.shared.recordFrame(y: shiftedValue.y, x: shiftedValue.x)
+                monitorFrame = shiftedValue
             }
-            postFrame(shiftedValue)
+#if DEBUG && MOS_SCROLL_BENCHMARK
+            ScrollPipelineBenchmark.recordSmoothed(y: shiftedValue.y, x: shiftedValue.x)
+#endif
+            if activeTargetPID != 0 {
+                let emitDelta: (y: Double, x: Double)
+                if config.normalizesTiming && activeIsProcessRoute {
+                    emitDelta = pointAccumulator.quantize(shiftedValue, for: activeTargetPID)
+                } else {
+                    emitDelta = shiftedValue
+                }
+                let phaseVals = config.simTrackpadEnabled ? scrollPhase.phase.wheelPhaseValues : nil
+                pendingFrames.append(ScrollDispatchContext.FrameRequest(
+                    y: emitDelta.y,
+                    x: emitDelta.x,
+                    phaseValues: phaseVals,
+                    includesGestureCompanions: config.simTrackpadEnabled,
+                    trackpadSender: config.trackpadSender
+                ))
+                scrollPhase.didDeliverFrame()
+            }
         }
 
         if let scheduled = momentumEndScheduledTime, momentumActive {
@@ -516,13 +660,20 @@ private extension ScrollPoster {
         } else {
             trackingEndScheduledTime = nil
         }
-        let inputRevision = self.inputRevision
+        inputRevision = self.inputRevision
         frameStopScheduled = pendingStopPhase != nil
         os_unfair_lock_unlock(&stateLock)
+
+        // 释放 stateLock 后执行诊断记录与帧入队, 彻底消除锁嵌套并降低主线程 update() 等待延迟
+        if let frame = monitorFrame {
+            ScrollMonitorTrace.shared.recordFrame(y: frame.y, x: frame.x)
+        }
+        dispatchBatch(pendingFrames)
+
         guard let phase = pendingStopPhase else { return }
 
         // Clock lifecycle runs on the event-tap thread. A newer input can keep the session alive.
-        DispatchQueue.main.async { [weak self] in
+        dispatchStopOnMain { [weak self] in
             guard let self = self else { return }
             os_unfair_lock_lock(&self.stateLock)
             let isCurrent = self.frameStopScheduled && self.inputRevision == inputRevision
@@ -556,28 +707,19 @@ private extension ScrollPoster {
         return config.simTrackpadEnabled
     }
 
-    func phaseValues(for phase: Phase) -> (scroll: Double, momentum: Double)? {
-        guard let scrollValue = PhaseValueMapping[phase]?[.Scroll],
-              let momentumValue = PhaseValueMapping[phase]?[.Momentum] else {
-            return nil
-        }
-        return (scroll: scrollValue, momentum: momentumValue)
-    }
-
     @discardableResult
     func post(_ snapshot: ScrollDispatchContext.PostingSnapshot, _ v: (y: Double, x: Double), phaseOverride: (scroll: Double, momentum: Double)? = nil, fallbackToCurrentPhase: Bool = true) -> Bool {
         // 适配器路由只取帧位移, 阶段由适配器的输出端生成
         if let sink = snapshot.route.sink {
             dispatchContext.enqueueAdapterFrame(snapshot, sink: sink, y: v.y, x: v.x)
-            ScrollPhase.shared.didDeliverFrame()
+            scrollPhase.didDeliverFrame()
             return true
         }
         if let override = phaseOverride {
             snapshot.event.setDoubleValueField(.scrollWheelEventScrollPhase, value: override.scroll)
             snapshot.event.setDoubleValueField(.scrollWheelEventMomentumPhase, value: override.momentum)
-        } else if fallbackToCurrentPhase,
-                  resolveSimTrackpadEnabled(),
-                  let currentPhaseValues = phaseValues(for: ScrollPhase.shared.phase) {
+        } else if fallbackToCurrentPhase, resolveSimTrackpadEnabled() {
+            let currentPhaseValues = scrollPhase.phase.wheelPhaseValues
             snapshot.event.setDoubleValueField(.scrollWheelEventScrollPhase, value: currentPhaseValues.scroll)
             snapshot.event.setDoubleValueField(.scrollWheelEventMomentumPhase, value: currentPhaseValues.momentum)
         }
@@ -597,16 +739,78 @@ private extension ScrollPoster {
         // 不依赖 proxy (消除崩溃), 不经过 tap 链重新路由 (动量不跟随光标)
         // ref: @shichangone MR: https://github.com/Caldis/Mos/pull/523, issue #868
         dispatchContext.enqueue(snapshot, includesGestureCompanions: config.simTrackpadEnabled)
-        ScrollPhase.shared.didDeliverFrame()
+        scrollPhase.didDeliverFrame()
         return true
     }
+}
 
-    func postFrame(_ delta: (y: Double, x: Double)) {
-        guard let snapshot = dispatchContext.preparePostingSnapshot() else { return }
-        if config.normalizesTiming, case .process = snapshot.route {
-            post(snapshot, pointAccumulator.quantize(delta, for: snapshot.targetPID))
-        } else {
-            post(snapshot, delta)
+#if DEBUG && MOS_SCROLL_BENCHMARK
+extension ScrollPoster {
+    var benchmarkDisplayID: CGDirectDisplayID? {
+        (clock as? DisplayLinkFrameClock)?.benchmarkDisplay ?? FrameClockFactory.benchmarkDisplay(clock)
+    }
+    var benchmarkRunning: Bool { clock.isRunning }
+    var benchmarkClockName: String { clock.kind.rawValue }
+    var benchmarkSupportsNormalization: Bool { true }
+    var benchmarkSupportsSimTrackpadCompanions: Bool { true }
+    func measureBenchmarkSelection() {
+        captureConfigSnapshotForTests()
+        configureFrameRateForSession()
+    }
+    func invalidateBenchmarkFrameRate() -> Bool {
+        invalidateDisplayLayout()
+        return true
+    }
+    func benchmarkStartKeeper() { startKeeper() }
+    func benchmarkStopKeeper() { stopKeeper() }
+    func benchmarkUpdateAndStart(event: CGEvent, duration: Double, y: Double, x: Double, speed: Double, targetPID: pid_t) {
+        update(event: event, duration: duration, y: y, x: x, speed: speed, targetPID: targetPID).tryStart()
+    }
+    func benchmarkDrainOutputs() {
+        var drained = false
+        dispatchContext.afterPendingAdapterOutput { drained = true }
+        let deadline = CACurrentMediaTime() + 1.0
+        while !drained && CACurrentMediaTime() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.004))
         }
+        precondition(drained)
+    }
+    func benchmarkResetDiagnostics() { dispatchContext.resetDiagnostics() }
+    func benchmarkDrops() -> UInt64 {
+        let h = dispatchContext.diagnosticsSnapshot()
+        return h.droppedFramesByGeneration + h.droppedFramesByTTL + h.updateSnapshotFailures
+    }
+    func benchmarkRunCoreMicrobench(iterations: Int) -> (sum: Double, normalized: Bool) {
+        let timing = FrameTiming(interval: 1.0 / 120.0, enabled: true)
+        let trans = timing.fraction(0.115)
+        let f = ScrollFilter()
+        var acc = ScrollPointAccumulator()
+        var cur = 0.0
+        var s = 0.0
+        var i = 0
+        while i < iterations {
+            let step = Interpolator.lerp(src: cur, dest: 600.0, trans: trans)
+            cur += step
+            if cur > 590.0 { cur = 0.0 }
+            let sm = f.fill(with: (step, 0.0), timing: timing)
+            let q = acc.quantize(sm, for: 1)
+            s += q.y
+            i += 1
+        }
+        return (s, true)
+    }
+    func benchmarkProbeStaleFrameIsolation(event: CGEvent, targetPID: pid_t) -> (leaked: Int, droppedByGen: UInt64) {
+        dispatchContext.resetDiagnostics()
+        _ = dispatchContext.capture(event: event, route: .process, targetPID: targetPID)
+        guard let snap = dispatchContext.preparePostingSnapshot() else { return (0, 0) }
+        dispatchContext.advanceGeneration()
+        let before = ScrollPipelineBenchmark.outputCount()
+        dispatchContext.enqueue(snap, includesGestureCompanions: false)
+        benchmarkDrainOutputs()
+        let leaked = ScrollPipelineBenchmark.outputCount() - before
+        let genDrops = dispatchContext.diagnosticsSnapshot().droppedFramesByGeneration
+        dispatchContext.invalidateAll()
+        return (leaked, genDrops)
     }
 }
+#endif
