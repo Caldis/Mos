@@ -45,7 +45,7 @@ class LogiDeviceSession {
 
     // MARK: - Public
     let sessionID = UUID()
-    let hidDevice: IOHIDDevice
+    let hidDevice: IOHIDDevice?
     let deviceInfo: InputDevice
     let usagePage: Int
     let usage: Int
@@ -360,6 +360,11 @@ class LogiDeviceSession {
         var temporaryDivertEnabled: Bool { (flagsByte & 0x01) != 0 }
     }
 
+    private struct SlotControlKey: Hashable {
+        let slot: UInt8
+        let cid: UInt16
+    }
+
     private struct PendingSetControlReportingAck {
         let flagsByte: UInt8
         let targetCID: UInt16
@@ -390,9 +395,31 @@ class LogiDeviceSession {
     }
 
     deinit {
-        if deviceOpened { IOHIDDeviceClose(hidDevice, IOOptionBits(kIOHIDOptionsTypeNone)) }
+        if deviceOpened, let hidDevice { IOHIDDeviceClose(hidDevice, IOOptionBits(kIOHIDOptionsTypeNone)) }
         reportBufferPtr?.deallocate()
     }
+
+    #if DEBUG
+    internal var testingReportSink: (([UInt8]) -> Void)?
+
+    internal init(
+        testingDeviceInfo: InputDevice,
+        connectionMode: ConnectionMode,
+        usagePage: Int = 0xFF00,
+        usage: Int = 0x0000,
+        transport: String = "USB",
+        initialSlot: UInt8 = 0x01
+    ) {
+        self.hidDevice = nil
+        self.deviceInfo = testingDeviceInfo
+        self.usagePage = usagePage
+        self.usage = usage
+        self.transport = transport
+        self.connectionMode = connectionMode
+        self.isBLE = (connectionMode == .bleDirect)
+        self.deviceIndex = initialSlot
+    }
+    #endif
 
     /// 是否为 HID++ 候选接口
     var isHIDPPCandidate: Bool {
@@ -411,8 +438,8 @@ class LogiDeviceSession {
         get { slotStates[deviceIndex]?.lastApplied ?? [] }
         set { slotStates[deviceIndex, default: PerSlotState()].lastApplied = newValue }
     }
-    private var pendingSetControlReportingAcks: [UInt16: PendingSetControlReportingAck] = [:]
-    private var divertReassertionWorkItem: DispatchWorkItem?
+    private var pendingSetControlReportingAcks: [SlotControlKey: PendingSetControlReportingAck] = [:]
+    private var divertReassertionWorkItems: [UInt8: DispatchWorkItem] = [:]
     private let bleStandardButtonUndivertPlanner = LogiBLEStandardButtonUndivertPlanner()
     private var bleStandardUndivertGuardWorkItem: DispatchWorkItem?
     private var bleStandardUndivertGuardGeneration = 0
@@ -429,13 +456,43 @@ class LogiDeviceSession {
         LogiCenter.shared.registry.primeSession(self)
     }
 
+    private func withScopedSlot<T>(_ slot: UInt8, _ body: () -> T) -> T {
+        let saved = deviceIndex
+        deviceIndex = slot
+        defer { deviceIndex = saved }
+        return body()
+    }
+
+    private var managedSlotsForUsageProjection: [UInt8] {
+        guard connectionMode == .receiver else {
+            return [deviceIndex]
+        }
+        var candidates = receiverManagedSlots
+        candidates.insert(deviceIndex)
+        return candidates
+            .filter { slotStates[$0]?.reprogInitComplete == true }
+            .sorted()
+    }
+
+    private func pairedInputDevice(forSlot slot: UInt8) -> InputDevice? {
+        guard connectionMode == .receiver,
+              let paired = receiverPairedDevices.first(where: { $0.slot == slot }),
+              paired.wirelessPID != 0 else {
+            return nil
+        }
+        let name = paired.name.isEmpty ? deviceInfo.name : paired.name
+        return InputDevice(vendorId: deviceInfo.vendorId, productId: paired.wirelessPID, name: name)
+    }
+
     internal func applyUsage(_ aggregateMosCodes: Set<UInt16>) {
+        applyUsage { _, _ in aggregateMosCodes }
+    }
+
+    internal func applyUsage(
+        resolveForDevice: (InputDevice?, InputDevice?) -> Set<UInt16>
+    ) {
         #if DEBUG
         precondition(Thread.isMainThread, "applyUsage main-thread-only")
-        LogiTrace.log(
-            "[Session] applyUsage enter device=\(deviceInfo.name) mode=\(connectionMode) connected=\(currentReceiverTargetIsConnected) reprogInit=\(reprogInitComplete) aggregate=\(LogiTrace.codes(aggregateMosCodes)) lastApplied=\(LogiTrace.cids(lastApplied)) diverted=\(LogiTrace.cids(divertedCIDs))",
-            device: deviceInfo.name
-        )
         #endif
         guard !LogiCenter.shared.isRecording else {
             #if DEBUG
@@ -443,6 +500,28 @@ class LogiDeviceSession {
             #endif
             return
         }
+        let targetSlots = managedSlotsForUsageProjection
+        guard !targetSlots.isEmpty else {
+            #if DEBUG
+            LogiTrace.log("[Session] applyUsage skipped: no ready slots (reprogInitComplete=false)", device: deviceInfo.name)
+            #endif
+            return
+        }
+        for slot in targetSlots {
+            let codes = resolveForDevice(deviceInfo, pairedInputDevice(forSlot: slot))
+            withScopedSlot(slot) {
+                applyUsageToCurrentSlot(codes)
+            }
+        }
+    }
+
+    private func applyUsageToCurrentSlot(_ aggregateMosCodes: Set<UInt16>) {
+        #if DEBUG
+        LogiTrace.log(
+            "[Session] applyUsage slot=\(deviceIndex) device=\(deviceInfo.name) mode=\(connectionMode) connected=\(currentReceiverTargetIsConnected) reprogInit=\(reprogInitComplete) aggregate=\(LogiTrace.codes(aggregateMosCodes)) lastApplied=\(LogiTrace.cids(lastApplied)) diverted=\(LogiTrace.cids(divertedCIDs))",
+            device: deviceInfo.name
+        )
+        #endif
         // Mid-discovery guard: isHIDPPCandidate is a static vendor/product check and is true
         // throughout discovery. If a setUsage fires before divertBoundControls runs, applyUsage
         // would diff against partial discoveredControls. The post-discovery prime catches up.
@@ -499,15 +578,15 @@ class LogiDeviceSession {
         let toUndivert = self.lastApplied.subtracting(targetCIDs).union(nativeFirstCIDs)
         #if DEBUG
         LogiTrace.log(
-            "[Session] applyUsage target=\(LogiTrace.cids(targetCIDs)) nativeFirst=\(LogiTrace.cids(nativeFirstCIDs)) toDivert=\(LogiTrace.cids(toDivert)) toUndivert=\(LogiTrace.cids(toUndivert))",
+            "[Session] applyUsage slot=\(deviceIndex) target=\(LogiTrace.cids(targetCIDs)) nativeFirst=\(LogiTrace.cids(nativeFirstCIDs)) toDivert=\(LogiTrace.cids(toDivert)) toUndivert=\(LogiTrace.cids(toUndivert))",
             device: deviceInfo.name
         )
         #endif
         releaseActiveButtonState(for: toUndivert, reason: "usage removed", cancelReason: .cancelConfigChange)
-        for cid in toDivert {
+        for cid in toDivert.sorted() {
             setControlReporting(featureIndex: reprogIdx, cid: cid, divert: true)
         }
-        for cid in toUndivert {
+        for cid in toUndivert.sorted() {
             setControlReporting(featureIndex: reprogIdx, cid: cid, divert: false)
         }
         self.lastApplied = targetCIDs
@@ -525,6 +604,7 @@ class LogiDeviceSession {
         return aggregateMosCodes.reduce(into: Set<UInt16>()) { acc, code in
             guard let cid = LogiCIDDirectory.toCID(code),
                   divertableCIDs.contains(cid),
+                  !(phase == .normal && LogiCIDDirectory.primaryMouseButtonCIDs.contains(cid)),
                   shouldUseHIDPPDelivery(mode: deliveryModeForCID(cid)),
                   policy.shouldUseHIDPPDelivery(transport: transport, cid: cid, phase: phase) else {
                 return
@@ -814,18 +894,28 @@ class LogiDeviceSession {
     var debugDiscoveredControls: [ControlInfo] { discoveredControls }
     var debugDivertedCIDs: Set<UInt16> { divertedCIDs }
 
-    func ownershipKey(forCID cid: UInt16) -> LogiOwnershipKey {
+    func ownershipKey(forCID cid: UInt16, slot: UInt8? = nil) -> LogiOwnershipKey {
         return LogiOwnershipKey(
             vendorId: deviceInfo.vendorId,
             productId: deviceInfo.productId,
             name: deviceInfo.name,
             transport: LogiTransportIdentity(connectionMode),
+            slot: slot ?? deviceIndex,
             cid: cid
         )
     }
 
     func ownershipKeysForKnownControls() -> [LogiOwnershipKey] {
-        return discoveredControls.map { ownershipKey(forCID: $0.cid) }
+        if slotStates.isEmpty {
+            return discoveredControls.map { ownershipKey(forCID: $0.cid) }
+        }
+        var keys: [LogiOwnershipKey] = []
+        for (slot, state) in slotStates.sorted(by: { $0.key < $1.key }) {
+            for control in state.discoveredControls {
+                keys.append(ownershipKey(forCID: control.cid, slot: slot))
+            }
+        }
+        return keys
     }
 
     /// 查询指定 CID 的 ControlInfo (供冲突判定等外部查询使用).
@@ -993,6 +1083,7 @@ class LogiDeviceSession {
             return
         }
 
+        guard let hidDevice else { return }
         // 显式打开设备 (IOHIDManagerOpen 可能不够)
         let openResult = IOHIDDeviceOpen(hidDevice, IOOptionBits(kIOHIDOptionsTypeNone))
         if openResult == kIOReturnSuccess {
@@ -1030,6 +1121,7 @@ class LogiDeviceSession {
     }
 
     private func setupInputReportCallback() {
+        guard let hidDevice else { return }
         reportBufferPtr = .allocate(capacity: Self.reportBufferSize)
         reportBufferPtr!.initialize(repeating: 0, count: Self.reportBufferSize)
         let context = Unmanaged.passUnretained(self).toOpaque()
@@ -1040,6 +1132,7 @@ class LogiDeviceSession {
 
     func teardown() {
         LogiDebugPanel.log("[\(deviceInfo.name)] Teardown")
+        let slotsToTeardown = Array(Set(slotStates.keys).union(receiverManagedSlots).union([deviceIndex])).sorted()
         pendingInitialTargetSelection = false
         pendingDeviceInfoSlots.removeAll()
         receiverManagedSlots.removeAll()
@@ -1055,20 +1148,25 @@ class LogiDeviceSession {
         reportingQueryTimer?.invalidate()
         reportingQueryTimer = nil
         pendingDiscovery.removeAll()
-        controlInfoRetryCounts.removeAll()
         cancelDivertReassertion()
         cancelBLEStandardUndivertGuard()
-        releaseAllActiveButtonState(reason: "teardown", cancelReason: .cancelDeviceDisconnect)
-        if let reprogIdx = featureIndex[Self.featureReprogV4] {
-            for cid in divertedCIDs {
-                setControlReporting(featureIndex: reprogIdx, cid: cid, divert: false)
+        for slot in slotsToTeardown {
+            withScopedSlot(slot) {
+                controlInfoRetryCounts.removeAll()
+                releaseAllActiveButtonState(reason: "teardown", cancelReason: .cancelDeviceDisconnect)
+                if let reprogIdx = featureIndex[Self.featureReprogV4] {
+                    for cid in divertedCIDs.sorted() {
+                        setControlReporting(featureIndex: reprogIdx, cid: cid, divert: false)
+                    }
+                }
+                lastApplied.removeAll()
+                divertedCIDs.removeAll()
+                discoveredControls.removeAll()
             }
         }
         cancelDivertReassertion()
         pendingSetControlReportingAcks.removeAll()
-        lastApplied.removeAll()
-        divertedCIDs.removeAll()
-        discoveredControls.removeAll()
+        slotStates.removeAll()
         // timer 已清零, 此时 isActivityInProgress 只剩 discoveryInFlight 一个分量;
         // 走 setter 让 Manager 重算聚合 busy, 防止 session 销毁后 UI spinner 卡住.
         setDiscoveryInFlight(false)
@@ -1101,10 +1199,28 @@ class LogiDeviceSession {
             report[2] = featureIndex
             report[3] = (functionId << 4) | 0x01
             for (i, p) in params.prefix(16).enumerated() { report[4 + i] = p }
-            result = IOHIDDeviceSetReport(
-                hidDevice, kIOHIDReportTypeOutput,
-                CFIndex(report[0]), report, report.count
-            )
+            #if DEBUG
+            if let sink = testingReportSink {
+                sink(report)
+                result = kIOReturnSuccess
+            } else if let hidDevice {
+                result = IOHIDDeviceSetReport(
+                    hidDevice, kIOHIDReportTypeOutput,
+                    CFIndex(report[0]), report, report.count
+                )
+            } else {
+                result = kIOReturnNotOpen
+            }
+            #else
+            if let hidDevice {
+                result = IOHIDDeviceSetReport(
+                    hidDevice, kIOHIDReportTypeOutput,
+                    CFIndex(report[0]), report, report.count
+                )
+            } else {
+                result = kIOReturnNotOpen
+            }
+            #endif
 
         case .receiver:
             // TODO: Unifying/Bolt receiver 传输
@@ -1116,10 +1232,28 @@ class LogiDeviceSession {
             report[2] = featureIndex
             report[3] = (functionId << 4) | 0x01
             for (i, p) in params.prefix(16).enumerated() { report[4 + i] = p }
-            result = IOHIDDeviceSetReport(
-                hidDevice, kIOHIDReportTypeOutput,
-                CFIndex(report[0]), report, report.count
-            )
+            #if DEBUG
+            if let sink = testingReportSink {
+                sink(report)
+                result = kIOReturnSuccess
+            } else if let hidDevice {
+                result = IOHIDDeviceSetReport(
+                    hidDevice, kIOHIDReportTypeOutput,
+                    CFIndex(report[0]), report, report.count
+                )
+            } else {
+                result = kIOReturnNotOpen
+            }
+            #else
+            if let hidDevice {
+                result = IOHIDDeviceSetReport(
+                    hidDevice, kIOHIDReportTypeOutput,
+                    CFIndex(report[0]), report, report.count
+                )
+            } else {
+                result = kIOReturnNotOpen
+            }
+            #endif
 
         case .unsupported:
             LogiDebugPanel.log(device: deviceInfo.name, type: .warning, message: "Cannot send: unsupported connection mode")
@@ -1312,34 +1446,36 @@ class LogiDeviceSession {
     private func recordPendingSetControlReportingAck(cid: UInt16, params: [UInt8]) {
         guard params.count >= 5 else { return }
         let targetCID = (UInt16(params[3]) << 8) | UInt16(params[4])
-        pendingSetControlReportingAcks[cid] = PendingSetControlReportingAck(
+        let key = SlotControlKey(slot: deviceIndex, cid: cid)
+        pendingSetControlReportingAcks[key] = PendingSetControlReportingAck(
             flagsByte: params[2],
             targetCID: targetCID,
             expiresAt: Date().addingTimeInterval(Self.pendingSetControlReportingAckTTL)
         )
         #if DEBUG
         LogiTrace.log(
-            "[Session] pending SetReporting ACK cid=\(String(format: "0x%04X", cid)) flags=\(String(format: "0x%02X", params[2])) target=\(String(format: "0x%04X", targetCID))",
+            "[Session] pending SetReporting ACK slot=\(deviceIndex) cid=\(String(format: "0x%04X", cid)) flags=\(String(format: "0x%02X", params[2])) target=\(String(format: "0x%04X", targetCID))",
             device: deviceInfo.name
         )
         #endif
     }
 
     private func consumePendingSetControlReportingAck(_ ack: SetControlReportingAck) -> Bool {
-        guard let pending = pendingSetControlReportingAcks[ack.cid] else {
+        let key = SlotControlKey(slot: deviceIndex, cid: ack.cid)
+        guard let pending = pendingSetControlReportingAcks[key] else {
             #if DEBUG
             LogiTrace.log(
-                "[Session] SetReporting ACK no pending cid=\(String(format: "0x%04X", ack.cid)) flags=\(String(format: "0x%02X", ack.flagsByte)) target=\(String(format: "0x%04X", ack.targetCID))",
+                "[Session] SetReporting ACK no pending slot=\(deviceIndex) cid=\(String(format: "0x%04X", ack.cid)) flags=\(String(format: "0x%02X", ack.flagsByte)) target=\(String(format: "0x%04X", ack.targetCID))",
                 device: deviceInfo.name
             )
             #endif
             return false
         }
         guard Date() <= pending.expiresAt else {
-            pendingSetControlReportingAcks.removeValue(forKey: ack.cid)
+            pendingSetControlReportingAcks.removeValue(forKey: key)
             #if DEBUG
             LogiTrace.log(
-                "[Session] SetReporting ACK pending expired cid=\(String(format: "0x%04X", ack.cid))",
+                "[Session] SetReporting ACK pending expired slot=\(deviceIndex) cid=\(String(format: "0x%04X", ack.cid))",
                 device: deviceInfo.name
             )
             #endif
@@ -1349,16 +1485,16 @@ class LogiDeviceSession {
               pending.targetCID == ack.targetCID else {
             #if DEBUG
             LogiTrace.log(
-                "[Session] SetReporting ACK pending mismatch cid=\(String(format: "0x%04X", ack.cid)) pendingFlags=\(String(format: "0x%02X", pending.flagsByte)) ackFlags=\(String(format: "0x%02X", ack.flagsByte)) pendingTarget=\(String(format: "0x%04X", pending.targetCID)) ackTarget=\(String(format: "0x%04X", ack.targetCID))",
+                "[Session] SetReporting ACK pending mismatch slot=\(deviceIndex) cid=\(String(format: "0x%04X", ack.cid)) pendingFlags=\(String(format: "0x%02X", pending.flagsByte)) ackFlags=\(String(format: "0x%02X", ack.flagsByte)) pendingTarget=\(String(format: "0x%04X", pending.targetCID)) ackTarget=\(String(format: "0x%04X", ack.targetCID))",
                 device: deviceInfo.name
             )
             #endif
             return false
         }
-        pendingSetControlReportingAcks.removeValue(forKey: ack.cid)
+        pendingSetControlReportingAcks.removeValue(forKey: key)
         #if DEBUG
         LogiTrace.log(
-            "[Session] SetReporting ACK consumed cid=\(String(format: "0x%04X", ack.cid)) flags=\(String(format: "0x%02X", ack.flagsByte)) target=\(String(format: "0x%04X", ack.targetCID))",
+            "[Session] SetReporting ACK consumed slot=\(deviceIndex) cid=\(String(format: "0x%04X", ack.cid)) flags=\(String(format: "0x%02X", ack.flagsByte)) target=\(String(format: "0x%04X", ack.targetCID))",
             device: deviceInfo.name
         )
         #endif
@@ -1437,9 +1573,14 @@ class LogiDeviceSession {
         pendingSetControlReportingAcks.removeAll()
     }
 
-    private func cancelDivertReassertion() {
-        divertReassertionWorkItem?.cancel()
-        divertReassertionWorkItem = nil
+    private func cancelDivertReassertion(forSlot slot: UInt8? = nil) {
+        if let slot {
+            divertReassertionWorkItems[slot]?.cancel()
+            divertReassertionWorkItems.removeValue(forKey: slot)
+        } else {
+            divertReassertionWorkItems.values.forEach { $0.cancel() }
+            divertReassertionWorkItems.removeAll()
+        }
     }
 
     private func cancelBLEStandardUndivertGuard() {
@@ -1606,6 +1747,7 @@ class LogiDeviceSession {
 
         pendingSlotPings.insert(slot)
 
+        guard let hidDevice else { return }
         let result = IOHIDDeviceSetReport(
             hidDevice, kIOHIDReportTypeOutput,
             CFIndex(report[0]), report, report.count
@@ -1655,6 +1797,7 @@ class LogiDeviceSession {
             if 4 + i < report.count { report[4 + i] = p }
         }
 
+        guard let hidDevice else { return }
         let result = IOHIDDeviceSetReport(
             hidDevice, kIOHIDReportTypeOutput,
             CFIndex(report[0]), report, report.count
@@ -3833,37 +3976,45 @@ class LogiDeviceSession {
     }
     #endif
 
-    private func scheduleDivertReassertion() {
-        guard divertReassertionWorkItem == nil else { return }
+    private func scheduleDivertReassertion(forSlot slot: UInt8? = nil) {
+        let targetSlot = slot ?? deviceIndex
+        guard divertReassertionWorkItems[targetSlot] == nil else { return }
         let item = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
-            self.divertReassertionWorkItem = nil
-            self.reassertDesiredDiverts()
+            self.divertReassertionWorkItems.removeValue(forKey: targetSlot)
+            self.reassertDesiredDiverts(forSlot: targetSlot)
         }
-        divertReassertionWorkItem = item
+        divertReassertionWorkItems[targetSlot] = item
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.divertReassertionDelay, execute: item)
     }
 
-    private func reassertDesiredDiverts() {
-        guard reprogInitComplete,
-              currentReceiverTargetIsConnected,
-              featureIndex[Self.featureReprogV4] != nil else {
-            #if DEBUG
-            LogiTrace.log(
-                "[Session] reassertDesiredDiverts skipped reprogInit=\(reprogInitComplete) connected=\(currentReceiverTargetIsConnected) hasReprog=\(featureIndex[Self.featureReprogV4] != nil)",
-                device: deviceInfo.name
-            )
-            #endif
-            return
-        }
+    private func reassertDesiredDiverts(forSlot slot: UInt8? = nil) {
+        let targetSlot = slot ?? deviceIndex
+        withScopedSlot(targetSlot) {
+            guard reprogInitComplete,
+                  currentReceiverTargetIsConnected,
+                  featureIndex[Self.featureReprogV4] != nil else {
+                #if DEBUG
+                LogiTrace.log(
+                    "[Session] reassertDesiredDiverts skipped slot=\(targetSlot) reprogInit=\(reprogInitComplete) connected=\(currentReceiverTargetIsConnected) hasReprog=\(featureIndex[Self.featureReprogV4] != nil)",
+                    device: deviceInfo.name
+                )
+                #endif
+                return
+            }
 
-        #if DEBUG
-        LogiTrace.log("[Session] reassertDesiredDiverts recording=\(LogiCenter.shared.isRecording)", device: deviceInfo.name)
-        #endif
-        if let includingPrimaryButtons = LogiCenter.shared.recordingIncludesPrimaryButtons {
-            temporarilyDivertAll(includingPrimaryButtons: includingPrimaryButtons)
-        } else {
-            primeFromRegistry()
+            #if DEBUG
+            LogiTrace.log("[Session] reassertDesiredDiverts slot=\(targetSlot) recording=\(LogiCenter.shared.isRecording)", device: deviceInfo.name)
+            #endif
+            if let includingPrimaryButtons = LogiCenter.shared.recordingIncludesPrimaryButtons {
+                temporarilyDivertCurrentSlot(includingPrimaryButtons: includingPrimaryButtons)
+            } else {
+                let codes = LogiCenter.shared.registry.codesForDevice(
+                    deviceInfo,
+                    alternateDevice: pairedInputDevice(forSlot: targetSlot)
+                )
+                applyUsageToCurrentSlot(codes)
+            }
         }
     }
 
@@ -3961,8 +4112,17 @@ class LogiDeviceSession {
     }
     #endif
 
-    /// 录制模式: 临时 divert 所有 divertable 按键
+    /// 录制模式: 对所有已接管 slot 临时 divert 所有 divertable 按键
     func temporarilyDivertAll(includingPrimaryButtons: Bool) {
+        let targetSlots = managedSlotsForUsageProjection
+        for slot in targetSlots {
+            withScopedSlot(slot) {
+                temporarilyDivertCurrentSlot(includingPrimaryButtons: includingPrimaryButtons)
+            }
+        }
+    }
+
+    private func temporarilyDivertCurrentSlot(includingPrimaryButtons: Bool) {
         guard let idx = featureIndex[Self.featureReprogV4] else { return }
         guard currentReceiverTargetIsConnected else { return }
         let divertable = Set(discoveredControls.filter { $0.isDivertable }.map { $0.cid })
@@ -3975,7 +4135,7 @@ class LogiDeviceSession {
         )
         #if DEBUG
         LogiTrace.log(
-            "[Session] temporarilyDivertAll divertable=\(LogiTrace.cids(divertable)) desired=\(LogiTrace.cids(plan.desired)) toDivert=\(LogiTrace.cids(plan.toDivert)) toUndivert=\(LogiTrace.cids(plan.toUndivert)) beforeLastApplied=\(LogiTrace.cids(lastApplied))",
+            "[Session] temporarilyDivertAll slot=\(deviceIndex) divertable=\(LogiTrace.cids(divertable)) desired=\(LogiTrace.cids(plan.desired)) toDivert=\(LogiTrace.cids(plan.toDivert)) toUndivert=\(LogiTrace.cids(plan.toUndivert)) beforeLastApplied=\(LogiTrace.cids(lastApplied))",
             device: deviceInfo.name
         )
         #endif
@@ -3990,7 +4150,7 @@ class LogiDeviceSession {
         // applyUsage diff (toUndivert = lastApplied - targetCIDs) can correctly
         // compute toUndivert for recording-only HID++ CIDs after recording ends.
         self.lastApplied = plan.desired
-        LogiDebugPanel.log("[\(deviceInfo.name)] Temporarily diverted \(plan.desired.count)/\(divertable.count) controls (recording mode)")
+        LogiDebugPanel.log("[\(deviceInfo.name)] Temporarily diverted \(plan.desired.count)/\(divertable.count) controls (recording mode, slot \(deviceIndex))")
     }
 
     /// 录制结束: 恢复到只 divert 有绑定的状态
@@ -4196,4 +4356,57 @@ class LogiDeviceSession {
             LogiDebugPanel.log("[\(deviceInfo.name)] Unknown Logi action: \(name)")
         }
     }
+
+    #if DEBUG
+    internal func configureSlotForTests(
+        slot: UInt8,
+        reprogFeatureIndex: UInt8 = 0x09,
+        divertableCIDs: [UInt16],
+        activePressedCIDs: Set<UInt16> = [],
+        divertedCIDs: Set<UInt16> = [],
+        wirelessPID: UInt16 = 0,
+        connected: Bool = true
+    ) {
+        var state = slotStates[slot] ?? PerSlotState()
+        state.featureIndex[Self.featureReprogV4] = reprogFeatureIndex
+        state.discoveredControls = divertableCIDs.map {
+            ControlInfo(cid: $0, taskId: 0, flags: 0, isDivertable: true)
+        }
+        state.reprogInitComplete = true
+        state.divertedCIDs = divertedCIDs
+        state.lastApplied = divertedCIDs
+        if !activePressedCIDs.isEmpty {
+            _ = state.buttonStateTracker.update(activeCIDs: activePressedCIDs)
+        }
+        slotStates[slot] = state
+        if connectionMode == .receiver {
+            receiverManagedSlots.insert(slot)
+            if let idx = receiverPairedDevices.firstIndex(where: { $0.slot == slot }) {
+                receiverPairedDevices[idx].isConnected = connected
+                receiverPairedDevices[idx].wirelessPID = wirelessPID
+            } else {
+                var paired = ReceiverPairedDevice(slot: slot)
+                paired.isConnected = connected
+                paired.wirelessPID = wirelessPID
+                receiverPairedDevices.append(paired)
+            }
+        }
+    }
+
+    internal func consumeAckForTests(slot: UInt8, cid: UInt16, flagsByte: UInt8, targetCID: UInt16 = 0) -> Bool {
+        return withScopedSlot(slot) {
+            consumePendingSetControlReportingAck(
+                SetControlReportingAck(cid: cid, flagsByte: flagsByte, targetCID: targetCID)
+            )
+        }
+    }
+
+    internal var remainingSlotCountForTests: Int {
+        return slotStates.count
+    }
+
+    internal func divertedCIDsForSlotForTests(_ slot: UInt8) -> Set<UInt16> {
+        return slotStates[slot]?.divertedCIDs ?? []
+    }
+    #endif
 }

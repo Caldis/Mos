@@ -209,7 +209,23 @@ jobs:
             -only-testing:MosTests/OptionsChangePropagationTests \
             -only-testing:MosTests/OptionsScrollDefaultsTests \
             -only-testing:MosTests/OptionsButtonsLoaderTests \
-            -only-testing:MosTests/ScrollTargetApplicationRulesTests
+            -only-testing:MosTests/OptionsMigrationTests \
+            -only-testing:MosTests/ApplicationPolicyPersistenceTests \
+            -only-testing:MosTests/ApplicationPolicyResolverTests \
+            -only-testing:MosTests/ButtonBindingTests \
+            -only-testing:MosTests/ButtonUtilsCacheTests \
+            -only-testing:MosTests/ButtonCoreLifecycleTests \
+            -only-testing:MosTests/InputProcessorTests \
+            -only-testing:MosTests/ShortcutExecutorOpenTargetTests \
+            -only-testing:MosTests/ScrollActionPortTests \
+            -only-testing:MosTests/ScrollTargetApplicationRulesTests \
+            -only-testing:MosTests/LogiBoundaryEnforcementTests \
+            -only-testing:MosTests/LogiUsageBootstrapTests \
+            -only-testing:MosTests/LogiBridgeDispatchTests \
+            -only-testing:MosTests/UsageRegistryTests \
+            -only-testing:MosTests/UsageRegistryEndToEndTests \
+            -only-testing:MosTests/LogiDivertReconciliationTests \
+            -only-testing:MosTests/LogiTeardownTests
 
       - name: Run headless -O microbench, zero-alloc, stale-frame & postQueue latency audit
         if: needs.lint.outputs.needs_headless_scroll == 'true'

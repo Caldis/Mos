@@ -57,7 +57,7 @@ struct InputDevice: Codable, Equatable {
 
 // MARK: - DeviceFilter
 /// 设备过滤器 - 用于 ButtonBinding 中限制触发设备
-struct DeviceFilter: Codable, Equatable {
+struct DeviceFilter: Codable, Equatable, Hashable {
     let vendorId: UInt16?     // nil = 不限厂商
     let productId: UInt16?    // nil = 不限型号
 

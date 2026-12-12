@@ -135,6 +135,13 @@ final class LogiCenter {
         #endif
         registry.setUsage(source: source, codes: codes)
     }
+    func setUsage(source: UsageSource, requirements: Set<UsageRequirement>) {
+        #if DEBUG
+        let codes = Set(requirements.map { $0.code })
+        LogiTrace.log("[Center] setUsage source=\(source) codes=\(LogiTrace.codes(codes))")
+        #endif
+        registry.setUsage(source: source, requirements: requirements)
+    }
     func usages(of code: UInt16) -> [UsageSource] {
         return registry.usages(of: code)
     }

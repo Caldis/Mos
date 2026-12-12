@@ -229,4 +229,17 @@ final class LogiDivertReconciliationTests: XCTestCase {
         XCTAssertEqual(result.toDivert, [0x00D7])
         XCTAssertEqual(result.toUndivert, [])
     }
+
+    func testNormalUsageProjection_neverDivertsPrimaryMouseButtons() {
+        let target = LogiDeviceSession.targetCIDsForUsageForTests(
+            aggregateMosCodes: [1003, 1004, 1006],  // Left, Right, Back
+            divertableCIDs: [0x0050, 0x0051, 0x0053],
+            transport: .receiver,
+            phase: .normal,
+            policy: LogiButtonDeliveryPolicy(standardMouseButtonsUseNativeEvents: true),
+            deliveryModeForCID: { _ in .hidpp }
+        )
+
+        XCTAssertEqual(target, [0x0053], "Normal-mode usage projection must exclude primary Left/Right CIDs (0x0050, 0x0051)")
+    }
 }

@@ -12,6 +12,7 @@
 | UI / 文案 / 本地化 | `LOCALIZATION.md`, `.agents/docs/quality-gates.md` | `Mos/mul.lproj/Main.xcstrings`, `Mos/Localizable.xcstrings` |
 | 应用滚动适配器 (个别应用的替代滚动输出) | `.agents/docs/scroll-adapters.md`, `.agents/docs/quality-gates.md` | `Mos/ScrollCore/Adapters/*`, `docs/plans/2026-10-12-iphone-mirroring-scroll.md` |
 | 侧键拦截 / 组合键 / 浏览器误导航 | `.agents/docs/testing.md`（输入事件端到端复验） | `scripts/qa/mouse-input-qa.py`, `MosTests/InputProcessorTests.swift` |
+| 分应用策略 / 按键管线 / Schema 迁移 | `.agents/docs/app-policy.md`, `.agents/docs/quality-gates.md` | `Mos/Options/OptionsMigrator.swift`, `Mos/ButtonCore/CompiledButtonPolicy.swift`, `MosTests/ApplicationPolicyResolverTests.swift` |
 | Logi / HID / 真实设备 | `.agents/docs/code-map.md`, `.agents/docs/testing.md`, `.agents/docs/quality-gates.md` | `Mos/Logi/*`, `Mos/Integration/*`, `scripts/qa/lint-logi-boundary.sh` |
 | 准备发布 / 更新 appcast / notarization | `.agents/skills/release-preparation/SKILL.md` | `release/appcast.xml`, `CHANGELOG.md`, `Mos.xcodeproj/project.pbxproj` |
 | 处理社区 PR / 发版后回访 issue | `.agents/skills/community-pr-loop/SKILL.md` | 相关 PR diff、`docs/plans/2026-05-03-logi-ble-hidpp-divert-postmortem.md` |

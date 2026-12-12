@@ -44,4 +44,22 @@ final class UsageRegistryTests: XCTestCase {
         wait(for: [drained], timeout: 1.0)
         XCTAssertEqual(recomputeCount, 1, "3 setUsage in same task should collapse to 1 recompute")
     }
+
+    func testDeviceTargetedUsageRequirements_projectsOnlyToMatchingDevice() {
+        let registry = UsageRegistry(sessionProvider: { [] }, onRecompute: {})
+        let mxMasterFilter = DeviceFilter(vendorId: 0x046D, productId: 0xB034)
+        let mxMaster = InputDevice(vendorId: 0x046D, productId: 0xB034, name: "MX Master 3S")
+        let mxAnywhere = InputDevice(vendorId: 0x046D, productId: 0xB025, name: "MX Anywhere 3")
+
+        registry.setUsage(
+            source: .appButton(key: "/Applications/Xcode.app"),
+            requirements: [
+                UsageRequirement(code: 1006, deviceFilter: mxMasterFilter),
+                UsageRequirement(code: 1000, deviceFilter: nil),
+            ]
+        )
+
+        XCTAssertEqual(registry.codesForDevice(mxMaster), [1000, 1006])
+        XCTAssertEqual(registry.codesForDevice(mxAnywhere), [1000])
+    }
 }

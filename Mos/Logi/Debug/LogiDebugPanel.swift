@@ -1801,7 +1801,8 @@ class LogiDebugPanel: NSObject {
         let hex = report.map { String(format: "%02X", $0) }.joined(separator: " ")
         LogiDebugPanel.log(device: session.deviceInfo.name, type: .tx, message: "TX: \(hex)", rawBytes: report)
 
-        let result = IOHIDDeviceSetReport(session.hidDevice, kIOHIDReportTypeOutput, CFIndex(report[0]), report, report.count)
+        guard let hidDevice = session.hidDevice else { return }
+        let result = IOHIDDeviceSetReport(hidDevice, kIOHIDReportTypeOutput, CFIndex(report[0]), report, report.count)
         if result != kIOReturnSuccess {
             LogiDebugPanel.log(device: session.deviceInfo.name, type: .error,
                                       message: "IOHIDDeviceSetReport failed: \(String(format: "0x%08X", result))")
@@ -1883,7 +1884,8 @@ class LogiDebugPanel: NSObject {
         let hex = report.map { String(format: "%02X", $0) }.joined(separator: " ")
         LogiDebugPanel.log(device: session.deviceInfo.name, type: .tx, message: "TX: \(hex)", rawBytes: report)
 
-        let result = IOHIDDeviceSetReport(session.hidDevice, kIOHIDReportTypeOutput, CFIndex(report[0]), report, report.count)
+        guard let hidDevice = session.hidDevice else { return }
+        let result = IOHIDDeviceSetReport(hidDevice, kIOHIDReportTypeOutput, CFIndex(report[0]), report, report.count)
         if result != kIOReturnSuccess {
             LogiDebugPanel.log(device: session.deviceInfo.name, type: .error,
                                       message: "IOHIDDeviceSetReport failed: \(String(format: "0x%08X", result))")

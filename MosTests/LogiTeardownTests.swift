@@ -1,14 +1,149 @@
 import XCTest
 @testable import Mos_Debug
 
-/// Spec §4.4 / Round 4 M2 — emit `.up` via bridge before clearing per-session
-/// state on each of: teardown, setTargetSlot, rediscoverFeatures, LogiCenter.stop.
-/// Cannot construct LogiDeviceSession easily in unit tests; this case is
-/// covered by Tier 3a real-device test (LogiBridgeDeviceTests, Task 4.4).
 final class LogiTeardownTests: XCTestCase {
-    func test_pathsCovered_byTier3a() {
-        // Smoke marker for the test plan; full coverage is in Tier 3a.
-        XCTAssertTrue(true)
+
+    private var savedBridge: LogiExternalBridge!
+
+    override func setUp() {
+        super.setUp()
+        savedBridge = LogiCenter.shared.externalBridge
+    }
+
+    override func tearDown() {
+        LogiCenter.shared.endKeyRecording()
+        LogiCenter.shared.installBridge(savedBridge)
+        super.tearDown()
+    }
+
+    // MARK: - Multi-slot teardown, usage projection, ACK isolation & recording guard
+
+    func testMultiSlotTeardown_cancelsActiveButtonsAndUndivertsAllManagedSlots() {
+        let fakeBridge = FakeLogiExternalBridge()
+        LogiCenter.shared.installBridge(fakeBridge)
+
+        var sentReports: [[UInt8]] = []
+        let receiverDevice = InputDevice(vendorId: 0x046D, productId: 0xC548, name: "Logi Bolt Receiver")
+        let session = LogiDeviceSession(
+            testingDeviceInfo: receiverDevice,
+            connectionMode: .receiver,
+            initialSlot: 1
+        )
+        session.testingReportSink = { sentReports.append($0) }
+
+        // Seed two managed mice on Slot 1 and Slot 2, both holding Back (0x0053) and diverted.
+        session.configureSlotForTests(
+            slot: 1,
+            divertableCIDs: [0x0053, 0x0056],
+            activePressedCIDs: [0x0053],
+            divertedCIDs: [0x0053],
+            wirelessPID: 0xB034
+        )
+        session.configureSlotForTests(
+            slot: 2,
+            divertableCIDs: [0x0053, 0x0056],
+            activePressedCIDs: [0x0053],
+            divertedCIDs: [0x0053, 0x0056],
+            wirelessPID: 0xB025
+        )
+
+        session.teardown()
+
+        // 1. Both slots must emit explicit cancelButton (NOT physical dispatch) with .cancelDeviceDisconnect
+        let cancelledDevices = fakeBridge.calls.compactMap { call -> RuntimeDeviceID? in
+            if case .cancelButton(let event, let reason) = call {
+                XCTAssertEqual(reason, .cancelDeviceDisconnect)
+                XCTAssertEqual(event.code, 1006)
+                return event.runtimeDeviceID
+            }
+            return nil
+        }
+        XCTAssertEqual(cancelledDevices.count, 2)
+        XCTAssertTrue(cancelledDevices.contains(.hidPP(sessionID: session.sessionID, slot: 1)))
+        XCTAssertTrue(cancelledDevices.contains(.hidPP(sessionID: session.sessionID, slot: 2)))
+
+        // 2. Undivert reports must be sent to BOTH Slot 1 and Slot 2 (report[1] == slot)
+        let undivertTargets: [(slot: UInt8, cid: UInt16)] = sentReports.compactMap { report in
+            guard report.count >= 9, report[2] == 0x09, (report[3] >> 4) == 3 else { return nil }
+            let cid = (UInt16(report[4]) << 8) | UInt16(report[5])
+            let flags = report[6]
+            XCTAssertEqual(flags & 0x01, 0, "Teardown must clear tmpDivert bit")
+            return (slot: report[1], cid: cid)
+        }
+        XCTAssertTrue(undivertTargets.contains(where: { $0.slot == 1 && $0.cid == 0x0053 }))
+        XCTAssertTrue(undivertTargets.contains(where: { $0.slot == 2 && $0.cid == 0x0053 }))
+        XCTAssertTrue(undivertTargets.contains(where: { $0.slot == 2 && $0.cid == 0x0056 }))
+        XCTAssertEqual(session.remainingSlotCountForTests, 0)
+    }
+
+    func testMultiSlotApplyUsage_projectsToAllManagedSlotsAndIsolatesPendingAcks() {
+        let fakeBridge = FakeLogiExternalBridge()
+        LogiCenter.shared.installBridge(fakeBridge)
+
+        var sentReports: [[UInt8]] = []
+        let receiverDevice = InputDevice(vendorId: 0x046D, productId: 0xC548, name: "Logi Bolt Receiver")
+        let session = LogiDeviceSession(
+            testingDeviceInfo: receiverDevice,
+            connectionMode: .receiver,
+            initialSlot: 1
+        )
+        session.testingReportSink = { sentReports.append($0) }
+
+        session.configureSlotForTests(slot: 1, divertableCIDs: [0x0053], wirelessPID: 0xB034)
+        session.configureSlotForTests(slot: 2, divertableCIDs: [0x0053], wirelessPID: 0xB025)
+
+        // Apply Back (1006) across the receiver while inspection cursor stays on Slot 1
+        session.applyUsage([1006])
+
+        XCTAssertEqual(session.divertedCIDsForSlotForTests(1), [0x0053])
+        XCTAssertEqual(session.divertedCIDsForSlotForTests(2), [0x0053])
+
+        let divertedSlots = Set(sentReports.map { $0[1] })
+        XCTAssertEqual(divertedSlots, [1, 2], "applyUsage must project diverts to all managed receiver slots")
+
+        // Pending ACKs must be isolated by SlotControlKey(slot, cid):
+        // consuming Slot 1's ACK must NOT consume Slot 2's pending ACK for the same CID.
+        XCTAssertTrue(session.consumeAckForTests(slot: 1, cid: 0x0053, flagsByte: 0x03))
+        XCTAssertFalse(session.consumeAckForTests(slot: 1, cid: 0x0053, flagsByte: 0x03))
+        XCTAssertTrue(session.consumeAckForTests(slot: 2, cid: 0x0053, flagsByte: 0x03))
+    }
+
+    func testApplyUsage_deferredWhileRecordingInProgress() {
+        let fakeBridge = FakeLogiExternalBridge()
+        LogiCenter.shared.installBridge(fakeBridge)
+
+        var sentReports: [[UInt8]] = []
+        let receiverDevice = InputDevice(vendorId: 0x046D, productId: 0xC548, name: "Logi Bolt Receiver")
+        let session = LogiDeviceSession(
+            testingDeviceInfo: receiverDevice,
+            connectionMode: .receiver,
+            initialSlot: 1
+        )
+        session.testingReportSink = { sentReports.append($0) }
+        session.configureSlotForTests(slot: 1, divertableCIDs: [0x0053, 0x0056])
+
+        LogiCenter.shared.beginKeyRecording(includingPrimaryButtons: false)
+        sentReports.removeAll()
+
+        // Normal usage update during recording must NOT mutate hardware diverts
+        session.applyUsage([1006])
+        XCTAssertTrue(sentReports.isEmpty, "applyUsage must defer hardware writes while key recording is active")
+    }
+
+    func testOwnershipKeysForKnownControls_includesAllSlotsWithDistinctSlotField() {
+        let receiverDevice = InputDevice(vendorId: 0x046D, productId: 0xC548, name: "Logi Bolt Receiver")
+        let session = LogiDeviceSession(
+            testingDeviceInfo: receiverDevice,
+            connectionMode: .receiver,
+            initialSlot: 1
+        )
+        session.configureSlotForTests(slot: 1, divertableCIDs: [0x0053])
+        session.configureSlotForTests(slot: 2, divertableCIDs: [0x0053])
+
+        let keys = session.ownershipKeysForKnownControls()
+        XCTAssertEqual(keys.count, 2)
+        XCTAssertEqual(Set(keys.map { $0.slot }), [1, 2])
+        XCTAssertNotEqual(keys[0], keys[1])
     }
 
     // MARK: - Keyboard interface skip (issue #948)

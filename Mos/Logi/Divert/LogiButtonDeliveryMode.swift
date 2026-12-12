@@ -16,7 +16,24 @@ struct LogiOwnershipKey: Hashable {
     let productId: UInt16
     let name: String
     let transport: LogiTransportIdentity
+    let slot: UInt8
     let cid: UInt16
+
+    init(
+        vendorId: UInt16,
+        productId: UInt16,
+        name: String,
+        transport: LogiTransportIdentity,
+        slot: UInt8 = 0,
+        cid: UInt16
+    ) {
+        self.vendorId = vendorId
+        self.productId = productId
+        self.name = name
+        self.transport = transport
+        self.slot = slot
+        self.cid = cid
+    }
 }
 
 enum LogiButtonDeliveryMode: Equatable {
