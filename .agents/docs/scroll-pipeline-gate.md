@@ -53,8 +53,9 @@ scripts/qa/check-scroll-pipeline.sh --auto
 # 无头 CI 模式 (无需物理显示器, 跑边界检查 + 隔离无签名 Tier 1 + -O 微基准/零分配/代次隔离/队列延迟)
 scripts/qa/check-scroll-pipeline.sh --ci --base origin/master
 
-# 静态滚动热路径架构与安全边界检查
+# 静态滚动热路径架构, 安全边界与 PR 发布卫生检查
 scripts/qa/lint-scroll-boundary.sh
+scripts/qa/lint-pr-hygiene.sh --base origin/master
 
 # 编码迭代中快速仅跑 Tier 1
 scripts/qa/check-scroll-pipeline.sh --tier1-only
@@ -83,5 +84,5 @@ scripts/qa/audit-release-no-test-leak.sh /path/to/Release/Mos.app
 
 - 禁止静默刷新黄金基线: 未经维护者审阅旧/新曲线与指标偏差, 禁止 agent 私自设置 `MOS_UPDATE_GOLDEN=1` 覆盖 `golden-baseline.json` 以换取绿灯
 - 禁止降配敷衍: 禁止传入 `--rounds < 3`, 禁止以 Debug `-Onone` 耗时替代 `-O` 性能结论, 禁止把 `INCONCLUSIVE` 或无唤醒屏幕跳过的结果宣称为通过
-- 并行开发隔离与资源防线: 基准构建通过 `/tmp/mos-scroll-bench.lock` 串行互斥, 报告统一写于 `/tmp/`, 不污染仓库工作区; 报告头必须列明参与本次构建的 `Mos/` dirty 文件. Tier 2 采用 `swiftc -O -whole-module-optimization` 直接编译滚动核心切片 (仅 6–14 个 `ScrollCore` 文件与极薄内存桩, 跳过无关 UI 与重型 SPM 依赖, `nice -n 10` 单版 2–4 秒编完, 产物约 1–2 MB, 零 `DerivedData` 膨胀, 且不影响 `probe()` 正常 QoS 采样)
+- 并行开发隔离与资源防线: 基准构建通过 `/tmp/mos-scroll-bench.lock` 串行互斥, 报告统一写于 `/tmp/`, 不污染仓库工作区; 报告头必须列明参与本次构建的 `Mos/` dirty 文件. Tier 2 采用 `swiftc -O -whole-module-optimization` 直接编译滚动核心切片 (仅 7–16 个 `ScrollCore`/上游切片文件与极薄内存桩, 跳过无关 UI 与重型 SPM 依赖, `nice -n 10` 单版 4–5 秒编完, 产物约 1–2 MB, 零 `DerivedData` 膨胀, 且不影响 `probe()` 正常 QoS 采样; 切片编译失败统一返回 `RC=4` 区分于测试退化)
 - 面向人类的验收交付: 凡触发 Tier 2 门禁的任务, 最终汇报必须附上 10 秒核心指标摘要, 任何超标维度的根因节点与修复说明, 以及交互式可视化报告路径 (`regression-report.html`, 支持并排慢动作手感回放, 多轨联动波形与流水线节点高亮)

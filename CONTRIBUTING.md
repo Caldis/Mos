@@ -80,10 +80,11 @@ Mos is built with Swift 5, AppKit, Xcode, and Swift Package Manager. Match the s
 For code changes, run the relevant build or tests before opening a PR. External contributors without Apple Developer credentials can run the scroll-pipeline gate in an isolated ad-hoc signed `/tmp` DerivedData directory without touching Xcode's default build output:
 
 ```bash
-# Static architecture, hot-path, and zero-leak boundary checks
+# Static architecture, hot-path, PR hygiene, and zero-leak boundary checks
 scripts/qa/lint-agents.sh
 scripts/qa/lint-logi-boundary.sh
 scripts/qa/lint-scroll-boundary.sh
+scripts/qa/lint-pr-hygiene.sh --base origin/master
 
 # Scroll interpolation pipeline regression gate (auto-selects isolated contributor mode when no local signing config exists)
 scripts/qa/check-scroll-pipeline.sh --auto
