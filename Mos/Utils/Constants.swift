@@ -133,7 +133,7 @@ class OPTIONS_SCROLL_DEFAULT: Codable {
     var toggle: ScrollHotkey? = ScrollHotkey(type: .keyboard, code: KeyCode.shiftL) {
         didSet {Options.shared.markChanged(scrollContainer: self)}
     }
-    var block: ScrollHotkey? = ScrollHotkey(type: .keyboard, code: KeyCode.commandL) {
+    var block: ScrollHotkey? = ScrollHotkey(type: .keyboard, code: KeyCode.controlL) {
         didSet {Options.shared.markChanged(scrollContainer: self)}
     }
     var step = 33.6 {

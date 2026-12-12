@@ -540,13 +540,15 @@ final class ScrollCoreHotkeyTests: XCTestCase {
 
             let commandScroll = try makeScrollEvent(flags: .maskCommand)
             ScrollCore.shared.activeVirtualModifierFlagsProvider = { CGEventFlags.maskCommand.rawValue }
-            ScrollCore.shared.reconcileHotkeyStatesForScroll(event: commandScroll, application: nil)
+            let virtualModifiers = ScrollCore.shared.reconcileHotkeyStatesForScroll(event: commandScroll, application: nil)
             XCTAssertFalse(ScrollCore.shared.blockSmooth, "Mos synthetic virtual Command should not trigger scroll block")
+            XCTAssertFalse(PinchGesture.matchesModifiers(virtualModifiers), "A virtual-only Command must not start a pinch")
 
             // Physical Command (untagged) pressed alongside virtual Command must still activate block.
             try sendFlagsChanged(keyCode: KeyCode.commandL, flags: CGEventFlags.maskCommand.rawValue)
-            ScrollCore.shared.reconcileHotkeyStatesForScroll(event: commandScroll, application: nil)
+            let physicalModifiers = ScrollCore.shared.reconcileHotkeyStatesForScroll(event: commandScroll, application: nil)
             XCTAssertTrue(ScrollCore.shared.blockSmooth, "physical Command held alongside virtual Command should trigger scroll block")
+            XCTAssertTrue(PinchGesture.matchesModifiers(physicalModifiers), "Physical Command should still start a pinch")
         }
     }
 

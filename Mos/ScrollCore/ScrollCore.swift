@@ -70,6 +70,7 @@ class ScrollCore: ScrollActionPort {
     private var mosDashActionCount = 0
     private var mosToggleActionCount = 0
     private var mosBlockActionCount = 0
+    private var pinchGesture = PinchGesture()
     // Test seams for live OS state reads during scroll-time hotkey reconciliation.
     var activeVirtualModifierFlagsProvider: () -> UInt64 = { InputProcessor.shared.activeModifierFlags }
     var keyStateProvider: (UInt16) -> Bool = { CGEventSource.keyState(.combinedSessionState, key: $0) }
@@ -111,7 +112,7 @@ class ScrollCore: ScrollActionPort {
         _ = refcon
         // Tap 被系统禁用或重启边界时，强制清理 poster 上下文并失效历史异步帧
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            ScrollPoster.shared.stop(.TrackingEnd)
+            ScrollCore.shared.interruptScrollOutput()
             return Unmanaged.passUnretained(event)
         }
         if type != .scrollWheel {
@@ -172,11 +173,29 @@ class ScrollCore: ScrollActionPort {
         lastScrollTargetRunningApplication = targetRunningApplication
         application = ScrollUtils.shared.getTargetApplication(from: targetRunningApplication)
         let targetAppChanged = application != previousApplication
-        reconcileHotkeyStatesForScroll(
+        let scrollModifiers = reconcileHotkeyStatesForScroll(
             event: event,
             application: application,
             syncPosterShifting: !targetAppChanged
         )
+        if hasVerticalDelta {
+            if PinchGesture.matchesModifiers(scrollModifiers),
+               application != nil || !Options.shared.application.allowlist,
+               let pid = targetRunningApplication?.processIdentifier, pid > 0,
+               let output = pinchGesture.advance(
+                by: scrollEvent.Y.usableValue,
+                at: event.location,
+                to: pid,
+                bundleIdentifier: targetRunningApplication?.bundleIdentifier
+               ) {
+                if output.startsGesture {
+                    ScrollPoster.shared.stop(.TrackingEnd)
+                }
+                ScrollDispatchContext.shared.enqueuePinchEvents(output.events)
+                return nil
+            }
+            endPinchGesture()
+        }
         // 平滑/翻转
         var enableSmooth = false,
             enableSmoothVertical = false,
@@ -335,6 +354,22 @@ class ScrollCore: ScrollActionPort {
         }
     }
 
+    private func endPinchGesture() {
+        if let event = pinchGesture.end() {
+            ScrollDispatchContext.shared.enqueuePinchEvents([event])
+        }
+    }
+
+    func interruptScrollOutput() {
+        interruptPinchGesture()
+        ScrollPoster.shared.stop(.TrackingEnd)
+    }
+
+    private func interruptPinchGesture() {
+        ScrollDispatchContext.shared.invalidatePinchUpdates()
+        endPinchGesture()
+    }
+
     private func updatedActionCount(_ count: Int, isDown: Bool) -> Int {
         if isDown {
             return count + 1
@@ -425,11 +460,12 @@ class ScrollCore: ScrollActionPort {
 
     /// Reconciles CGEventTap hotkey states against the scroll event's live modifier flags and
     /// active non-modifier/mouse holds so dropped or malformed releases cannot latch scroll modes.
+    @discardableResult
     func reconcileHotkeyStatesForScroll(
         event: CGEvent,
         application targetApplication: Application?,
         syncPosterShifting: Bool = true
-    ) {
+    ) -> CGEventFlags {
         let rawScrollModifiers = event.flags.intersection(Self.trackedModifierMasks)
         // Clear any deferred modifier once the scroll event flags no longer contain it.
         deferredCGModifierFlags.formIntersection(rawScrollModifiers)
@@ -480,6 +516,7 @@ class ScrollCore: ScrollActionPort {
         }
         defer { suppressPosterShiftingSync = previousSuppress }
         refreshHotkeyStates(for: targetApplication, useExplicitTarget: true)
+        return effectiveScrollModifiers
     }
 
     private func isCGMouseButtonPressed(_ buttonNumber: UInt16, in pressedMask: Int) -> Bool {
@@ -667,12 +704,16 @@ class ScrollCore: ScrollActionPort {
         _ = proxy
         _ = refcon
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            ScrollCore.shared.interruptPinchGesture()
             ScrollCore.shared.clearCGHotkeyStates()
             return nil
         }
         // 跳过 Mos 合成事件, 避免 executeCustom 的 flagsChanged 误触发 dash/toggle/block
         if event.getIntegerValueField(.eventSourceUserData) == MosEventMarker.syntheticCustom {
             return nil  // listenOnly tap 返回值无影响
+        }
+        if PinchGesture.shouldEnd(on: type, event: event) {
+            ScrollCore.shared.endPinchGesture()
         }
         return ScrollCore.shared.handleHotkeyCGEvent(type: type, event: event)
     }
@@ -767,7 +808,8 @@ class ScrollCore: ScrollActionPort {
     
     // MARK: - 鼠标事件处理
     let mouseLeftEventCallBack: CGEventTapCallBack = { (proxy, type, event, refcon) in
-        // 如果点击左键则停止滚动
+        // 如果点击左键则结束当前手势并停止滚动
+        ScrollCore.shared.interruptPinchGesture()
         ScrollPoster.shared.stop()
         return nil
     }
@@ -788,7 +830,7 @@ class ScrollCore: ScrollActionPort {
                 for: .defaultTap
             )
             scrollEventInterceptor?.onRestart = {
-                ScrollPoster.shared.stop(.TrackingEnd)
+                ScrollCore.shared.interruptScrollOutput()
             }
             hotkeyEventInterceptor = try Interceptor(
                 event: hotkeyEventMask,
@@ -798,6 +840,7 @@ class ScrollCore: ScrollActionPort {
                 for: .listenOnly
             )
             hotkeyEventInterceptor?.onRestart = {
+                ScrollCore.shared.interruptPinchGesture()
                 ScrollCore.shared.clearCGHotkeyStates()
             }
             mouseEventInterceptor = try Interceptor(
@@ -831,6 +874,7 @@ class ScrollCore: ScrollActionPort {
         mosDashActionCount = 0
         mosToggleActionCount = 0
         mosBlockActionCount = 0
+        interruptPinchGesture()
         lastScrollTargetRunningApplication = nil
         nonModifierHotkeyCacheDirty = true
         refreshHotkeyStates()
