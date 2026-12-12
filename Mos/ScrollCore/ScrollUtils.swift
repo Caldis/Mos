@@ -158,13 +158,10 @@ class ScrollUtils {
     // 从 Applications 中取回符合传入的 key 的 Application 对象
     // Key 在 applications 初始化时指定于 Application 中
     func getTargetApplication(from runningApplication: NSRunningApplication?) -> Application? {
-        if let applicationByBundlePath = Options.shared.application.applications.get(by: runningApplication?.bundleURL?.path) {
-            return applicationByBundlePath
-        }
-        if let applicationByExecutablePath = Options.shared.application.applications.get(by: runningApplication?.executableURL?.path) {
-            return applicationByExecutablePath
-        }
-        return nil
+        return ApplicationMatcher.match(
+            runningApplication: runningApplication,
+            in: Options.shared.application.applications
+        )
     }
 
     // MARK: - 远程桌面事件检测

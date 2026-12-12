@@ -768,11 +768,14 @@ class ScrollCore: ScrollActionPort {
     }
 
     private func shouldDeferToMosScrollButtonBinding(_ event: CGEvent) -> Bool {
+        guard ButtonUtils.shared.hasMosScrollBindingsInActivePolicy() else {
+            return false
+        }
         let inputEvent = InputEvent(fromCGEvent: event)
-        return ButtonUtils.shared.getBestMatchingBinding(
-            for: inputEvent,
-            where: { ShortcutExecutor.isMosScrollActionIdentifier($0.systemShortcutName) }
-        ) != nil
+        guard let winner = ButtonUtils.shared.resolveWinningBinding(for: inputEvent) else {
+            return false
+        }
+        return ShortcutExecutor.isMosScrollActionIdentifier(winner.systemShortcutName)
     }
     
     // MARK: - 鼠标事件处理

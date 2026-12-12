@@ -124,9 +124,9 @@ class InputProcessor: ModifierFlagsProviding {
             return .passthrough
         }
 
-        // Down 事件: 完整匹配 (type + code + modifiers + deviceFilter)
+        // Down 事件: 统一优先级解析唯一获胜绑定 (type + code + modifiers + deviceFilter)
         let key = TriggerKey(type: event.type, code: event.code)
-        guard let binding = ButtonUtils.shared.getBestMatchingBinding(for: event) else {
+        guard let binding = ButtonUtils.shared.resolveWinningBinding(for: event) else {
             return .passthrough
         }
         guard let action = ShortcutExecutor.shared.resolveAction(

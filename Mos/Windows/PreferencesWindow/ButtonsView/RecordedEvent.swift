@@ -243,7 +243,8 @@ struct RecordedEvent: Codable, Equatable {
     static func == (lhs: RecordedEvent, rhs: RecordedEvent) -> Bool {
         return lhs.type == rhs.type &&
                lhs.code == rhs.code &&
-               lhs.modifiers == rhs.modifiers
+               lhs.modifiers == rhs.modifiers &&
+               lhs.deviceFilter == rhs.deviceFilter
     }
 }
 

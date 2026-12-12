@@ -191,6 +191,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ShortcutExecutor.shared.modifierFlagsProvider = InputProcessor.shared
         LogiUsageBootstrap.installOptionsObservers()
         LogiUsageBootstrap.refreshAll()
+        FrontmostApplicationTracker.shared.start()
         InputPermissionMonitor.shared.start()
         UpdateManager.shared.scheduleCheckOnAppStartIfNeeded()
     }
@@ -222,6 +223,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque(), tccChange, nil
         )
         InputPermissionMonitor.shared.stop()
+        FrontmostApplicationTracker.shared.stop()
         LogiCenter.shared.stop()
         ScrollCore.shared.disable()
         ButtonCore.shared.disable()

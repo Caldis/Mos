@@ -241,7 +241,10 @@ extension PreferencesApplicationViewController: NSMenuDelegate {
             guard runningApplication.activationPolicy == .regular else { continue }
             let icon = Utils.getApplicationIcon(fromPath: runningApplication.bundleURL?.path)
             let name = Utils.getApplicationName(fromPath: runningApplication.executableURL?.path)
-            let isExist = ScrollUtils.shared.getTargetApplication(from: runningApplication) !== nil
+            let isExist = ApplicationMatcher.match(
+                runningApplication: runningApplication,
+                in: Options.shared.application.applications
+            ) !== nil
             Utils.addMenuItem(
                 to: runningAndInstalledMenuChildrenContainer,
                 title: name,

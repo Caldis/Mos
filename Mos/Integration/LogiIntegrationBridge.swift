@@ -26,15 +26,13 @@ final class LogiIntegrationBridge: LogiExternalBridge {
             return .consumed
         }
 
-        // Probe for logi* binding; the session executes the action so the
-        // hardware action stays scoped to the originating device (no global
-        // activeBindings registration).
+        // Resolve ONE overall winner across all action types so a lower-priority
+        // logi* binding never hijacks a higher-priority generic binding (e.g. Cmd+Back -> custom
+        // beating base Back -> logiSmartShiftToggle).
         if event.phase == .down,
-           let binding = ButtonUtils.shared.getBestMatchingBinding(
-               for: event,
-               where: { $0.systemShortcutName.hasPrefix("logi") }
-           ) {
-            return .logiAction(name: binding.systemShortcutName)
+           let winner = ButtonUtils.shared.resolveWinningBinding(for: event),
+           winner.systemShortcutName.hasPrefix("logi") {
+            return .logiAction(name: winner.systemShortcutName)
         }
 
         // Generic binding via InputProcessor (covers up phase + non-Logi

@@ -154,6 +154,7 @@ class ShortcutExecutor {
         // 发送按键按下事件
         if let keyDown = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true) {
             keyDown.flags = CGEventFlags(rawValue: flags)
+            keyDown.setIntegerValueField(.eventSourceUserData, value: MosEventMarker.syntheticCustom)
             postKeyboardEvent(keyDown)
         }
 
@@ -162,6 +163,7 @@ class ShortcutExecutor {
             if preserveFlagsOnKeyUp {
                 keyUp.flags = CGEventFlags(rawValue: flags)
             }
+            keyUp.setIntegerValueField(.eventSourceUserData, value: MosEventMarker.syntheticCustom)
             postKeyboardEvent(keyUp)
         }
     }
@@ -272,9 +274,14 @@ class ShortcutExecutor {
             return .mosScroll(role: scrollAction.role)
         }
         if shortcutName.hasPrefix("logi") {
+            guard SystemShortcut.getShortcut(named: shortcutName) != nil else { return nil }
             return .logiAction(identifier: shortcutName)
         }
         guard !shortcutName.isEmpty else { return nil }
+        guard SystemShortcut.getShortcut(named: shortcutName) != nil ||
+              SystemShortcut.resolveSystemShortcut(shortcutName) != nil else {
+            return nil
+        }
         return .systemShortcut(identifier: shortcutName)
     }
 
