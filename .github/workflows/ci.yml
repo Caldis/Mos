@@ -3,8 +3,29 @@ name: Mos CI
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'Mos/**'
+      - 'MosTests/**'
+      - 'Mos.xcodeproj/**'
+      - 'Config/**'
+      - 'PlugIns/**'
+      - 'scripts/qa/**'
+      - 'website/lib/kb/cli-schema.json'
+      - '.agents/**'
+      - '.github/workflows/ci.yml'
   push:
     branches: [master]
+    paths:
+      - 'Mos/**'
+      - 'MosTests/**'
+      - 'Mos.xcodeproj/**'
+      - 'Config/**'
+      - 'PlugIns/**'
+      - 'scripts/qa/**'
+      - 'website/lib/kb/cli-schema.json'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,10 +35,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Build, Scroll Gate & Zero-Leak Audit (macOS)
-    runs-on: macos-15
-    timeout-minutes: 25
+  lint:
+    name: Static Linters & Change Routing (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base_ref: ${{ steps.base.outputs.ref }}
+      needs_macos_build: ${{ steps.route.outputs.needs_macos_build }}
+      needs_headless_scroll: ${{ steps.route.outputs.needs_headless_scroll }}
+      needs_release_audit: ${{ steps.route.outputs.needs_release_audit }}
 
     steps:
       - name: Checkout repository
@@ -42,14 +68,7 @@ jobs:
           git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null
           echo "ref=$BASE_SHA" >> "$GITHUB_OUTPUT"
 
-      - name: Verify Mos target deployment target remains macOS 10.13
-        shell: bash
-        run: |
-          TARGET_VER="$(xcodebuild -project Mos.xcodeproj -target Mos -configuration Release -showBuildSettings 2>/dev/null | awk -F' = ' '/MACOSX_DEPLOYMENT_TARGET =/{print $2; exit}')"
-          echo "Mos target MACOSX_DEPLOYMENT_TARGET=$TARGET_VER"
-          test "$TARGET_VER" = "10.13"
-
-      - name: Run repository & boundary linters
+      - name: Run repository, boundary & PR hygiene linters
         shell: bash
         run: |
           scripts/qa/lint-agents.sh
@@ -82,14 +101,103 @@ jobs:
             exit "$HYGIENE_RC"
           fi
 
+      - name: Route macOS build steps from changed files
+        id: route
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "needs_macos_build=true" >> "$GITHUB_OUTPUT"
+            echo "needs_headless_scroll=true" >> "$GITHUB_OUTPUT"
+            echo "needs_release_audit=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED="$(git diff --no-renames --name-only "${{ steps.base.outputs.ref }}" --)"
+          NEEDS_MACOS="false"
+          NEEDS_SCROLL="false"
+          NEEDS_RELEASE="false"
+          while IFS= read -r f; do
+            [[ -z "$f" ]] && continue
+            case "$f" in
+              Mos/*|MosTests/*|Mos.xcodeproj/*|Config/*|PlugIns/*|\
+              scripts/qa/scroll-pipeline/*|scripts/qa/scroll-pipeline-benchmark.py|\
+              scripts/qa/check-scroll-pipeline.sh|scripts/qa/audit-release-no-test-leak.sh|\
+              website/lib/kb/cli-schema.json|.github/workflows/ci.yml)
+                NEEDS_MACOS="true"
+                ;;
+            esac
+            case "$f" in
+              Mos/ScrollCore/*|Mos/AppDelegate.swift|Mos/Utils/Constants.swift|Mos/Utils/EnhanceArray.swift|\
+              scripts/qa/scroll-pipeline/*|scripts/qa/scroll-pipeline-benchmark.py|\
+              scripts/qa/check-scroll-pipeline.sh|.github/workflows/ci.yml)
+                NEEDS_SCROLL="true"
+                ;;
+            esac
+            case "$f" in
+              Mos/*|Mos.xcodeproj/*|Config/*|PlugIns/*|\
+              scripts/qa/audit-release-no-test-leak.sh|.github/workflows/ci.yml)
+                NEEDS_RELEASE="true"
+                ;;
+            esac
+          done <<< "$CHANGED"
+          echo "Routing: macos=$NEEDS_MACOS scroll=$NEEDS_SCROLL release=$NEEDS_RELEASE"
+          echo "needs_macos_build=$NEEDS_MACOS" >> "$GITHUB_OUTPUT"
+          echo "needs_headless_scroll=$NEEDS_SCROLL" >> "$GITHUB_OUTPUT"
+          echo "needs_release_audit=$NEEDS_RELEASE" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Build, Scroll Gate & Zero-Leak Audit (macOS)
+    needs: lint
+    if: >-
+      needs.lint.outputs.needs_macos_build == 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: macos-26
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ensure Xcode 26+ (Swift 6.2+) is active
+        shell: bash
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          CURRENT_MAJOR="$(xcodebuild -version | awk '/^Xcode /{split($2,a,"."); print a[1]}')"
+          if [[ -z "$CURRENT_MAJOR" || "$CURRENT_MAJOR" -lt 26 ]]; then
+            BEST_XCODE="$(ls -d /Applications/Xcode_2*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [[ -n "$BEST_XCODE" ]]; then
+              sudo xcode-select -s "$BEST_XCODE"
+            fi
+          fi
+          xcodebuild -version
+
+      - name: Cache SwiftPM source packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mos-spm-cache
+          key: spm-macos26-${{ hashFiles('Mos.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            spm-macos26-
+
+      - name: Verify Mos target deployment target remains macOS 10.13
+        shell: bash
+        run: |
+          TARGET_VER="$(xcodebuild -project Mos.xcodeproj -target Mos -configuration Release -showBuildSettings 2>/dev/null | awk -F' = ' '/MACOSX_DEPLOYMENT_TARGET =/{print $2; exit}')"
+          echo "Mos target MACOSX_DEPLOYMENT_TARGET=$TARGET_VER"
+          test "$TARGET_VER" = "10.13"
+
       - name: Build Debug (ad-hoc isolated) & run Tier 1 scroll + CLI/Options parity tests
         shell: bash
         run: |
           unset MOS_UPDATE_GOLDEN TEST_RUNNER_MOS_UPDATE_GOLDEN
+          mkdir -p "$RUNNER_TEMP/mos-spm-cache"
+          MOS_SPM_PACKAGES_DIR="$RUNNER_TEMP/mos-spm-cache" \
           MOS_SCROLL_ISOLATED_DERIVED="$RUNNER_TEMP/mos-tier1-derived" \
-            scripts/qa/check-scroll-pipeline.sh --tier1-only --contributor --base "${{ steps.base.outputs.ref }}"
+            scripts/qa/check-scroll-pipeline.sh --tier1-only --contributor --base "${{ needs.lint.outputs.base_ref }}"
           xcodebuild -scheme Debug -destination 'platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/mos-tier1-derived" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/mos-spm-cache" \
             DEVELOPMENT_TEAM="" \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
@@ -104,17 +212,21 @@ jobs:
             -only-testing:MosTests/ScrollTargetApplicationRulesTests
 
       - name: Run headless -O microbench, zero-alloc, stale-frame & postQueue latency audit
+        if: needs.lint.outputs.needs_headless_scroll == 'true'
         shell: bash
         run: |
           python3 scripts/qa/scroll-pipeline-benchmark.py headless \
-            --baseline "${{ steps.base.outputs.ref }}" \
+            --baseline "${{ needs.lint.outputs.base_ref }}" \
             --out "$RUNNER_TEMP/mos-headless-gate"
 
       - name: Build Release & audit zero test/benchmark symbol leak
+        if: needs.lint.outputs.needs_release_audit == 'true'
         shell: bash
         run: |
+          mkdir -p "$RUNNER_TEMP/mos-spm-cache"
           xcodebuild -scheme Debug -configuration Release -destination 'platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/mos-release-audit" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/mos-spm-cache" \
             DEVELOPMENT_TEAM="" \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_ALLOWED=NO \
