@@ -87,7 +87,7 @@ final class ScrollDispatchContext {
         os_unfair_lock_lock(&lock)
         state.eventTemplate = template
         state.targetPID = pid
-        state.updatedAt = CFAbsoluteTimeGetCurrent()
+        state.updatedAt = CACurrentMediaTime()
         state.route = route
         if let sink = route.sink { state.lastSink = sink }
         os_unfair_lock_unlock(&lock)
@@ -220,7 +220,7 @@ final class ScrollDispatchContext {
         os_unfair_lock_lock(&lock)
         defer { os_unfair_lock_unlock(&lock) }
         let validGeneration = snapshot.generation == state.generation
-        let validTTL = CFAbsoluteTimeGetCurrent() - snapshot.capturedAt <= eventTTL
+        let validTTL = CACurrentMediaTime() - snapshot.capturedAt <= eventTTL
         if validGeneration && validTTL && mayBeginGestureSeries { state.mayHaveGestureSeries = true }
 #if DEBUG
         if !validGeneration {

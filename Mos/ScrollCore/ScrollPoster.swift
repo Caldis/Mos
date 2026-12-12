@@ -50,6 +50,17 @@ class ScrollPoster {
     private var clockRevision: UInt64 = 0
     private var inputRevision: UInt64 = 0
     private var frameStopScheduled = false
+    // Frame-clock watchdog. A CVDisplayLink can report "running" without ever calling back
+    // (after wake or a display change); wheel input would then be swallowed with nothing posted.
+    // lastTickTime is written by the clock thread under stateLock; the rest is main-thread state.
+    private var lastTickTime: CFTimeInterval = 0.0
+    private var sessionStartTime: CFTimeInterval = 0.0
+    private var sessionSerial: UInt64 = 0
+    private var displayLinkStallCount = 0
+    private var displayLinkRetryAfter: CFTimeInterval = 0.0
+    var firstFrameTimeout: CFTimeInterval = 0.12
+    var stallTimeout: CFTimeInterval = 0.25
+    var displayLinkRetryDelay: CFTimeInterval = 30.0
     // 滚动数据
     private var current = (y: 0.0, x: 0.0)  // 当前滚动距离
     private var delta = (y: 0.0, x: 0.0)  // 滚动方向记录
@@ -86,6 +97,9 @@ class ScrollPoster {
         if clock.isAvailable { return true }
         return !clockSessionActive && requestedClockKind != .displayLink
     }
+    /// True while a frame clock session is consuming wheel input. When the session could not start,
+    /// the caller must let the original event through instead of swallowing it.
+    var ownsInput: Bool { clockSessionActive }
 }
 
 // MARK: - 滚动数据更新控制
@@ -110,20 +124,16 @@ extension ScrollPoster {
         // 更新滚动配置
         self.duration = duration
         // 更新滚动数据
-        if y*delta.y > 0 {
-            buffer.y += y * speed * amplification
-        } else {
-            buffer.y = y * speed * amplification
-            current.y = 0.0
-        }
-        if x*delta.x > 0 {
-            buffer.x += x * speed * amplification
-        } else {
-            buffer.x = x * speed * amplification
-            current.x = 0.0
-        }
-        delta = (y: y, x: x)
-        let now = CFAbsoluteTimeGetCurrent()
+        // Reset an axis only when it reverses. An event with no movement on this axis
+        // (e.g. thumb-wheel input while the main wheel animates) must not drop its pending distance.
+        let axisY = Self.accumulateAxis(input: y * speed * amplification, previousDirection: delta.y, buffer: buffer.y, current: current.y)
+        let axisX = Self.accumulateAxis(input: x * speed * amplification, previousDirection: delta.x, buffer: buffer.x, current: current.x)
+        buffer = (y: axisY.buffer, x: axisX.buffer)
+        current = (y: axisY.current, x: axisX.current)
+        if axisY.reversed { filter.resetAxis(y: true, x: false) }
+        if axisX.reversed { filter.resetAxis(y: false, x: true) }
+        delta = (y: y != 0 ? y : delta.y, x: x != 0 ? x : delta.x)
+        let now = CACurrentMediaTime()
         let interval = lastManualEventTime > 0.0 ? now - lastManualEventTime : nil
         let separatedByTime = interval == nil ? true : interval! >= manualSeparationThreshold
         let phase = ScrollPhase.shared.phase
@@ -193,6 +203,7 @@ extension ScrollPoster {
     }
 
     var frameClockKindForTests: ScrollFrameClockKind { clock.kind }
+    var requestedClockKindForTests: ScrollFrameClockKind { requestedClockKind }
     var selectedDisplayForTests: ScrollDisplayLayout.Display? { cachedDisplayLayout?.lastDisplay }
 
     func recordSkippedSyntheticEvent() {
@@ -230,12 +241,17 @@ extension ScrollPoster {
     }
     // 启动事件发送器
     func tryStart() {
-        if !clockSessionActive {
+        let wasActive = clockSessionActive
+        if !wasActive {
             selectClockForSession()
             configureFrameRateForSession()
+        } else if displayClockHasStalled() {
+            useFixedClockAfterDisplayLinkStall()
+            return
         }
         if clock.start() {
             clockSessionActive = true
+            if !wasActive { beginSessionWatch() }
         } else if clock.kind == .screen {
             useFixedClockAfterScreenFailure()
         } else {
@@ -307,6 +323,9 @@ extension ScrollPoster {
     }
     func invalidateDisplayLayout() {
         cachedDisplayLayout = nil
+        // Displays changed or woke up: give the display link a fresh chance.
+        displayLinkStallCount = 0
+        displayLinkRetryAfter = 0.0
     }
 
     // 重建帧时钟 (带冷却期), 显示器参数变化时调用
@@ -353,7 +372,8 @@ private extension ScrollPoster {
         if let clockOverride = clockOverride {
             return clockOverride == .screen && screenClockUnavailable ? .fixedRate : clockOverride
         }
-        return .displayLink
+        // Repeated stalls: stay on the timer for a while instead of stalling every new session.
+        return CACurrentMediaTime() < displayLinkRetryAfter ? .fixedRate : .displayLink
     }
 
     func configureFrameRateForSession() {
@@ -382,6 +402,54 @@ private extension ScrollPoster {
     func useFixedClockAfterScreenFailure() {
         guard clock.kind == .screen else { return }
         markScreenClockUnavailable()
+        installClock(makeFixedClock())
+        clockSessionActive = clock.start()
+        if !clockSessionActive { reset() }
+    }
+
+    // MARK: Frame-clock watchdog (main thread)
+
+    func lastTick() -> CFTimeInterval {
+        os_unfair_lock_lock(&stateLock)
+        defer { os_unfair_lock_unlock(&stateLock) }
+        return lastTickTime
+    }
+
+    func beginSessionWatch() {
+        sessionSerial &+= 1
+        sessionStartTime = CACurrentMediaTime()
+        os_unfair_lock_lock(&stateLock)
+        lastTickTime = 0.0
+        os_unfair_lock_unlock(&stateLock)
+        guard clock.kind == .displayLink else { return }
+        let serial = sessionSerial
+        DispatchQueue.main.asyncAfter(deadline: .now() + firstFrameTimeout) { [weak self] in
+            guard let self = self, self.clockSessionActive, self.sessionSerial == serial,
+                  self.clock.kind == .displayLink else { return }
+            if self.lastTick() > 0.0 {
+                self.displayLinkStallCount = 0
+            } else {
+                self.useFixedClockAfterDisplayLinkStall()
+            }
+        }
+    }
+
+    /// A wheel event arrived while the session is active: the display link must have ticked recently.
+    func displayClockHasStalled() -> Bool {
+        guard clock.kind == .displayLink else { return false }
+        return CACurrentMediaTime() - max(lastTick(), sessionStartTime) > stallTimeout
+    }
+
+    /// Keeps the pending distance and finishes this session on the timer. The next session
+    /// builds a fresh display link, which is what cures a zombie link.
+    func useFixedClockAfterDisplayLinkStall() {
+        guard clock.kind == .displayLink else { return }
+        displayLinkStallCount += 1
+        if displayLinkStallCount >= 2 {
+            displayLinkRetryAfter = CACurrentMediaTime() + displayLinkRetryDelay
+            displayLinkStallCount = 0
+        }
+        NSLog("ScrollPoster: display link produced no frames, finishing this scroll on the 60 Hz timer")
         installClock(makeFixedClock())
         clockSessionActive = clock.start()
         if !clockSessionActive { reset() }
@@ -433,7 +501,12 @@ private extension ScrollPoster {
     func processing(_ tick: FrameTick, clockRevision: UInt64) {
         var pendingStopPhase: Phase?
         os_unfair_lock_lock(&stateLock)
-        guard self.clockRevision == clockRevision, !frameStopScheduled else {
+        guard self.clockRevision == clockRevision else {
+            os_unfair_lock_unlock(&stateLock)
+            return
+        }
+        lastTickTime = tick.timestamp
+        guard !frameStopScheduled else {
             os_unfair_lock_unlock(&stateLock)
             return
         }
@@ -453,7 +526,7 @@ private extension ScrollPoster {
         let filledValue = filter.fill(with: frame, timing: timing)
         // 变换滚动结果，将滤波后的插值映射到当前姿态（考虑灵敏度、方向等因素）
         let shiftedValue = shift(with: filledValue)
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = CACurrentMediaTime()
         // 检测是否已经超过手动输入的持续时间阈值，准备结束手动阶段
         if !manualInputEnded && lastManualEventTime > 0.0 && now - lastManualEventTime > manualContinuationThreshold {
             let endPlan = ScrollPhase.shared.onManualInputEnded()
@@ -581,8 +654,10 @@ private extension ScrollPoster {
             snapshot.event.setDoubleValueField(.scrollWheelEventScrollPhase, value: currentPhaseValues.scroll)
             snapshot.event.setDoubleValueField(.scrollWheelEventMomentumPhase, value: currentPhaseValues.momentum)
         }
-        snapshot.event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: v.y)
-        snapshot.event.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: v.x)
+        // The template is a copy of the physical wheel event and still carries its line delta.
+        // Rewrite all three delta groups so apps reading line or fixed-point deltas see this frame.
+        // Writing the line delta recomputes the others (1 line = 8 px), so it must go first.
+        Self.writeDeltaFields(snapshot.event, y: v.y, x: v.x)
         // 是否连续滚动: 始终为 1.0
         snapshot.event.setDoubleValueField(.scrollWheelEventIsContinuous, value: 1.0)
         if let sender = config.trackpadSender {
@@ -603,10 +678,36 @@ private extension ScrollPoster {
 
     func postFrame(_ delta: (y: Double, x: Double)) {
         guard let snapshot = dispatchContext.preparePostingSnapshot() else { return }
-        if config.normalizesTiming, case .process = snapshot.route {
+        // PointDelta only stores integers (the system truncates toward zero), so carry the
+        // fractional remainder across frames regardless of timing normalization.
+        if case .process = snapshot.route {
             post(snapshot, pointAccumulator.quantize(delta, for: snapshot.targetPID))
         } else {
             post(snapshot, delta)
         }
+    }
+}
+
+// MARK: - Pure helpers (internal for tests)
+extension ScrollPoster {
+    /// Pure per-axis accumulation for a new wheel input.
+    /// - Same direction: add to the target. - No movement on this axis: keep the animation as is.
+    /// - New or reversed direction: restart the axis from the new input.
+    static func accumulateAxis(input: Double, previousDirection: Double, buffer: Double, current: Double)
+        -> (buffer: Double, current: Double, reversed: Bool) {
+        if input == 0 { return (buffer, current, false) }
+        if input * previousDirection > 0 { return (buffer + input, current, false) }
+        return (input, 0.0, previousDirection != 0)
+    }
+
+    /// Writes line, point and fixed-point deltas consistently (same order as PhasedTrackpadOutput).
+    static func writeDeltaFields(_ event: CGEvent, y: Double, x: Double) {
+        let pointY = Int64(y.rounded(.towardZero)), pointX = Int64(x.rounded(.towardZero))
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: pointY.signum())
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: pointX.signum())
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: pointY)
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: pointX)
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Double(pointY) / 10)
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: Double(pointX) / 10)
     }
 }

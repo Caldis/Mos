@@ -476,7 +476,7 @@ final class ScrollCoreHotkeyTests: XCTestCase {
             let cleanScroll = try makeScrollEvent(flags: [])
             let firstResult = ScrollCore.shared.handleScroll(cleanScroll, route: .standard)
             XCTAssertFalse(ScrollCore.shared.blockSmooth)
-            if ScrollPoster.shared.isAvailable {
+            if ScrollPoster.shared.isAvailable && ScrollPoster.shared.ownsInput {
                 XCTAssertNil(firstResult, "first mouse scroll after dropped Command release should be smoothed")
             }
 

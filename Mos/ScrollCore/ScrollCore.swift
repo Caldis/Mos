@@ -112,6 +112,10 @@ class ScrollCore: ScrollActionPort {
         // Tap 被系统禁用或重启边界时，强制清理 poster 上下文并失效历史异步帧
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             ScrollPoster.shared.stop(.TrackingEnd)
+            // Without this the wheel falls back to unsmoothed scrolling until the 1 s keeper notices.
+            if type == .tapDisabledByTimeout {
+                ScrollCore.shared.scrollEventInterceptor?.handleTimeout()
+            }
             return Unmanaged.passUnretained(event)
         }
         if type != .scrollWheel {
@@ -280,7 +284,9 @@ class ScrollCore: ScrollActionPort {
             return Unmanaged.passUnretained(event)
         }
 
-        if shouldSmoothAny && ScrollPoster.shared.isAvailable {
+        // Swallow the wheel event only when a frame clock session took it over. If the clock
+        // could not start (e.g. display link rebuild cooldown), let the original event scroll.
+        if shouldSmoothAny && ScrollPoster.shared.isAvailable && ScrollPoster.shared.ownsInput {
             return nil
         }
         if let sink = adapterSink {

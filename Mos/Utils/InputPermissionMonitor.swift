@@ -12,7 +12,8 @@ final class InputPermissionMonitor {
     private let sample: () -> Bool
     private let notificationCenter: NotificationCenter
     private let scheduler = DispatchQueue(label: "com.caldis.Mos.permission-scheduler", qos: .userInitiated)
-    private let worker = DispatchQueue(label: "com.caldis.Mos.permission-probe", qos: .utility)
+    // .userInitiated: a probe delayed past the lease under load tears down all input services.
+    private let worker = DispatchQueue(label: "com.caldis.Mos.permission-probe", qos: .userInitiated)
     private var currentRun: Run?
     // Includes a Quartz call still returning from a previous session.
     private var checking = false
@@ -46,7 +47,9 @@ final class InputPermissionMonitor {
     func start() {
         scheduler.sync {
             guard currentRun == nil else { return }
-            let timer = DispatchSource.makeTimerSource(queue: scheduler)
+            // .strict: a timer deferred by App Nap or coalescing past the 1.25 s lease margin
+            // would expire the lease and tear down every input service.
+            let timer = DispatchSource.makeTimerSource(flags: .strict, queue: scheduler)
             let run = Run(timer: timer, now: ProcessInfo.processInfo.systemUptime, leaseDuration: gate.leaseDuration)
             currentRun = run
             timer.setEventHandler { [weak self, weak run] in
