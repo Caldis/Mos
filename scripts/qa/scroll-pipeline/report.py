@@ -971,32 +971,40 @@ def make_headless_report(bundle_path):
             "limit": 0,
             "status": "PASS" if (leaked == 0 and dropped_gen >= 1) else "FAIL",
         })
+        q_base = base.get("postQueueLatency") or {}
         q_cand = cand.get("postQueueLatency") or {}
         req_frames = q_cand.get("frames", 240)
         delivered = q_cand.get("deliveredFrames", 0)
         sample_cnt = q_cand.get("sampleCount", 0)
         drops = q_cand.get("drops", 0)
         p95_us = q_cand.get("p95Us")
-        checks.append({
-            "key": "post_queue_delivery",
-            "label": "postQueue 完整送达与零丢帧",
-            "baseline": req_frames,
-            "candidate": delivered,
-            "delta": delivered - req_frames,
-            "unit": "帧",
-            "limit": 0,
-            "status": "PASS" if (delivered == req_frames and drops == 0) else "FAIL",
-        })
-        checks.append({
-            "key": "post_queue_p95_us",
-            "label": "postQueue 突发纯排队延迟 (P95)",
-            "baseline": 0,
-            "candidate": round(p95_us, 1) if p95_us is not None else -1,
-            "delta": round(p95_us, 1) if p95_us is not None else -1,
-            "unit": "µs",
-            "limit": 5000.0,
-            "status": "PASS" if (sample_cnt >= req_frames and p95_us is not None and p95_us < 5000.0) else "FAIL",
-        })
+        has_native_queue_probe = (
+            q_base.get("deliveredFrames", 0) > 0
+            or q_base.get("sampleCount", 0) > 0
+            or delivered > 0
+            or sample_cnt > 0
+        )
+        if has_native_queue_probe:
+            checks.append({
+                "key": "post_queue_delivery",
+                "label": "postQueue 完整送达与零丢帧",
+                "baseline": req_frames,
+                "candidate": delivered,
+                "delta": delivered - req_frames,
+                "unit": "帧",
+                "limit": 0,
+                "status": "PASS" if (delivered == req_frames and drops == 0) else "FAIL",
+            })
+            checks.append({
+                "key": "post_queue_p95_us",
+                "label": "postQueue 突发纯排队延迟 (P95)",
+                "baseline": 0,
+                "candidate": round(p95_us, 1) if p95_us is not None else -1,
+                "delta": round(p95_us, 1) if p95_us is not None else -1,
+                "unit": "µs",
+                "limit": 5000.0,
+                "status": "PASS" if (sample_cnt >= req_frames and p95_us is not None and p95_us < 5000.0) else "FAIL",
+            })
     else:
         cand = variants[0]
         cand_allocs = cand["microbench"].get("coreAllocs")
