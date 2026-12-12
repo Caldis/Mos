@@ -1219,4 +1219,173 @@ final class ScrollPipelineRegressionTests: XCTestCase {
         XCTAssertFalse(clock.isRunning, "rebuild() on an idle DisplayLinkFrameClock must NOT start spinning the clock")
         clock.stop()
     }
+
+    // MARK: - 测试 10: 普通 .process 路由 CGEvent 全三组 delta 字段、合成标记与模板复用隔离契约 (短板 D)
+
+    @MainActor
+    func testDeliveredCGEventFieldContractAcrossProcessRouteAndTemplateReuse() throws {
+        struct CapturedFieldRow {
+            let pid: pid_t
+            let lineY: Int64
+            let lineX: Int64
+            let pointY: Double
+            let pointX: Double
+            let fixedY: Double
+            let fixedX: Double
+            let isContinuous: Double
+            let isSynthetic: Bool
+            let scrollPhase: Double
+            let momentumPhase: Double
+            let sender: Int64
+        }
+
+        let context = ScrollDispatchContext()
+        var now: CFTimeInterval = 300.0
+        var rows: [CapturedFieldRow] = []
+        context.nowProviderForTests = { now }
+        context.synchronousDeliveryForTests = true
+        context.deliveryInterceptorForTests = { event, pid, isCompanion in
+            guard !isCompanion else { return }
+            rows.append(CapturedFieldRow(
+                pid: pid,
+                lineY: event.getIntegerValueField(.scrollWheelEventDeltaAxis1),
+                lineX: event.getIntegerValueField(.scrollWheelEventDeltaAxis2),
+                pointY: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1),
+                pointX: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2),
+                fixedY: event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1),
+                fixedX: event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2),
+                isContinuous: event.getDoubleValueField(.scrollWheelEventIsContinuous),
+                isSynthetic: ScrollUtils.shared.isSyntheticSmoothEvent(event),
+                scrollPhase: event.getDoubleValueField(.scrollWheelEventScrollPhase),
+                momentumPhase: event.getDoubleValueField(.scrollWheelEventMomentumPhase),
+                sender: event.getIntegerValueField(TrackpadEventField.sender)
+            ))
+        }
+
+        // 模板 1: 携带非零 line delta (=3) 与明确 PID 1001
+        let template1 = try XCTUnwrap(CGEvent(
+            scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: 3, wheel2: 0, wheel3: 0
+        ))
+        template1.setIntegerValueField(.eventTargetUnixProcessID, value: 1001)
+        let expectedFrame1Ref = try XCTUnwrap(template1.copy())
+        expectedFrame1Ref.setDoubleValueField(.scrollWheelEventIsContinuous, value: 1.0)
+        expectedFrame1Ref.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: 12.0)
+        expectedFrame1Ref.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: -4.0)
+        let expectedLineY = expectedFrame1Ref.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+        let expectedLineX = expectedFrame1Ref.getIntegerValueField(.scrollWheelEventDeltaAxis2)
+        let expectedFixedY = expectedFrame1Ref.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
+        let expectedFixedX = expectedFrame1Ref.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2)
+        let ctx1 = try XCTUnwrap(context.captureContext(event: template1, route: .process, targetPID: 1001))
+
+        // 帧 1: 纯普通滚动 (无 phase, 无 sender)
+        context.enqueueBatch(
+            ctx1,
+            first: ScrollDispatchContext.FrameRequest(
+                y: 12.0, x: -4.0, phaseValues: nil,
+                includesGestureCompanions: false, trackpadSender: nil
+            ),
+            second: ScrollDispatchContext.FrameRequest(
+                y: 7.0, x: 0.0, phaseValues: nil,
+                includesGestureCompanions: false, trackpadSender: nil
+            ),
+            third: nil
+        )
+
+        // 帧 3: 同 templateRevision 切换到带 phase + trackpadSender
+        let fakeSender: Int64 = 0x4D4F53545044
+        context.enqueueBatch(
+            ctx1,
+            first: ScrollDispatchContext.FrameRequest(
+                y: 5.0, x: 0.0, phaseValues: (scroll: 2.0, momentum: 0.0),
+                includesGestureCompanions: false, trackpadSender: fakeSender
+            ),
+            second: nil,
+            third: nil
+        )
+
+        // 帧 4: 同 templateRevision 切回无 phase / 无 sender, 验证 workingEvent 重新克隆不残留 phase/sender
+        context.enqueueBatch(
+            ctx1,
+            first: ScrollDispatchContext.FrameRequest(
+                y: 3.0, x: 0.0, phaseValues: nil,
+                includesGestureCompanions: false, trackpadSender: nil
+            ),
+            second: nil,
+            third: nil
+        )
+
+        // 帧 5: 切换新模板与新 PID 2002
+        let template2 = try XCTUnwrap(CGEvent(
+            scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: -2, wheel2: 0, wheel3: 0
+        ))
+        template2.setIntegerValueField(.eventTargetUnixProcessID, value: 2002)
+        let ctx2 = try XCTUnwrap(context.captureContext(event: template2, route: .process, targetPID: 2002))
+        context.enqueueBatch(
+            ctx2,
+            first: ScrollDispatchContext.FrameRequest(
+                y: -9.0, x: 0.0, phaseValues: nil,
+                includesGestureCompanions: false, trackpadSender: nil
+            ),
+            second: nil,
+            third: nil
+        )
+
+        XCTAssertEqual(rows.count, 5, "Expected all 5 frames to be delivered")
+
+        // 帧 1 & 2: 普通 .process 路由契约 (isContinuous=1.0, 合成标记有效, 3 组 delta 与标准 CGEvent 语义一致)
+        XCTAssertEqual(rows[0].pid, 1001)
+        XCTAssertEqual(rows[0].pointY, 12.0, accuracy: 1e-6)
+        XCTAssertEqual(rows[0].pointX, -4.0, accuracy: 1e-6)
+        XCTAssertEqual(rows[0].isContinuous, 1.0, accuracy: 1e-6)
+        XCTAssertTrue(rows[0].isSynthetic, "Delivered frame must carry Mos synthetic smooth marker")
+        XCTAssertEqual(rows[0].lineY, expectedLineY,
+                       ".process route must preserve line delta Y contract")
+        XCTAssertEqual(rows[0].lineX, expectedLineX,
+                       ".process route must preserve line delta X contract")
+        XCTAssertEqual(rows[0].fixedY, expectedFixedY, accuracy: 1e-6,
+                       ".process route must preserve FixedPtDeltaAxis1 contract")
+        XCTAssertEqual(rows[0].fixedX, expectedFixedX, accuracy: 1e-6,
+                       ".process route must preserve FixedPtDeltaAxis2 contract")
+        XCTAssertEqual(rows[1].pointY, 7.0, accuracy: 1e-6)
+        XCTAssertEqual(rows[1].pointX, 0.0, accuracy: 1e-6)
+        XCTAssertTrue(rows[1].isSynthetic)
+
+        // 帧 3: phase + sender 生效
+        XCTAssertEqual(rows[2].scrollPhase, 2.0, accuracy: 1e-6)
+        XCTAssertEqual(rows[2].sender, fakeSender)
+
+        // 帧 4: 切回普通模式后, workingEvent 不得残留上一帧的 scrollPhase 或 trackpadSender
+        XCTAssertEqual(rows[3].pointY, 3.0, accuracy: 1e-6)
+        XCTAssertEqual(rows[3].scrollPhase, 0.0, accuracy: 1e-6, "Stale scrollPhase leaked into reused workingEvent")
+        XCTAssertEqual(rows[3].momentumPhase, 0.0, accuracy: 1e-6, "Stale momentumPhase leaked into reused workingEvent")
+        XCTAssertEqual(rows[3].sender, 0, "Stale trackpad sender leaked into reused workingEvent")
+        XCTAssertTrue(rows[3].isSynthetic)
+
+        // 帧 5: 新模板与新 PID 隔离
+        XCTAssertEqual(rows[4].pid, 2002)
+        XCTAssertEqual(rows[4].pointY, -9.0, accuracy: 1e-6)
+        XCTAssertTrue(rows[4].isSynthetic)
+        context.invalidateAll()
+    }
+
+    // MARK: - 测试 11: 120Hz 非归一化 (legacy) 不得擅自启用小数结转改变老用户滚动距离
+
+    @MainActor
+    func testLegacy120HzNonNormalizedPreservesHistoricalDisplacementContract() throws {
+        let spec = ScenarioSpec(
+            id: "legacy_120hz_single_notch",
+            normalized: false,
+            simTrackpad: false,
+            intervals: [1.0 / 120.0],
+            actions: [ScenarioAction(timeSec: 0.0, kind: .wheel(y: 1.0, x: 0.0))],
+            maxSimSeconds: 2.0,
+            expectNaturalStop: true
+        )
+        let metrics = try runScenario(spec)
+        // 老用户关闭 scrollNormalizeTiming 时保持既有 120Hz 非结转语义 (与浮点平滑总量存在截断差, 不应跳升至浮点总量)
+        XCTAssertTrue(metrics.naturalStop)
+        XCTAssertGreaterThan(metrics.totalDisplacementFloatY - metrics.totalDisplacementIntY, 5.0,
+                             "Legacy non-normalized 120Hz path unexpectedly enabled fractional carry-over (int=\(metrics.totalDisplacementIntY), float=\(metrics.totalDisplacementFloatY))")
+        XCTAssertEqual(metrics.idleCallbacksAfterStop, 0)
+    }
 }

@@ -209,27 +209,33 @@ for path in sorted((root / "Mos/ScrollCore").rglob("*.swift")):
 PROTECTED_GATE_FILES = {
     "scripts/qa/scroll-pipeline/golden-baseline.json",
     "scripts/qa/scroll-pipeline/Probe.swift",
+    "scripts/qa/scroll-pipeline/BenchmarkSupport.swift",
     "scripts/qa/scroll-pipeline/report.py",
     "scripts/qa/scroll-pipeline/regression-report.html",
     "scripts/qa/scroll-pipeline-benchmark.py",
     "scripts/qa/check-scroll-pipeline.sh",
     "scripts/qa/audit-release-no-test-leak.sh",
     "scripts/qa/lint-scroll-boundary.sh",
+    "scripts/qa/lint-pr-hygiene.sh",
     "MosTests/ScrollPipelineRegressionTests.swift",
     "MosTests/ScrollCoreHandleScrollTests.swift",
+    "MosTests/CLIRegistryCoverageTests.swift",
     ".agents/docs/scroll-pipeline-gate.md",
     ".github/workflows/ci.yml",
     "Mos.xcodeproj/project.pbxproj",
 }
-HIGH_RISK_TOKENS = (
-    "CGEventTapLocation",
-    "CGEventTapOptions",
-    "syntheticSmoothEventMarker",
-    "postToPid",
-    "advanceGeneration",
-    "cgAnnotatedSessionEventTap",
-    "cghidEventTap",
-)
+HIGH_RISK_PATTERNS = [
+    ("CGEventTapLocation", re.compile(r"^[+-](?![+-]).*\bCGEventTapLocation\b", re.MULTILINE)),
+    ("CGEventTapOptions", re.compile(r"^[+-](?![+-]).*\bCGEventTapOptions\b", re.MULTILINE)),
+    ("syntheticSmoothEventMarker", re.compile(r"^[+-](?![+-]).*\bsyntheticSmoothEventMarker\b", re.MULTILINE)),
+    ("postToPid", re.compile(r"^[+-](?![+-]).*\bpostToPid\b", re.MULTILINE)),
+    ("post(tap:)", re.compile(r"^[+-](?![+-]).*\.post\s*\(\s*tap:", re.MULTILINE)),
+    ("tapPostEvent", re.compile(r"^[+-](?![+-]).*\btapPostEvent\b", re.MULTILINE)),
+    ("advanceGeneration", re.compile(r"^[+-](?![+-]).*\badvanceGeneration\b", re.MULTILINE)),
+    ("cgAnnotatedSessionEventTap", re.compile(r"^[+-](?![+-]).*\bcgAnnotatedSessionEventTap\b", re.MULTILINE)),
+    ("cgSessionEventTap", re.compile(r"^[+-](?![+-]).*\bcgSessionEventTap\b", re.MULTILINE)),
+    ("cghidEventTap", re.compile(r"^[+-](?![+-]).*\bcghidEventTap\b", re.MULTILINE)),
+]
 
 if gate_base:
     diff_files = subprocess.check_output(
@@ -252,8 +258,8 @@ if gate_base:
             ["git", "diff", gate_base, "--", *scroll_changed], cwd=root, text=True
         )
         touched_tokens = sorted({
-            tok for tok in HIGH_RISK_TOKENS
-            if re.search(rf"^[+-](?![+-]).*\b{re.escape(tok)}\b", patch, re.MULTILINE)
+            label for label, rx in HIGH_RISK_PATTERNS
+            if rx.search(patch)
         })
         if touched_tokens:
             notices.append(

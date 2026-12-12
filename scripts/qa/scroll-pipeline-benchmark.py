@@ -22,7 +22,12 @@ SUPPORT = Path(__file__).with_name("scroll-pipeline")
 CLOCKS = ("cvdisplaylink", "timer", "nsscreen")
 CACHE_ROOT = Path(os.environ.get("MOS_SCROLL_BENCH_CACHE", "/tmp/mos-scroll-bench-cache"))
 LOCK_PATH = Path("/tmp/mos-scroll-bench.lock")
-HARNESS_SCHEMA = "v3-swiftc-slice"
+HARNESS_SCHEMA = "v4-swiftc-slice-16"
+
+
+class HarnessBuildError(Exception):
+    """Raised when the standalone swiftc slice fails to compile (tool/stub mismatch, not a feel/perf regression)."""
+
 
 # Core scroll pipeline files extracted verbatim from each target revision
 SLICE_SINGLE_FILES = (
@@ -33,6 +38,11 @@ SLICE_SINGLE_FILES = (
     "Mos/ScrollCore/ScrollDispatchContext.swift",
     "Mos/ScrollCore/Adapters/Shared/TrackpadGestureCompanions.swift",
     "Mos/ScrollCore/Adapters/Shared/PhasedTrackpadOutput.swift",
+)
+SLICE_UPSTREAM_FILES = (
+    "Mos/ScrollCore/ScrollUtils.swift",
+    "Mos/ScrollCore/ScrollEvent.swift",
+    "Mos/Utils/EnhanceArray.swift",
 )
 SLICE_DIRS = (
     "Mos/ScrollCore/FrameClock",
@@ -66,6 +76,7 @@ def probe_fingerprint():
     h = hashlib.sha256()
     h.update(HARNESS_SCHEMA.encode())
     h.update((SUPPORT / "Probe.swift").read_bytes())
+    h.update((SUPPORT / "BenchmarkSupport.swift").read_bytes())
     h.update(Path(__file__).read_bytes())
     return h.hexdigest()[:12]
 
@@ -99,7 +110,7 @@ def parse_scroll_defaults(revision):
 
 
 def extract_slice_sources(destination, revision):
-    """Extract only the ScrollCore interpolation slice (~6-14 files) from git or worktree."""
+    """Extract only the ScrollCore interpolation slice (~6-16 files) from git or worktree."""
     destination.mkdir(parents=True, exist_ok=True)
     is_worktree = not revision or revision == "WORKTREE"
     commit = (
@@ -108,9 +119,16 @@ def extract_slice_sources(destination, revision):
         else git("rev-parse", "--verify", revision + "^{commit}").decode().strip()
     )
 
+    scroll_utils_text = read_revision_file(revision, "Mos/ScrollCore/ScrollUtils.swift") or ""
+    has_modern_upstream = (
+        "func optionsDashKey" in scroll_utils_text
+        and read_revision_file(revision, "Mos/ScrollCore/ScrollEvent.swift") is not None
+        and read_revision_file(revision, "Mos/Utils/EnhanceArray.swift") is not None
+    )
+
     files = []
     if is_worktree:
-        for rel in SLICE_SINGLE_FILES:
+        for rel in SLICE_SINGLE_FILES + (SLICE_UPSTREAM_FILES if has_modern_upstream else ()):
             src = ROOT / rel
             if src.is_file():
                 files.append(rel)
@@ -124,8 +142,8 @@ def extract_slice_sources(destination, revision):
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / rel, dst)
     else:
-        tree_files = set(git("ls-tree", "-r", "--name-only", commit, "Mos/ScrollCore").decode().splitlines())
-        for rel in SLICE_SINGLE_FILES:
+        tree_files = set(git("ls-tree", "-r", "--name-only", commit, "Mos/ScrollCore", "Mos/Utils/EnhanceArray.swift").decode().splitlines())
+        for rel in SLICE_SINGLE_FILES + (SLICE_UPSTREAM_FILES if has_modern_upstream else ()):
             if rel in tree_files:
                 files.append(rel)
         for rel_dir in SLICE_DIRS:
@@ -137,89 +155,21 @@ def extract_slice_sources(destination, revision):
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(git("show", f"{commit}:{rel}"))
 
-    return commit, [destination / rel for rel in files]
+    return commit, [destination / rel for rel in files], has_modern_upstream
 
 
 def write_benchmark_stubs(destination, defaults):
-    """Provide lightweight, UserDefaults-free in-memory stubs for non-ScrollCore symbols."""
-    stubs = f"""import Cocoa
-import CoreGraphics
-
-final class OPTIONS_SCROLL_DEFAULT {{
-    var step: Double = {defaults['step']}
-    var speed: Double = {defaults['speed']}
-    var duration: Double = {defaults['duration']}
-    var deadZone: Double = {defaults['deadZone']}
-    var smoothSimTrackpad: Bool = false
-
-    var durationTransition: Double {{
-        Self.generateDurationTransition(with: duration)
-    }}
-
-    static func generateDurationTransition(with duration: Double) -> Double {{
-        let upperLimit = 5.0 + 0.2
-        let val = 1.0 - (duration / upperLimit).squareRoot()
-        return Double(round(1000.0 * val) / 1000.0)
-    }}
-}}
-
-final class Application {{
-    var inherit: Bool = true
-    var scroll = OPTIONS_SCROLL_DEFAULT()
-}}
-
-final class Options {{
-    static let shared = Options()
-    var scroll = OPTIONS_SCROLL_DEFAULT()
-    var scrollNormalizeTiming: Bool = false
-
-    func configureBenchmark(normalized: Bool, simTrackpad: Bool = false) {{
-        let d = OPTIONS_SCROLL_DEFAULT()
-        d.smoothSimTrackpad = simTrackpad
-        scroll = d
-        scrollNormalizeTiming = normalized
-    }}
-}}
-
-final class ScrollCore {{
-    static let shared = ScrollCore()
-    var application: Application? = nil
-}}
-
-final class ScrollUtils {{
-    static let shared = ScrollUtils()
-    private let syntheticSmoothEventMarker: Int64 = 0x4D4F53534D4F4F54
-
-    func isEventTargetingChrome(_ event: CGEvent) -> Bool {{ false }}
-
-    func markSyntheticSmoothEvent(_ event: CGEvent) {{
-        event.setIntegerValueField(.eventSourceUserData, value: syntheticSmoothEventMarker)
-    }}
-}}
-
-protocol ScrollOutputSink: AnyObject {{
-    func frame(y: Double, x: Double, at location: CGPoint)
-    func end(at location: CGPoint)
-}}
-
-final class VirtualTrackpadIdentity {{
-    static let shared = VirtualTrackpadIdentity()
-    var sender: Int64? = 0x4D4F53545044
-}}
-
-final class ScrollMonitorTrace {{
-    enum Destination {{
-        case process(Int64)
-        case tap(CGEventTapLocation)
-    }}
-    static let shared = ScrollMonitorTrace()
-    static let isRecording = false
-    func recordFrame(y: Double, x: Double) {{}}
-    func recordPosted(_ event: CGEvent, to destination: Destination) {{}}
-}}
-"""
-    path = destination / "BenchmarkStubs.swift"
-    path.write_text(stubs)
+    """Render standalone BenchmarkSupport.swift template with target revision scroll defaults."""
+    template = (SUPPORT / "BenchmarkSupport.swift").read_text()
+    rendered = (
+        template
+        .replace("__STEP__", str(defaults["step"]))
+        .replace("__SPEED__", str(defaults["speed"]))
+        .replace("__DURATION__", str(defaults["duration"]))
+        .replace("__DEADZONE__", str(defaults["deadZone"]))
+    )
+    path = destination / "BenchmarkSupport.swift"
+    path.write_text(rendered)
     return path
 
 
@@ -671,7 +621,7 @@ def build(label, revision, directory, _user_packages, options, curves=False, all
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="mos-scroll-slice-") as build_tmp:
         build_root = Path(build_tmp)
-        commit, slice_files = extract_slice_sources(build_root, revision)
+        commit, slice_files, has_modern_upstream = extract_slice_sources(build_root, revision)
         defaults = parse_scroll_defaults(revision)
         stubs_file = write_benchmark_stubs(build_root, defaults)
         native_hooks, probe_file = instrument_slice(
@@ -683,6 +633,8 @@ def build(label, revision, directory, _user_packages, options, curves=False, all
 
         arch = platform.machine()
         defines = ["-DDEBUG", "-DMOS_SCROLL_BENCHMARK"] if native_hooks else ["-DDEBUG"]
+        if has_modern_upstream:
+            defines.append("-DMOS_SLICE_HAS_UPSTREAM")
         command = [
             "/usr/bin/nice", "-n", "10",
             "/usr/bin/xcrun", "swiftc",
@@ -706,7 +658,10 @@ def build(label, revision, directory, _user_packages, options, curves=False, all
             try:
                 subprocess.run(command, cwd=build_root, stdout=log, stderr=subprocess.STDOUT, check=True)
             except subprocess.CalledProcessError:
-                raise ValueError(f"swiftc slice build failed for {label} ({commit}). See {log_path}") from None
+                raise HarnessBuildError(
+                    f"[HARNESS_ERROR] swiftc slice build failed for {label} ({commit}). "
+                    f"This indicates a slice stub/dependency mismatch rather than a feel/CPU regression. See {log_path}"
+                ) from None
 
     elapsed = time.monotonic() - t0
     sections = subprocess.check_output(["/usr/bin/xcrun", "otool", "-l", str(binary)], text=True)
@@ -1032,5 +987,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except HarnessBuildError as failure:
+        print(str(failure), file=sys.stderr)
+        sys.exit(4)
     except (OSError, ValueError, subprocess.CalledProcessError) as failure:
         sys.exit(str(failure))

@@ -68,7 +68,9 @@ require_file .agents/docs/quality-gates.md
 require_file .agents/docs/scroll-pipeline-gate.md
 require_file scripts/qa/check-scroll-pipeline.sh
 require_file scripts/qa/lint-scroll-boundary.sh
+require_file scripts/qa/lint-pr-hygiene.sh
 require_file scripts/qa/audit-release-no-test-leak.sh
+require_file scripts/qa/scroll-pipeline/BenchmarkSupport.swift
 require_file scripts/qa/scroll-pipeline/golden-baseline.json
 require_file scripts/qa/scroll-pipeline/regression-report.html
 require_file MosTests/ScrollCoreHandleScrollTests.swift

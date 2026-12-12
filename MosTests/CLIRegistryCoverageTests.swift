@@ -165,4 +165,35 @@ final class CLIRegistryCoverageTests: XCTestCase {
             )
         }
     }
+
+    /// 根容器与顶层属性对账: 防止新增 OptionsGroup 分组 (如 gestures/autoScroll) 或 Options 顶层持久化字段绕过 5 容器枚举
+    func testOptionsRootPropertiesAndGroupsAreAccountedFor() {
+        let expectedGroups: Set<OptionsGroup> = [.general, .update, .scroll, .buttons, .application]
+        XCTAssertEqual(
+            Set(OptionsGroup.allCases),
+            expectedGroups,
+            "A new OptionsGroup was added without updating CLIRegistryCoverageTests container reflection and CLIOptionRegistry. \(Self.fixInstruction)"
+        )
+
+        let knownContainerFields: Set<String> = ["general", "update", "scroll", "buttons", "application"]
+        let knownInternalFields: Set<String> = [
+            "readingOptionsLock",
+            "preservedUnknownBindings",
+            "observers",
+            "pendingSaveGroups",
+            "saveFlushScheduled",
+            "onFlushForTests",
+            // 实验性帧同步标志, 暂未暴露给 CLI (若转正或新增其他顶层持久化设置须接入 CLI registry)
+            "scrollNormalizeTiming",
+        ]
+        let accounted = knownContainerFields.union(knownInternalFields)
+
+        for child in Mirror(reflecting: Options()).children {
+            guard let label = child.label else { continue }
+            XCTAssertTrue(
+                accounted.contains(label) || isCovered(label),
+                "Unaccounted top-level Options.\(label) property detected (e.g. new container or persisted preference bypassing container reflection). Register it in OptionsSchema/CLIOptionRegistry or explicitly document internal runtime state. \(Self.fixInstruction)"
+            )
+        }
+    }
 }

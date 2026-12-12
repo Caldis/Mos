@@ -6,7 +6,9 @@
 /scripts/qa/scroll-pipeline-benchmark.py @Caldis
 /scripts/qa/check-scroll-pipeline.sh @Caldis
 /scripts/qa/lint-scroll-boundary.sh @Caldis
+/scripts/qa/lint-pr-hygiene.sh @Caldis
 /scripts/qa/audit-release-no-test-leak.sh @Caldis
+/MosTests/CLIRegistryCoverageTests.swift @Caldis
 /.agents/docs/scroll-pipeline-gate.md @Caldis
 /.github/workflows/ci.yml @Caldis
 /Mos.xcodeproj/project.pbxproj @Caldis

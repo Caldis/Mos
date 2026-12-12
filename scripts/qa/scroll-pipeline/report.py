@@ -1034,6 +1034,14 @@ def make_headless_report(bundle_path):
         )
         print(f"  {v['variant']:>14} ({v['revision'][:12]})  纯算法={ns_med:5.2f}ns  核心堆分配={v['microbench'].get('coreAllocs')}次"
               f"  旧帧泄露={v['isolationAudit']['staleFramesLeaked']}帧{q_str}")
+        up = v.get("upstreamMicrobench")
+        if up:
+            se_alloc = f"{up['scrollEventAllocsPerInput']:.2f}" if up.get("scrollEventAllocsPerInput") is not None else "N/A"
+            app_alloc = f"{up['targetAppHitAllocsPerLookup']:.2f}" if up.get("targetAppHitAllocsPerLookup") is not None else "N/A"
+            print(f"                 上游 -O: ScrollEvent={up['scrollEventNsPerInputP50']:.1f}ns ({se_alloc} alloc/in)"
+                  f"  targetApp命中={up['targetAppHitNsPerLookupP50']:.1f}ns ({app_alloc} alloc)"
+                  f"  未命中={up['targetAppMissNsPerLookupP50']:.1f}ns"
+                  f"  Launchpad稳态={up['launchpadSteadyNsPerCheckP50']:.1f}ns / 冷检={up['launchpadColdCheckUs']:.1f}µs")
     for c in checks:
         if c["status"] != "PASS":
             print(f"  [{c['status']}] {c['label']}: {c['baseline']} -> {c['candidate']} {c['unit']} (limit {c['limit']})")

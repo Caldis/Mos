@@ -62,13 +62,32 @@ jobs:
           if printf '%s\n' "$LINT_OUT" | grep -q '\[HIGH-RISK-SURFACE\]'; then
             echo "::warning title=High-Risk Event-Tap Surface Modified::This PR touches event-tap or dispatch primitives in Mos/ScrollCore/. Follow the event-tap review checklist in community-pr-loop."
           fi
+          HYGIENE_OUT="$(scripts/qa/lint-pr-hygiene.sh --base "${{ steps.base.outputs.ref }}")"
+          printf '%s\n' "$HYGIENE_OUT"
+          while IFS= read -r line; do
+            [[ "$line" == NOTICE:* ]] && echo "::warning title=PR Hygiene Notice::${line#NOTICE: }"
+          done <<< "$HYGIENE_OUT"
 
-      - name: Build Debug (ad-hoc isolated) & run Tier 1 scroll regression tests
+      - name: Build Debug (ad-hoc isolated) & run Tier 1 scroll + CLI/Options parity tests
         shell: bash
         run: |
           unset MOS_UPDATE_GOLDEN TEST_RUNNER_MOS_UPDATE_GOLDEN
           MOS_SCROLL_ISOLATED_DERIVED="$RUNNER_TEMP/mos-tier1-derived" \
             scripts/qa/check-scroll-pipeline.sh --tier1-only --contributor --base "${{ steps.base.outputs.ref }}"
+          xcodebuild -scheme Debug -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/mos-tier1-derived" \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO \
+            ENABLE_HARDENED_RUNTIME=NO \
+            test-without-building \
+            -only-testing:MosTests/CLIRegistryCoverageTests \
+            -only-testing:MosTests/CLIRegistryRoundTripTests \
+            -only-testing:MosTests/CLIKnowledgeSyncTests \
+            -only-testing:MosTests/OptionsChangePropagationTests \
+            -only-testing:MosTests/OptionsScrollDefaultsTests \
+            -only-testing:MosTests/OptionsButtonsLoaderTests \
+            -only-testing:MosTests/ScrollTargetApplicationRulesTests
 
       - name: Run headless -O microbench, zero-alloc, stale-frame & postQueue latency audit
         shell: bash

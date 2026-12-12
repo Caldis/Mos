@@ -75,11 +75,23 @@ enum ScrollPipelineBenchmark {
         let p95Us: Double?
     }
 
+    struct UpstreamMicrobenchResult: Encodable {
+        let scrollEventNsPerInputP50: Double
+        let scrollEventAllocsPerInput: Double?
+        let targetAppHitNsPerLookupP50: Double
+        let targetAppHitAllocsPerLookup: Double?
+        let targetAppMissNsPerLookupP50: Double
+        let launchpadSteadyNsPerCheckP50: Double
+        let launchpadColdCheckUs: Double
+        let checksum: Double
+    }
+
     struct HeadlessOutput: Encodable {
         let mode: String
         let supportsNormalization: Bool
         let supportsSimTrackpadCompanions: Bool
         let microbench: MicrobenchResult
+        let upstreamMicrobench: UpstreamMicrobenchResult?
         let isolationAudit: IsolationAudit
         let postQueueLatency: PostQueueLatencyResult
     }
@@ -426,6 +438,137 @@ enum ScrollPipelineBenchmark {
                                 coreAllocs: coreAllocs, normalized: isNorm, checksum: lastSum)
     }
 
+    private static func runUpstreamMicrobench(event: CGEvent) -> UpstreamMicrobenchResult? {
+#if MOS_SLICE_HAS_UPSTREAM
+        let rounds = 5
+        let eventIters = 10_000
+        let appIters = 10_000
+        let lpIters = 5_000
+        var checksum = 0.0
+
+        // 1. ScrollEvent parse + reverse + normalize (-O)
+        let scrollEventBase = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2,
+                                      wheel1: 2, wheel2: 0, wheel3: 0)!
+        for _ in 0..<200 {
+            let se = ScrollEvent(with: scrollEventBase)
+            ScrollEvent.reverseY(se)
+            ScrollEvent.normalizeY(se, 33.6)
+            checksum += se.Y.usableValue
+        }
+        var seRounds = [Double]()
+        for _ in 0..<rounds {
+            let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            var i = 0
+            while i < eventIters {
+                let se = ScrollEvent(with: scrollEventBase)
+                ScrollEvent.reverseY(se)
+                ScrollEvent.normalizeY(se, 33.6)
+                checksum += se.Y.usableValue
+                i += 1
+            }
+            let t1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            seRounds.append(Double(t1 - t0) / Double(eventIters))
+        }
+        var seAllocsPerInput: Double?
+        if startMallocCounting(allThreads: false) {
+            var i = 0
+            while i < 2_000 {
+                let se = ScrollEvent(with: scrollEventBase)
+                ScrollEvent.reverseY(se)
+                ScrollEvent.normalizeY(se, 33.6)
+                checksum += se.Y.usableValue
+                i += 1
+            }
+            let total = stopMallocCounting()
+            seAllocsPerInput = Double(total) / 2_000.0
+        }
+
+        // 2. ScrollUtils.getTargetApplication (hit & miss against 12-app EnhanceArray)
+        let currentApp = NSRunningApplication.current
+        let hitPath = currentApp.bundleURL?.path ?? currentApp.executableURL?.path ?? "/Applications/BenchmarkHit.app"
+        var fixtureApps = (0..<11).map { Application(path: "/Applications/FixtureApp\($0).app", inherit: false) }
+        fixtureApps.append(Application(path: hitPath, inherit: false))
+        Options.shared.application.applications = EnhanceArray<Application>(withArray: fixtureApps, matchKey: "path")
+
+        for _ in 0..<200 {
+            if ScrollUtils.shared.getTargetApplication(from: currentApp) != nil { checksum += 1.0 }
+        }
+        var hitRounds = [Double]()
+        for _ in 0..<rounds {
+            let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            var i = 0
+            while i < appIters {
+                if ScrollUtils.shared.getTargetApplication(from: currentApp) != nil { checksum += 1.0 }
+                i += 1
+            }
+            let t1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            hitRounds.append(Double(t1 - t0) / Double(appIters))
+        }
+        var hitAllocsPerLookup: Double?
+        if startMallocCounting(allThreads: false) {
+            var i = 0
+            while i < 2_000 {
+                if ScrollUtils.shared.getTargetApplication(from: currentApp) != nil { checksum += 1.0 }
+                i += 1
+            }
+            let total = stopMallocCounting()
+            hitAllocsPerLookup = Double(total) / 2_000.0
+        }
+
+        // Miss case (empty applications table)
+        Options.shared.application.applications = EnhanceArray<Application>(withArray: [], matchKey: "path")
+        var missRounds = [Double]()
+        for _ in 0..<rounds {
+            let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            var i = 0
+            while i < appIters {
+                if ScrollUtils.shared.getTargetApplication(from: currentApp) == nil { checksum += 1.0 }
+                i += 1
+            }
+            let t1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            missRounds.append(Double(t1 - t0) / Double(appIters))
+        }
+
+        // 3. ScrollUtils.getLaunchpadActivity (cold expired check + steady cached check)
+        ScrollUtils.shared.launchpadLastDetectTime = 0.0
+        let coldT0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        _ = ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: currentApp)
+        let coldT1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        let coldCheckUs = Double(coldT1 - coldT0) / 1_000.0
+
+        var lpRounds = [Double]()
+        for _ in 0..<rounds {
+            let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            var i = 0
+            while i < lpIters {
+                if !ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: currentApp) { checksum += 1.0 }
+                i += 1
+            }
+            let t1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            lpRounds.append(Double(t1 - t0) / Double(lpIters))
+        }
+
+        seRounds.sort()
+        hitRounds.sort()
+        missRounds.sort()
+        lpRounds.sort()
+        _ = event
+        return UpstreamMicrobenchResult(
+            scrollEventNsPerInputP50: seRounds[seRounds.count / 2],
+            scrollEventAllocsPerInput: seAllocsPerInput,
+            targetAppHitNsPerLookupP50: hitRounds[hitRounds.count / 2],
+            targetAppHitAllocsPerLookup: hitAllocsPerLookup,
+            targetAppMissNsPerLookupP50: missRounds[missRounds.count / 2],
+            launchpadSteadyNsPerCheckP50: lpRounds[lpRounds.count / 2],
+            launchpadColdCheckUs: coldCheckUs,
+            checksum: checksum
+        )
+#else
+        _ = event
+        return nil
+#endif
+    }
+
     private static func captureScenario(id: String, normalized: Bool, simTrackpad: Bool,
                                         eventsSpec: [(gapSec: Double, yUnit: Double, xUnit: Double)],
                                         display: Display, displays: [Display], poster: ScrollPoster,
@@ -516,6 +659,7 @@ enum ScrollPipelineBenchmark {
             queueDelaysUs.reserveCapacity(1_024)
 
             let microbench = runMicrobench(poster: poster)
+            let upstreamMicrobench = runUpstreamMicrobench(event: event)
             resetBuffers()
             let iso = poster.benchmarkProbeStaleFrameIsolation(event: event, targetPID: getpid())
             let isolationAudit = IsolationAudit(staleFramesLeaked: iso.leaked, droppedByGen: iso.droppedByGen)
@@ -537,6 +681,7 @@ enum ScrollPipelineBenchmark {
                 supportsNormalization: poster.benchmarkSupportsNormalization,
                 supportsSimTrackpadCompanions: poster.benchmarkSupportsSimTrackpadCompanions,
                 microbench: microbench,
+                upstreamMicrobench: upstreamMicrobench,
                 isolationAudit: isolationAudit,
                 postQueueLatency: postQueueLatency
             ))
