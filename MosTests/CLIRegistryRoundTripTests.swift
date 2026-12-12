@@ -56,6 +56,9 @@ final class CLIRegistryRoundTripTests: XCTestCase {
 
     /// 每个可离线写入的全局条目: 写非默认值 → 读回一致
     func testWriteReadRoundTripForEveryOfflineSetting() {
+        // 生产路径 mos set 写入前始终先播种; 干净机器 (如 CI runner) 上无既有 UserDefaults,
+        // 缺少 optionsExist 哨兵会导致 loadScrollHotkey 把已清除的热键回落为默认值.
+        store.seedIfNeeded()
         let fresh = Options()
         for entry in CLIOptionRegistry.globalSettings {
             guard let storage = entry.storage else { continue }
