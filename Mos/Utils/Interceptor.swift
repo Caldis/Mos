@@ -17,6 +17,15 @@ final class Interceptor {
         return history.filter { $0 > windowStart }.count >= autoRestartLimit
     }
 
+    /// The single budget shared by the keeper and the timeout handler: drops records outside
+    /// the window, then records this restart unless the limit is reached. Returns false when throttled.
+    static func consumeAutoRestart(history: inout [Date], now: Date) -> Bool {
+        history.removeAll { now.timeIntervalSince($0) >= autoRestartWindow }
+        guard !isAutoRestartThrottled(history: history, now: now) else { return false }
+        history.append(now)
+        return true
+    }
+
     private var registration: UUID?
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -60,6 +69,30 @@ final class Interceptor {
         try start()
     }
 
+    /// Runs `work` on `runLoop`: immediately when already on it, otherwise queued and woken.
+    static func performOnOwner(_ runLoop: CFRunLoop?, _ work: @escaping () -> Void) {
+        guard let runLoop = runLoop, CFRunLoopGetCurrent() !== runLoop else {
+            work()
+            return
+        }
+        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue, work)
+        CFRunLoopWakeUp(runLoop)
+    }
+
+    /// Re-enable right after a timeout (Apple's recommended handling). Shares the keeper's
+    /// auto-restart history and limit, so repeated timeouts (owner thread blocked, e.g. by a
+    /// TCC prompt) still fall back to leaving input with the system.
+    func handleTimeout() {
+        guard gate.isAuthorized, let tap = tap, CFMachPortIsValid(tap) else { return }
+        guard Self.consumeAutoRestart(history: &autoRestartHistory, now: Date()) else {
+            NSLog("Interceptor: event tap timed out again, leaving input to the system until the cooldown ends")
+            return
+        }
+        NSLog("Interceptor: event tap disabled by timeout, re-enabled (%d in the last minute)", autoRestartHistory.count)
+        CGEvent.tapEnable(tap: tap, enable: true)
+    }
+
+
     deinit { stop() }
 
     func start() throws {
@@ -73,10 +106,17 @@ final class Interceptor {
         registration = gate.register(activate: {
             CFRunLoopAddSource(ownerRunLoop, source, .commonModes)
             CGEvent.tapEnable(tap: tap, enable: true)
-        }, release: {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-            CFRunLoopSourceInvalidate(source)
+        }, release: { [ownerRunLoop] in
+            // The lease can expire on the permission-scheduler queue while the owner run loop is
+            // enabling, restarting or stopping the same tap (#1092: SIGSEGV in SLEventTapEnable).
+            // The gate already reports unauthorized, so callbacks pass events through meanwhile;
+            // tear the tap down only on the run loop that owns it.
+            Interceptor.performOnOwner(ownerRunLoop) {
+                guard CFMachPortIsValid(tap) else { return }
+                CGEvent.tapEnable(tap: tap, enable: false)
+                CFMachPortInvalidate(tap)
+                CFRunLoopSourceInvalidate(source)
+            }
         })
         guard registration != nil, gate.isAuthorized, CFMachPortIsValid(tap) else {
             throw InterceptorError.eventTapEnableFailed
@@ -84,10 +124,7 @@ final class Interceptor {
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             if !self.isRunning() {
-                let now = Date()
-                self.autoRestartHistory.removeAll { now.timeIntervalSince($0) >= Self.autoRestartWindow }
-                guard !Self.isAutoRestartThrottled(history: self.autoRestartHistory, now: now) else { return }
-                self.autoRestartHistory.append(now)
+                guard Self.consumeAutoRestart(history: &self.autoRestartHistory, now: Date()) else { return }
                 self.restart()
             }
         }
@@ -100,7 +137,7 @@ final class Interceptor {
         keeper = nil
         if let id = registration { gate.remove(id) }
         registration = nil
-        if let tap = tap {
+        if let tap = tap, CFMachPortIsValid(tap) {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
         }

@@ -76,6 +76,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // 防抖定时器: 显示器参数变化通知
     private var screenChangeTimer: Timer?
     private var sessionIsActive = true
+    private var inputServiceRetries = 0
     private let tccChange = CFNotificationName("com.apple.tcc.access.changed" as CFString)
     private var inputPermissionFeedback = InputPermissionFeedback()
 
@@ -237,6 +238,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             ScrollCore.shared.enable()
             ButtonCore.shared.enable()
             LogiCenter.shared.start()
+            inputServiceRetries = 0
+            retryInputServicesIfNeeded()
         }
         switch prompt {
         case .welcome:
@@ -249,6 +252,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             )
         case nil:
             break
+        }
+    }
+
+    /// Tap creation can fail transiently while the permission gate still reports available.
+    /// Nothing else would call enable() again, so retry a few times instead of staying off.
+    private func retryInputServicesIfNeeded() {
+        guard !(ScrollCore.shared.isActive && ButtonCore.shared.isActive), inputServiceRetries < 3 else { return }
+        inputServiceRetries += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self = self, self.sessionIsActive,
+                  InputPermissionMonitor.shared.gate.state == .available else { return }
+            NSLog("Input services incomplete after enable, retrying (%d/3)", self.inputServiceRetries)
+            ScrollCore.shared.enable()
+            ButtonCore.shared.enable()
+            self.retryInputServicesIfNeeded()
         }
     }
 

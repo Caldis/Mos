@@ -31,6 +31,12 @@ class ScrollFilter {
         return output
     }
 
+    /// Clears one axis so a direction reversal does not carry the old velocity into the next frame.
+    public func resetAxis(y resetY: Bool, x resetX: Bool) {
+        if resetY { output.y = 0; next.y = 0 }
+        if resetX { output.x = 0; next.x = 0 }
+    }
+
     public func reset() {
         output = (0, 0)
         next = (0, 0)

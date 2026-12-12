@@ -41,6 +41,10 @@ class ButtonCore {
         // Tap 被系统禁用时, 清理活跃绑定状态并直接放行
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             InputProcessor.shared.clearActiveBindings()
+            // Same handling as the scroll tap: do not wait for the 1 s keeper.
+            if type == .tapDisabledByTimeout {
+                ButtonCore.shared.dispatchInterceptor?.handleTimeout()
+            }
             return Unmanaged.passUnretained(event)
         }
         // 跳过 Mos 合成事件, 避免 executeCustom 发出的事件被重复处理

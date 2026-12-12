@@ -38,6 +38,11 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
 
     // MARK: - 生命周期
 
+    // The output callback holds an unretained pointer to this object.
+    deinit {
+        if let valid = link, CVDisplayLinkIsRunning(valid) { CVDisplayLinkStop(valid) }
+    }
+
     func setPreferredDisplay(_ display: ScrollDisplayLayout.Display?) {
         let previous = preferredDisplay
         guard previous != display else { return }
@@ -110,7 +115,7 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
 
     @discardableResult
     func rebuild() -> Bool {
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = CACurrentMediaTime()
         guard now - lastRecreateAttempt >= recreateCooldown else { return false }
         lastRecreateAttempt = now
         prepare()
@@ -129,7 +134,7 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
     /// 启动时重置帧间隔基准, 并给 keeper 一个宽限期, 防止误判新启动的 link 为僵尸
     private func markStarted() {
         os_unfair_lock_lock(&tickLock)
-        lastCallbackTime = CFAbsoluteTimeGetCurrent()
+        lastCallbackTime = CACurrentMediaTime()
         lastTickTimestamp = 0
         os_unfair_lock_unlock(&tickLock)
     }
@@ -137,7 +142,7 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
     private func fire() {
         let now = CACurrentMediaTime()
         os_unfair_lock_lock(&tickLock)
-        lastCallbackTime = CFAbsoluteTimeGetCurrent()
+        lastCallbackTime = CACurrentMediaTime()
         let previous = lastTickTimestamp
         lastTickTimestamp = now
         os_unfair_lock_unlock(&tickLock)
@@ -178,7 +183,7 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
             let lastTime = lastCallbackTime
             os_unfair_lock_unlock(&tickLock)
             // lastTime > 0 避免首次回调前误判
-            if lastTime > 0 && CFAbsoluteTimeGetCurrent() - lastTime > 2.0 {
+            if lastTime > 0 && CACurrentMediaTime() - lastTime > 2.0 {
                 NSLog("ScrollPoster: zombie CVDisplayLink detected, recreating")
                 rebuild()
             }
