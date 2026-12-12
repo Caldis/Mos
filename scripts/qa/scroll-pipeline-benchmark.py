@@ -663,9 +663,10 @@ def build(label, revision, directory, _user_packages, options, curves=False, all
             try:
                 subprocess.run(command, cwd=build_root, stdout=log, stderr=subprocess.STDOUT, check=True)
             except subprocess.CalledProcessError:
+                tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-30:])
                 raise HarnessBuildError(
                     f"[HARNESS_ERROR] swiftc slice build failed for {label} ({commit}). "
-                    f"This indicates a slice stub/dependency mismatch rather than a feel/CPU regression. See {log_path}"
+                    f"This indicates a slice stub/dependency mismatch rather than a feel/CPU regression. See {log_path}\n{tail}"
                 ) from None
 
     elapsed = time.monotonic() - t0

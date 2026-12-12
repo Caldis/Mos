@@ -54,14 +54,22 @@ final class OPTIONS_SCROLL_DEFAULT: Codable {
     }
 }
 
+enum ScrollAppPolicyMode: String, Codable, CaseIterable, Equatable {
+    case inherit
+    case custom
+    case disabled
+}
+
 final class Application: Codable {
     var path: String = ""
     var inherit: Bool = true
+    var scrollMode: ScrollAppPolicyMode = .inherit
     var scroll = OPTIONS_SCROLL_DEFAULT()
 
     init(path: String = "", inherit: Bool = true) {
         self.path = path
         self.inherit = inherit
+        self.scrollMode = inherit ? .inherit : .custom
     }
 }
 
@@ -69,6 +77,24 @@ final class Application: Codable {
 final class OPTIONS_APPLICATION_DEFAULT {
     var allowlist: Bool = false
     var applications = EnhanceArray<Application>(withArray: [], matchKey: "path")
+}
+
+enum ApplicationMatcher {
+    static func match(
+        runningApplication: NSRunningApplication?,
+        in applications: EnhanceArray<Application>
+    ) -> Application? {
+        guard let runningApplication else { return nil }
+        if let bundlePath = runningApplication.bundleURL?.path,
+           let app = applications.get(by: bundlePath) {
+            return app
+        }
+        if let executablePath = runningApplication.executableURL?.path,
+           let app = applications.get(by: executablePath) {
+            return app
+        }
+        return nil
+    }
 }
 #endif
 
