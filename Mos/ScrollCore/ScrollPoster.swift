@@ -77,6 +77,7 @@ class ScrollPoster {
     private var delta = (y: 0.0, x: 0.0)  // 滚动方向记录
     private var buffer = (y: 0.0, x: 0.0)  // 滚动缓冲距离
     private var pointAccumulator = ScrollPointAccumulator()
+    private var activeDispatchContext: ScrollDispatchContext.CapturedContext?
     private var activeTargetPID: pid_t = 0
     private var activeIsProcessRoute = true
     // 滚动配置
@@ -103,8 +104,10 @@ class ScrollPoster {
     var stopDispatcherForTests: ((@escaping () -> Void) -> Void)?
     var smoothedFrameObserverForTests: ((Double, Double, Double) -> Void)?
 #else
-    private let dispatchContext = ScrollDispatchContext.shared
-    private let scrollPhase = ScrollPhase.shared
+    @inline(__always)
+    private var dispatchContext: ScrollDispatchContext { ScrollDispatchContext.shared }
+    @inline(__always)
+    private var scrollPhase: ScrollPhase { ScrollPhase.shared }
 #endif
     // 滚动配置快照: 主线程在 update 时捕获, 帧时钟线程只读, 避免热路径跨线程读 Options/ScrollCore
     private struct ConfigSnapshot {
@@ -125,7 +128,7 @@ class ScrollPoster {
 extension ScrollPoster {
     func update(event: CGEvent, duration: Double, y: Double, x: Double, speed: Double, amplification: Double = 1,
                 route: ScrollDispatchContext.Route = .process, targetPID: pid_t? = nil) -> Self {
-        guard dispatchContext.capture(event: event, route: route, targetPID: targetPID) else {
+        guard let capturedContext = dispatchContext.captureContext(event: event, route: route, targetPID: targetPID) else {
             return self
         }
         if !clockSessionActive && inputLocation == nil {
@@ -134,13 +137,14 @@ extension ScrollPoster {
                 inputLocation = event.location
             }
         }
-        let resolvedPID = targetPID ?? pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
+        let resolvedPID = capturedContext.targetPID
         let isProcessRoute: Bool
         if case .process = route { isProcessRoute = true } else { isProcessRoute = false }
-        var pendingFrames = PendingFrameBatch()
+        var pendingFrames = PendingFrameBatch(context: capturedContext)
         os_unfair_lock_lock(&stateLock)
         inputRevision &+= 1
         frameStopScheduled = !clockSessionActive
+        activeDispatchContext = capturedContext
         activeTargetPID = resolvedPID
         activeIsProcessRoute = isProcessRoute
         // 捕获本次手势的配置快照 (主线程读 Options/ScrollCore, 帧时钟线程只读)
@@ -201,6 +205,7 @@ extension ScrollPoster {
     func brake() {
         var pendingFrames = PendingFrameBatch()
         os_unfair_lock_lock(&stateLock)
+        pendingFrames.context = activeDispatchContext
         buffer = current
         pointAccumulator = ScrollPointAccumulator()
         collectPlan(scrollPhase.onMomentumFinish(), emitTargetImmediately: true, into: &pendingFrames)
@@ -253,6 +258,7 @@ extension ScrollPoster {
         delta = ( y: 0.0, x: 0.0 )
         buffer = ( y: 0.0, x: 0.0 )
         pointAccumulator = ScrollPointAccumulator()
+        activeDispatchContext = nil
         activeTargetPID = 0
         activeIsProcessRoute = true
         // 重置插值器
@@ -310,13 +316,19 @@ extension ScrollPoster {
         clock.stop()
         // 失效旧会话异步帧，收尾帧使用新代次
         dispatchContext.advanceGeneration()
-        var pendingFrames = PendingFrameBatch()
+        let stopContext = dispatchContext.currentContext()
+        var pendingFrames = PendingFrameBatch(context: stopContext)
         let enableSimTrackpad: Bool
         os_unfair_lock_lock(&stateLock)
         // 判断是否启用触控板模拟 (读 update 时主线程捕获的快照, 避免跨线程读)
         enableSimTrackpad = config.simTrackpadEnabled
         let plan: ScrollPhase.TransitionPlan
-        if requestedPhase == Phase.MomentumEnd {
+        // 若当前已处于动量阶段, 即使外部请求 stop(.TrackingEnd) (如 tap 超时/重启) 也必须闭合 MomentumEnd,
+        // 避免目标应用收到 MomentumBegin/MomentumOngoing 后缺失 MomentumEnd
+        let inMomentumPhase = momentumActive
+            || scrollPhase.phase == .MomentumBegin
+            || scrollPhase.phase == .MomentumOngoing
+        if requestedPhase == Phase.MomentumEnd || inMomentumPhase {
             plan = scrollPhase.onMomentumFinish()
         } else {
             plan = scrollPhase.onManualInputEnded()
@@ -466,6 +478,7 @@ private extension ScrollPoster {
 private extension ScrollPoster {
     /// 栈上定长 3 槽批次容器: 单次回调最多产出 2 个阶段帧 + 1 个位移帧, 零堆数组分配
     struct PendingFrameBatch {
+        var context: ScrollDispatchContext.CapturedContext?
         var first: ScrollDispatchContext.FrameRequest?
         var second: ScrollDispatchContext.FrameRequest?
         var third: ScrollDispatchContext.FrameRequest?
@@ -473,15 +486,19 @@ private extension ScrollPoster {
         mutating func append(_ request: ScrollDispatchContext.FrameRequest) {
             if first == nil { first = request }
             else if second == nil { second = request }
-            else { third = request }
+            else {
+#if DEBUG
+                precondition(third == nil, "PendingFrameBatch overflow (>3 frames)")
+#endif
+                third = request
+            }
         }
     }
 
     @inline(__always)
     func dispatchBatch(_ batch: PendingFrameBatch) {
-        if let f1 = batch.first { dispatchContext.enqueueFrame(f1) }
-        if let f2 = batch.second { dispatchContext.enqueueFrame(f2) }
-        if let f3 = batch.third { dispatchContext.enqueueFrame(f3) }
+        guard let context = batch.context, let f1 = batch.first else { return }
+        dispatchContext.enqueueBatch(context, first: f1, second: batch.second, third: batch.third)
     }
 
     func collectPlan(_ plan: ScrollPhase.TransitionPlan, emitTargetImmediately: Bool,
@@ -556,6 +573,7 @@ private extension ScrollPoster {
             os_unfair_lock_unlock(&stateLock)
             return
         }
+        pendingFrames.context = activeDispatchContext
 #if DEBUG && MOS_SCROLL_BENCHMARK
         ScrollPipelineBenchmark.recordTick(timestamp: tick.timestamp, interval: tick.interval)
 #endif
@@ -801,16 +819,54 @@ extension ScrollPoster {
     }
     func benchmarkProbeStaleFrameIsolation(event: CGEvent, targetPID: pid_t) -> (leaked: Int, droppedByGen: UInt64) {
         dispatchContext.resetDiagnostics()
-        _ = dispatchContext.capture(event: event, route: .process, targetPID: targetPID)
-        guard let snap = dispatchContext.preparePostingSnapshot() else { return (0, 0) }
+        guard let staleCtx = dispatchContext.captureContext(event: event, route: .process, targetPID: targetPID),
+              let snap = dispatchContext.preparePostingSnapshot() else { return (0, 0) }
         dispatchContext.advanceGeneration()
         let before = ScrollPipelineBenchmark.outputCount()
+        // 同时验证热路径 enqueueBatch (CapturedContext) 与兼容路径 enqueue (PostingSnapshot) 均严格丢弃旧代次帧
+        dispatchContext.enqueueBatch(
+            staleCtx,
+            first: ScrollDispatchContext.FrameRequest(
+                y: 12.0, x: 0.0, phaseValues: nil,
+                includesGestureCompanions: false, trackpadSender: nil
+            ),
+            second: nil,
+            third: nil
+        )
         dispatchContext.enqueue(snap, includesGestureCompanions: false)
         benchmarkDrainOutputs()
         let leaked = ScrollPipelineBenchmark.outputCount() - before
         let genDrops = dispatchContext.diagnosticsSnapshot().droppedFramesByGeneration
         dispatchContext.invalidateAll()
         return (leaked, genDrops)
+    }
+    func benchmarkProbePostQueueLatency(event: CGEvent, targetPID: pid_t, frames: Int) -> (delivered: Int, drops: UInt64) {
+        dispatchContext.resetDiagnostics()
+        guard let ctx = dispatchContext.captureContext(event: event, route: .process, targetPID: targetPID) else {
+            return (0, 1)
+        }
+        let before = ScrollPipelineBenchmark.outputCount()
+        var i = 0
+        while i < frames {
+            dispatchContext.enqueueBatch(
+                ctx,
+                first: ScrollDispatchContext.FrameRequest(
+                    y: 4.0,
+                    x: 0.0,
+                    phaseValues: nil,
+                    includesGestureCompanions: false,
+                    trackpadSender: nil
+                ),
+                second: nil,
+                third: nil
+            )
+            i += 1
+        }
+        benchmarkDrainOutputs()
+        let delivered = ScrollPipelineBenchmark.outputCount() - before
+        let drops = benchmarkDrops()
+        dispatchContext.invalidateAll()
+        return (delivered, drops)
     }
 }
 #endif

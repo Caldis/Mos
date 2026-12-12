@@ -73,6 +73,8 @@ def cpu_sample(run, allow_starved=False):
         "peak_rss_kb": run.get("peakRssKb"),
         "drops": run.get("drops", 0),
         "starved_outputs": len(delayed) if starved else 0,
+        "queue_delay_p50_us": run.get("queueDelayP50Us"),
+        "queue_delay_p95_us": run.get("queueDelayP95Us"),
     }
 
 
@@ -508,12 +510,15 @@ def _summarize_variant(suite, cpu_rows):
     cpu_us = sorted(r["cpu_us_per_output"] for r in cpu_parsed)
     allocs = [r["allocs_per_output"] for r in cpu_parsed if r["allocs_per_output"] is not None]
     rss_vals = [r["peak_rss_kb"] for r in cpu_parsed if r["peak_rss_kb"] is not None]
+    q50_vals = [r["queue_delay_p50_us"] for r in cpu_parsed if r.get("queue_delay_p50_us") is not None]
+    q95_vals = [r["queue_delay_p95_us"] for r in cpu_parsed if r.get("queue_delay_p95_us") is not None]
     starved_med = int(median(r["starved_outputs"] for r in cpu_parsed)) if cpu_parsed else 0
 
     # Pick burst_6_legacy as universal headline feel scenario across 4.0.0 - HEAD
     headline = scenarios.get("burst_6_legacy") or next(iter(scenarios.values()))
     sim_sc = scenarios.get("sim_trackpad_burst")
     any_stop_on_cb = any(sc["stopOnCallbackThread"] for sc in scenarios.values())
+    all_natural_stop = all(sc["naturalStop"] for sc in scenarios.values())
     total_idle_outputs = sum(sc["idleOutputs"] for sc in scenarios.values())
     total_idle_ticks = sum(sc["idleTicks"] for sc in scenarios.values())
     any_still_running = any(sc["clockStillRunning"] for sc in scenarios.values())
@@ -550,6 +555,8 @@ def _summarize_variant(suite, cpu_rows):
             "coldFirstMovementMs": round(median(s["firstMovementMs"] for s in cold_starts), 2) if cold_starts else None,
             "warmFirstMovementMs": round(median(s["firstMovementMs"] for s in warm_starts), 2) if warm_starts else None,
             "warmSubmitUs": round(median(s["submitUs"] for s in warm_starts), 1) if warm_starts else None,
+            "queueDelayP50Us": round(median(q50_vals), 1) if q50_vals else None,
+            "queueDelayP95Us": round(median(q95_vals), 1) if q95_vals else None,
             "rawStarts": starts,
         },
         "integrity": {
@@ -558,6 +565,7 @@ def _summarize_variant(suite, cpu_rows):
             "drops": total_drops,
             "starvedOutputs": starved_med,
             "stopOnCallbackThread": any_stop_on_cb,
+            "allNaturalStop": all_natural_stop,
             "idleTicks": total_idle_ticks,
             "idleOutputs": total_idle_outputs,
             "clockStillRunning": any_still_running,
@@ -608,28 +616,48 @@ def evaluate_pair(base, cand):
         })
 
     if b_sc and c_sc:
-        add_check("feel", "total_int_y", "总位移守恒 (burst_6)", b_sc["totalIntY"], c_sc["totalIntY"], "pt",
+        add_check("feel", "total_int_y", "总滚动距离 (位移守恒)", b_sc["totalIntY"], c_sc["totalIntY"], "pt",
                   0.03, 5.0, "both", "point_accumulator",
-                  "累计输出点位移相对基线偏离, 可能由死区截断、步长/速度换算或整点取整结转变化导致",
+                  "累计输出点位移相对基线偏离 (滚同样格数最终滚动距离变长或变短), 可能由死区截断、步长/速度换算或整点取整结转变化导致",
                   "核对 ScrollPoster.update 的 buffer 累加、frameDeadZone 阈值与 ScrollPointAccumulator 结转时机")
-        add_check("feel", "t90_ms", "T90 收敛时间", b_sc["t90Ms"], c_sc["t90Ms"], "ms",
+        add_check("feel", "t90_ms", "90% 滚动完成耗时 (T90)", b_sc["t90Ms"], c_sc["t90Ms"], "ms",
                   0.08, 35.0, "both", "frame_timing",
-                  "90% 位移到达时间偏移, 表现为滚动过急或偏慢拖沓",
+                  "完成 90% 总滚动距离所需时间偏移, 变短表现为发冲/急促, 变长表现为偏慢/拖沓",
                   "检查 FrameTiming.fraction 与 Interpolator.lerp 的 transition 系数以及时钟刷新率绑定")
-        add_check("feel", "settling_time_ms", "停稳时间 (Settling)", b_sc["settlingTimeMs"], c_sc["settlingTimeMs"], "ms",
+        add_check("feel", "settling_time_ms", "总停稳耗时 (首格至静止)", b_sc["settlingTimeMs"], c_sc["settlingTimeMs"], "ms",
                   0.10, 45.0, "both", "scroll_poster",
-                  "收尾停帧时机变化, 表现为刹不住车或提前生硬截断",
+                  "从首格滚轮输入至画面彻底静止的总耗时变化, 变长表现为刹不住车, 变短表现为提前生硬急停",
                   "核对 ScrollPoster.processing 中的 deadZone、momentumEndDelay 与 trackingEndAdvance 逻辑")
-        add_check("feel", "rms_jerk_float", "浮点急动度 (Normalized Jerk)", b_sc["rmsJerkFloat"], c_sc["rmsJerkFloat"], "",
+        add_check("feel", "rms_jerk_float", "曲线顺滑度 (空间 Jerk)", b_sc["rmsJerkFloat"], c_sc["rmsJerkFloat"], "",
                   0.25, 15.0, "both", "scroll_filter",
-                  "加速度变化率偏移, 升高代表平滑度下降/台阶感增强, 异常降低代表过度平滑导致跟手发黏",
+                  "速度变化平滑度偏离: 数值升高代表出现台阶感/顿挫, 异常降低代表过度平滑导致跟手发黏",
                   "检查 ScrollFilter.fill 权重 (0.23) 与变帧间隔速度重缩放逻辑")
-        add_check("feel", "gap_p95_ms", "帧间隔 P95 (抖动)", b_sc["gapP95Ms"], c_sc["gapP95Ms"], "ms",
+        add_check("feel", "gap_p95_ms", "慢帧抖动 (帧间隔 P95)", b_sc["gapP95Ms"], c_sc["gapP95Ms"], "ms",
                   0.25, 5.0, "upper", "frame_clock",
-                  "高分位帧间隔拉长, 易触发肉眼可察的微卡顿或掉帧",
+                  "最慢 5% 帧之间的时间间隔拉长, 易触发肉眼可察的微卡顿或掉帧",
                   "排查 FrameClock 回调调度、stateLock 持锁长度与 postQueue 投递阻塞")
 
-    # CPU (paired by round if available)
+    # Multi-scenario movement & displacement completeness guard (prevents burst_6_normalized / reverse_flick silent zero-output)
+    for sc_id in sorted(set(base["scenarios"]) & set(cand["scenarios"])):
+        if sc_id == "burst_6_legacy":
+            continue
+        bs = base["scenarios"][sc_id]
+        cs = cand["scenarios"][sc_id]
+        disp_diff = abs(cs["totalIntY"] - bs["totalIntY"])
+        disp_lim = max(abs(bs["totalIntY"]) * 0.05, 8.0)
+        if cs["movementFrames"] == 0 or disp_diff > disp_lim:
+            checks.append({
+                "dimension": "feel", "key": f"scenario_{sc_id}", "label": f"附加剧本位移完整性 ({sc_id})",
+                "baseline": round(bs["totalIntY"], 2), "candidate": round(cs["totalIntY"], 2),
+                "delta": round(cs["totalIntY"] - bs["totalIntY"], 2),
+                "deltaPct": round(((cs["totalIntY"] - bs["totalIntY"]) / max(abs(bs["totalIntY"]), 1.0)) * 100.0, 2),
+                "unit": "pt", "limit": round(disp_lim, 2), "direction": "both",
+                "status": "FAIL", "node": "scroll_poster",
+                "cause": f"剧本 {sc_id} 出现无位移输出或总滚动距离偏离基线 (movementFrames={cs['movementFrames']})",
+                "fix": "核对该剧本对应的归一化、反向切换或模拟触控板路径逻辑",
+            })
+
+    # CPU (paired by round if available, with display Hz & output-rate parity check)
     b_runs = {r["round"]: r for r in base["cpu"]["runs"]}
     c_runs = {r["round"]: r for r in cand["cpu"]["runs"]}
     common_rounds = sorted(set(b_runs) & set(c_runs))
@@ -638,82 +666,104 @@ def evaluate_pair(base, cand):
     cpu_spread = max(base["cpu"]["pctSpread"], cand["cpu"]["pctSpread"])
     base_starved = base["integrity"].get("starvedOutputs", 0) > 0
     cand_starved = cand["integrity"].get("starvedOutputs", 0) > 0
+    b_rate = base["cpu"]["outputsPerSMedian"]
+    c_rate = cand["cpu"]["outputsPerSMedian"]
+    b_hz = base["display"]["hz"]
+    c_hz = cand["display"]["hz"]
+    rate_mismatch = (not base_starved and not cand_starved) and (
+        abs(b_hz - c_hz) > 2.0 or abs(b_rate - c_rate) > max(2.0, max(b_rate, 1.0) * 0.05)
+    )
     cpu_status = "PASS"
     cpu_note = ""
     if base_starved and not cand_starved:
         cpu_status = "WARN"
         cpu_note = " (基线版本存在主线程投递饿死, 测量窗口内未执行帧投递, 基线 CPU 偏低不可直接等价比较)"
+    elif rate_mismatch:
+        cpu_status = "INCONCLUSIVE"
+        cpu_note = f" (基线与候选输出帧率不一致: {b_rate:.1f} vs {c_rate:.1f} outputs/s, 刷新率 {b_hz:.0f} vs {c_hz:.0f} Hz, 无法等价判定 CPU)"
     elif cpu_delta_pp > max(0.35, base["cpu"]["pctMedian"] * 0.12):
         cpu_status = "INCONCLUSIVE" if cpu_spread > 1.2 else "FAIL"
     elif cpu_delta_pp > max(0.18, base["cpu"]["pctMedian"] * 0.06):
         cpu_status = "WARN"
     checks.append({
-        "dimension": "cpu", "key": "cpu_pct_paired", "label": "持续滚动单核 CPU (配对 Δ)",
+        "dimension": "cpu", "key": "cpu_pct_paired", "label": "持续滚动 CPU 占用 (单核)",
         "baseline": base["cpu"]["pctMedian"], "candidate": cand["cpu"]["pctMedian"],
         "delta": round(cpu_delta_pp, 3),
         "deltaPct": round((cpu_delta_pp / max(base["cpu"]["pctMedian"], 0.01)) * 100.0, 2),
         "unit": "%", "limit": round(max(0.35, base["cpu"]["pctMedian"] * 0.12), 3), "direction": "upper",
         "status": cpu_status, "node": "scroll_poster",
-        "cause": "80Hz 持续滚动窗口单核 CPU 占用上升" + cpu_note + (" (本轮机器负载波动偏大, 建议复测)" if cpu_status == "INCONCLUSIVE" else ""),
+        "cause": "连续 80Hz 高频滚轮时 Mos 占用的单核 CPU 比例上升" + cpu_note + (" (本轮机器负载波动偏大, 建议复测)" if cpu_status == "INCONCLUSIVE" else ""),
         "fix": "排查热路径新增对象分配、锁竞争、高频 NSLog/字典查找或跨线程 Options 读取",
     })
-    add_check("cpu", "microbench_ns", "-O 纯核心微基准 (ns/tick)",
+    add_check("cpu", "microbench_ns", "纯算法算力 (-O 微基准)",
               base["microbench"]["nsPerTickP50"], cand["microbench"]["nsPerTickP50"], "ns",
               0.15, 2.5, "upper", "interpolator",
-              "无系统噪声的纯数学计算耗时增加",
+              "剥离系统调度噪声后的纯插值/滤波数学计算耗时增加 (单位: 纳秒/次)",
               "检查 Interpolator / ScrollFilter / FrameTiming / ScrollPointAccumulator 中的浮点运算与分支预测")
 
     # Memory / Allocations
     if base["cpu"]["allocsPerOutputMedian"] is not None and cand["cpu"]["allocsPerOutputMedian"] is not None:
-        add_check("memory", "allocs_per_output", "单帧堆分配次数 (allocs/output)",
-                  base["cpu"]["allocsPerOutputMedian"], cand["cpu"]["allocsPerOutputMedian"], "allocs",
+        add_check("memory", "allocs_per_output", "单帧内存分配次数 (allocs/帧)",
+                  base["cpu"]["allocsPerOutputMedian"], cand["cpu"]["allocsPerOutputMedian"], "次",
                   0.10, 1.5, "upper", "dispatch_context",
-                  "滚动热路径每帧堆分配数增加, 易抬高 ARC 与 malloc 开销",
+                  "每输出 1 帧滚动事件触发的系统堆内存申请次数上涨, 易抬高 ARC 与 malloc 开销",
                   "检查 processing 与 ScrollDispatchContext.enqueue 中是否新增闭包捕获、数组/字典构造或 CGEvent 额外拷贝")
     if cand["microbench"]["coreAllocs"] is not None:
         checks.append({
-            "dimension": "memory", "key": "core_allocs", "label": "纯插值核心堆分配",
+            "dimension": "memory", "key": "core_allocs", "label": "纯插值核心零堆分配",
             "baseline": 0, "candidate": cand["microbench"]["coreAllocs"],
             "delta": cand["microbench"]["coreAllocs"], "deltaPct": 0.0,
-            "unit": "allocs", "limit": 0, "direction": "upper",
+            "unit": "次", "limit": 0, "direction": "upper",
             "status": "PASS" if cand["microbench"]["coreAllocs"] == 0 else "FAIL",
             "node": "scroll_filter",
             "cause": "纯数学插值循环出现非零堆分配",
             "fix": "消除 Interpolator / ScrollFilter / FrameTiming / ScrollPointAccumulator 中的堆对象构造或动态派发装箱",
         })
 
-    # Startup Latency
-    add_check("latency", "warm_first_movement_ms", "热启动首帧响应延迟",
+    # Startup & Queue Latency
+    add_check("latency", "warm_first_movement_ms", "起步首帧延迟 (热启动)",
               base["latency"]["warmFirstMovementMs"], cand["latency"]["warmFirstMovementMs"], "ms",
               0.25, 10.0, "upper", "frame_clock",
-              "滚动会话启动到首个非零位移出帧延迟变长",
+              "拨动滚轮到屏幕送出首个非零滚动帧的等待时间变长, 表现为起步发滞",
               "检查 selectClockForSession / displayForSession 缓存命中与 CVDisplayLink 换绑耗时")
+    b_q95 = base["latency"].get("queueDelayP95Us")
+    c_q95 = cand["latency"].get("queueDelayP95Us")
+    if b_q95 is not None and c_q95 is not None:
+        add_check("latency", "queue_delay_p95_us", "投递队列排队延迟 (P95)",
+                  b_q95, c_q95, "µs",
+                  0.50, 250.0, "upper", "dispatch_context",
+                  "帧算出后在 postQueue 投递线程中排队等待送出的时间拉长, 易拖慢高刷跟手度",
+                  "检查 postQueue 是否混入耗时操作、锁竞争或冗余 CGEvent 拷贝")
 
-    # Idle Wakeups
-    idle_bad = cand["integrity"]["idleOutputs"] > 0 or cand["integrity"]["clockStillRunning"]
+    # Idle Wakeups & Natural Stop
+    cand_natural = cand["integrity"].get("allNaturalStop", True)
+    cand_idle_total = cand["integrity"]["idleOutputs"] + cand["integrity"].get("idleTicks", 0)
+    base_idle_total = base["integrity"]["idleOutputs"] + base["integrity"].get("idleTicks", 0)
+    idle_bad = (cand_idle_total > 0) or cand["integrity"]["clockStillRunning"] or (not cand_natural)
     checks.append({
-        "dimension": "idle", "key": "idle_wakeups", "label": "停滚静默期残留唤醒",
-        "baseline": base["integrity"]["idleOutputs"], "candidate": cand["integrity"]["idleOutputs"],
-        "delta": cand["integrity"]["idleOutputs"] - base["integrity"]["idleOutputs"], "deltaPct": 0.0,
-        "unit": "outputs", "limit": 0, "direction": "upper",
+        "dimension": "idle", "key": "idle_wakeups", "label": "停滚自然停表与零空转",
+        "baseline": base_idle_total, "candidate": cand_idle_total if cand_natural else max(1, cand_idle_total),
+        "delta": (cand_idle_total if cand_natural else max(1, cand_idle_total)) - base_idle_total, "deltaPct": 0.0,
+        "unit": "次", "limit": 0, "direction": "upper",
         "status": "FAIL" if idle_bad else "PASS", "node": "scroll_poster",
-        "cause": "滚动自然停止后仍存在回调或时钟未停转, 会造成后台持续耗电",
+        "cause": "滚动未能自然停表 (naturalStop=false) 或停滚静默期仍存在残留 tick/输出回调, 会导致后台空转耗电",
         "fix": "核对 frameStopScheduled、inputRevision 匹配与 stop() 对时钟的停止调用",
     })
 
     # Delivery Integrity & Thread Safety
-    iso_bad = cand["integrity"]["staleFramesLeaked"] > 0 or cand["integrity"]["drops"] > 0
+    cand_gen_drops = cand["integrity"]["droppedByGen"]
+    iso_bad = cand["integrity"]["staleFramesLeaked"] > 0 or cand["integrity"]["drops"] > 0 or cand_gen_drops == 0
     checks.append({
-        "dimension": "integrity", "key": "stale_frame_leak", "label": "停滚旧帧泄露 (代次隔离)",
+        "dimension": "integrity", "key": "stale_frame_leak", "label": "停滚旧帧串滚 (代次隔离)",
         "baseline": base["integrity"]["staleFramesLeaked"], "candidate": cand["integrity"]["staleFramesLeaked"],
         "delta": cand["integrity"]["staleFramesLeaked"] - base["integrity"]["staleFramesLeaked"], "deltaPct": 0.0,
-        "unit": "frames", "limit": 0, "direction": "upper",
+        "unit": "帧", "limit": 0, "direction": "upper",
         "status": "FAIL" if iso_bad else "PASS", "node": "dispatch_context",
-        "cause": "会话 stop() 之后仍有旧帧继续投递 (缺少代次/TTL 校验或队列未隔离)",
-        "fix": "确保 ScrollDispatchContext.advanceGeneration() 失效旧代次快照, 投递前校验 generation 与 TTL",
+        "cause": f"会话 stop() 后旧帧隔离未通过 (staleFramesLeaked={cand['integrity']['staleFramesLeaked']}, droppedByGen={cand_gen_drops}, drops={cand['integrity']['drops']})",
+        "fix": "确保 ScrollDispatchContext.advanceGeneration() 失效旧代次快照, 投递前严格校验 generation 与 TTL",
     })
     checks.append({
-        "dimension": "concurrency", "key": "stop_on_callback_thread", "label": "时钟回调线程直接调用 stop()",
+        "dimension": "concurrency", "key": "stop_on_callback_thread", "label": "显示线程死锁风险 (回调 stop)",
         "baseline": 1 if base["integrity"]["stopOnCallbackThread"] else 0,
         "candidate": 1 if cand["integrity"]["stopOnCallbackThread"] else 0,
         "delta": (1 if cand["integrity"]["stopOnCallbackThread"] else 0) - (1 if base["integrity"]["stopOnCallbackThread"] else 0),
@@ -766,16 +816,21 @@ def make_bundle_report(bundle_path):
     for suite in bundle["suites"]:
         variants.append(_summarize_variant(suite, by_variant_cpu[suite["variant"]]))
 
-    # Pairwise evaluation: in gate mode -> baseline vs candidate; in history mode -> latest vs each previous + consecutive diffs
+    # Precompute authoritative Python evaluation for every (base, cand) pair so HTML and Python never diverge
+    evaluations = {}
+    for i in range(len(variants)):
+        for j in range(len(variants)):
+            evaluations[f"{i}:{j}"] = evaluate_pair(variants[i], variants[j])
+
     default_pair = None
     consecutive = []
     if len(variants) >= 2:
         if bundle["mode"] == "gate":
-            default_pair = evaluate_pair(variants[0], variants[1])
+            default_pair = evaluations["0:1"]
         else:
-            default_pair = evaluate_pair(variants[0], variants[-1])
+            default_pair = evaluations[f"0:{len(variants) - 1}"]
             for idx in range(1, len(variants)):
-                ev = evaluate_pair(variants[idx - 1], variants[idx])
+                ev = evaluations[f"{idx - 1}:{idx}"]
                 consecutive.append({
                     "from": variants[idx - 1]["label"],
                     "to": variants[idx]["label"],
@@ -804,6 +859,7 @@ def make_bundle_report(bundle_path):
             "allocs_per_out": v["cpu"]["allocsPerOutputMedian"],
             "peak_rss_kb": v["cpu"]["peakRssKb"],
             "warm_first_ms": v["latency"]["warmFirstMovementMs"],
+            "queue_delay_p95_us": v["latency"].get("queueDelayP95Us"),
             "idle_outputs": v["integrity"]["idleOutputs"],
             "stale_leaked": v["integrity"]["staleFramesLeaked"],
             "starved_outputs": v["integrity"].get("starvedOutputs", 0),
@@ -821,6 +877,7 @@ def make_bundle_report(bundle_path):
         "dirtyFiles": bundle.get("dirtyFiles", []),
         "rounds": bundle["rounds"],
         "variants": variants,
+        "evaluations": evaluations,
         "defaultEvaluation": default_pair,
         "consecutiveTransitions": consecutive,
     }
@@ -848,9 +905,10 @@ def make_bundle_report(bundle_path):
         if not row["phase_closed"]:
             flags.append("PHASE_OPEN")
         flag_str = ("  [" + ", ".join(flags) + "]") if flags else ""
-        print(f"  {row['version']:>22}  disp={row['total_int_y']:6.1f}pt  T90={row['t90_ms']:5.1f}ms"
-              f"  jerk={row['jerk_float']:5.1f}  CPU={row['cpu_pct_med']:5.2f}% ({row['cpu_us_per_out']:5.1f}µs/out)"
-              f"  µbench={row['microbench_ns']:5.1f}ns  alloc/out={str(row['allocs_per_out']):>5}{flag_str}")
+        q95_str = f"  队列P95={row['queue_delay_p95_us']:5.1f}µs" if row.get("queue_delay_p95_us") is not None else ""
+        print(f"  {row['version']:>22}  总距离={row['total_int_y']:6.1f}pt  90%耗时(T90)={row['t90_ms']:5.1f}ms"
+              f"  顺滑度(Jerk)={row['jerk_float']:5.1f}  CPU={row['cpu_pct_med']:5.2f}% (单帧 {row['cpu_us_per_out']:5.1f}µs)"
+              f"  纯算法={row['microbench_ns']:5.1f}ns  内存分配={str(row['allocs_per_out']):>4}/帧{q95_str}{flag_str}")
     if default_pair:
         non_pass = [c for c in default_pair["checks"] if c["status"] != "PASS"]
         if non_pass:
@@ -859,5 +917,124 @@ def make_bundle_report(bundle_path):
                 print(f"  [{c['status']}] {c['label']}: {c['baseline']} -> {c['candidate']} {c['unit']} (Δ {c['delta']:+g}, {c['deltaPct']:+.1f}%) | Node: {c['node']}")
                 print(f"         Cause: {c['cause']}")
                 print(f"         Fix:   {c['fix']}")
+    print("\n指标通俗速查:")
+    print("  · 90%耗时(T90): 滚完 90% 总距离耗时 (ms); 变短=变急促, 变长=变拖沓")
+    print("  · 顺滑度(Jerk): 速度变化平顺度; 偏高=顿挫台阶感, 偏低=过度平滑发黏")
+    print("  · 单帧耗时(µs/帧): 输出 1 帧平均消耗的 CPU 微秒数 (1ms=1000µs), 跨刷新率可比, 越低越省电")
+    print("  · 纯算法(-O 微基准, ns): 开启编译优化连续空跑 5 万次核心数学运算的单次耗时 (纳秒), 剥离系统噪声")
     print(f"\nInteractive visual report: {directory / 'regression-report.html'}")
+    return verdict
+
+
+def make_headless_report(bundle_path):
+    """Evaluate display-free CI/headless probe bundle (microbench, 0-alloc, stale isolation, postQueue latency)."""
+    bundle = json.loads(bundle_path.read_text())
+    directory = bundle_path.parent
+    variants = bundle["variants"]
+    checks = []
+    if len(variants) >= 2:
+        base, cand = variants[0], variants[-1]
+        b_ns = median(sorted(base["microbench"]["nsPerTickRounds"]))
+        c_ns = median(sorted(cand["microbench"]["nsPerTickRounds"]))
+        ns_delta = c_ns - b_ns
+        ns_limit = max(abs(b_ns) * 0.25, 3.0)
+        checks.append({
+            "key": "microbench_ns",
+            "label": "纯算法算力 (-O 微基准)",
+            "baseline": round(b_ns, 2),
+            "candidate": round(c_ns, 2),
+            "delta": round(ns_delta, 2),
+            "unit": "ns",
+            "limit": round(ns_limit, 2),
+            "status": "FAIL" if ns_delta > ns_limit else "PASS",
+        })
+        cand_allocs = cand["microbench"].get("coreAllocs")
+        checks.append({
+            "key": "core_allocs",
+            "label": "纯插值核心零堆分配",
+            "baseline": 0,
+            "candidate": cand_allocs if cand_allocs is not None else -1,
+            "delta": cand_allocs or 0,
+            "unit": "次",
+            "limit": 0,
+            "status": "PASS" if cand_allocs == 0 else "FAIL",
+        })
+        leaked = cand["isolationAudit"]["staleFramesLeaked"]
+        dropped_gen = cand["isolationAudit"].get("droppedByGen", 0)
+        checks.append({
+            "key": "stale_frame_leak",
+            "label": "停滚旧帧串滚 (代次隔离)",
+            "baseline": 0,
+            "candidate": leaked,
+            "delta": leaked,
+            "unit": "帧",
+            "limit": 0,
+            "status": "PASS" if (leaked == 0 and dropped_gen >= 1) else "FAIL",
+        })
+        q_cand = cand.get("postQueueLatency") or {}
+        req_frames = q_cand.get("frames", 240)
+        delivered = q_cand.get("deliveredFrames", 0)
+        sample_cnt = q_cand.get("sampleCount", 0)
+        drops = q_cand.get("drops", 0)
+        p95_us = q_cand.get("p95Us")
+        checks.append({
+            "key": "post_queue_delivery",
+            "label": "postQueue 完整送达与零丢帧",
+            "baseline": req_frames,
+            "candidate": delivered,
+            "delta": delivered - req_frames,
+            "unit": "帧",
+            "limit": 0,
+            "status": "PASS" if (delivered == req_frames and drops == 0) else "FAIL",
+        })
+        checks.append({
+            "key": "post_queue_p95_us",
+            "label": "postQueue 突发纯排队延迟 (P95)",
+            "baseline": 0,
+            "candidate": round(p95_us, 1) if p95_us is not None else -1,
+            "delta": round(p95_us, 1) if p95_us is not None else -1,
+            "unit": "µs",
+            "limit": 5000.0,
+            "status": "PASS" if (sample_cnt >= req_frames and p95_us is not None and p95_us < 5000.0) else "FAIL",
+        })
+    else:
+        cand = variants[0]
+        cand_allocs = cand["microbench"].get("coreAllocs")
+        leaked = cand["isolationAudit"]["staleFramesLeaked"]
+        dropped_gen = cand["isolationAudit"].get("droppedByGen", 0)
+        checks.append({
+            "key": "core_allocs", "label": "纯插值核心零堆分配",
+            "baseline": 0, "candidate": cand_allocs if cand_allocs is not None else -1,
+            "delta": cand_allocs or 0, "unit": "次", "limit": 0,
+            "status": "PASS" if cand_allocs == 0 else "FAIL",
+        })
+        checks.append({
+            "key": "stale_frame_leak", "label": "停滚旧帧串滚 (代次隔离)",
+            "baseline": 0, "candidate": leaked, "delta": leaked, "unit": "帧", "limit": 0,
+            "status": "PASS" if (leaked == 0 and dropped_gen >= 1) else "FAIL",
+        })
+
+    verdict = "FAIL" if any(c["status"] == "FAIL" for c in checks) else "PASS"
+    summary = {
+        "mode": "headless",
+        "verdict": verdict,
+        "dirtyFiles": bundle.get("dirtyFiles", []),
+        "variants": variants,
+        "checks": checks,
+    }
+    (directory / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n")
+    print(f"\n=== Mos Scroll Pipeline Report (HEADLESS CI) :: Verdict = {verdict} ===")
+    for v in variants:
+        ns_med = median(sorted(v["microbench"]["nsPerTickRounds"]))
+        q = v.get("postQueueLatency") or {}
+        q_str = (
+            f"  队列P50={q['p50Us']:.1f}µs / P95={q['p95Us']:.1f}µs"
+            if (q.get("p50Us") is not None and q.get("p95Us") is not None)
+            else ""
+        )
+        print(f"  {v['variant']:>14} ({v['revision'][:12]})  纯算法={ns_med:5.2f}ns  核心堆分配={v['microbench'].get('coreAllocs')}次"
+              f"  旧帧泄露={v['isolationAudit']['staleFramesLeaked']}帧{q_str}")
+    for c in checks:
+        if c["status"] != "PASS":
+            print(f"  [{c['status']}] {c['label']}: {c['baseline']} -> {c['candidate']} {c['unit']} (limit {c['limit']})")
     return verdict

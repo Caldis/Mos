@@ -31,7 +31,7 @@ class ScrollCore: ScrollActionPort {
     var toggleScroll = false {
         didSet {
             guard !suppressPosterShiftingSync else { return }
-            ScrollPoster.shared.updateShifting(enable: toggleScroll)
+            activeScrollPoster.updateShifting(enable: toggleScroll)
         }
     }
     var blockSmooth = false
@@ -74,6 +74,14 @@ class ScrollCore: ScrollActionPort {
     var activeVirtualModifierFlagsProvider: () -> UInt64 = { InputProcessor.shared.activeModifierFlags }
     var keyStateProvider: (UInt16) -> Bool = { CGEventSource.keyState(.combinedSessionState, key: $0) }
     var pressedMouseButtonsProvider: () -> Int = { NSEvent.pressedMouseButtons }
+#if DEBUG
+    var scrollPosterForTests: ScrollPoster?
+    @inline(__always)
+    private var activeScrollPoster: ScrollPoster { scrollPosterForTests ?? ScrollPoster.shared }
+#else
+    @inline(__always)
+    private var activeScrollPoster: ScrollPoster { ScrollPoster.shared }
+#endif
     // 例外应用数据
     var application: Application?
     private var lastScrollTargetRunningApplication: NSRunningApplication?
@@ -252,9 +260,9 @@ class ScrollCore: ScrollActionPort {
 
         if shouldSmoothAny {
             if targetAppChanged {
-                ScrollPoster.shared.updateShifting(enable: toggleScroll)
+                activeScrollPoster.updateShifting(enable: toggleScroll)
             }
-            ScrollPoster.shared.update(
+            activeScrollPoster.update(
                 event: event,
                 duration: duration,
                 y: smoothedY,
@@ -280,7 +288,7 @@ class ScrollCore: ScrollActionPort {
             return Unmanaged.passUnretained(event)
         }
 
-        if shouldSmoothAny && ScrollPoster.shared.isAvailable {
+        if shouldSmoothAny && activeScrollPoster.isAvailable {
             return nil
         }
         if let sink = adapterSink {

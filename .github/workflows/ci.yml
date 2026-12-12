@@ -1,0 +1,92 @@
+name: Mos CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, Scroll Gate & Zero-Leak Audit (macOS)
+    runs-on: macos-15
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine diff base ref
+        id: base
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          else
+            BEFORE="${{ github.event.before }}"
+            if [[ -n "$BEFORE" && "$BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+              BASE_SHA="$BEFORE"
+            else
+              BASE_SHA="HEAD~1"
+            fi
+          fi
+          git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null
+          echo "ref=$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Verify Mos target deployment target remains macOS 10.13
+        shell: bash
+        run: |
+          TARGET_VER="$(xcodebuild -project Mos.xcodeproj -target Mos -configuration Release -showBuildSettings 2>/dev/null | awk -F' = ' '/MACOSX_DEPLOYMENT_TARGET =/{print $2; exit}')"
+          echo "Mos target MACOSX_DEPLOYMENT_TARGET=$TARGET_VER"
+          test "$TARGET_VER" = "10.13"
+
+      - name: Run repository & boundary linters
+        shell: bash
+        run: |
+          scripts/qa/lint-agents.sh
+          scripts/qa/lint-logi-boundary.sh
+          LINT_OUT="$(scripts/qa/lint-scroll-boundary.sh --check-gate-diff "${{ steps.base.outputs.ref }}")"
+          printf '%s\n' "$LINT_OUT"
+          if printf '%s\n' "$LINT_OUT" | grep -q '\[GATE-MODIFIED\]'; then
+            echo "::warning title=Protected Scroll Gate Modified::This PR modifies protected scroll-pipeline gate files. Maintainer review with visual before/after curve comparison is required."
+          fi
+          if printf '%s\n' "$LINT_OUT" | grep -q '\[HIGH-RISK-SURFACE\]'; then
+            echo "::warning title=High-Risk Event-Tap Surface Modified::This PR touches event-tap or dispatch primitives in Mos/ScrollCore/. Follow the event-tap review checklist in community-pr-loop."
+          fi
+
+      - name: Build Debug (ad-hoc isolated) & run Tier 1 scroll regression tests
+        shell: bash
+        run: |
+          unset MOS_UPDATE_GOLDEN TEST_RUNNER_MOS_UPDATE_GOLDEN
+          MOS_SCROLL_ISOLATED_DERIVED="$RUNNER_TEMP/mos-tier1-derived" \
+            scripts/qa/check-scroll-pipeline.sh --tier1-only --contributor --base "${{ steps.base.outputs.ref }}"
+
+      - name: Run headless -O microbench, zero-alloc, stale-frame & postQueue latency audit
+        shell: bash
+        run: |
+          python3 scripts/qa/scroll-pipeline-benchmark.py headless \
+            --baseline "${{ steps.base.outputs.ref }}" \
+            --out "$RUNNER_TEMP/mos-headless-gate"
+
+      - name: Build Release & audit zero test/benchmark symbol leak
+        shell: bash
+        run: |
+          xcodebuild -scheme Debug -configuration Release -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/mos-release-audit" \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_ALLOWED=NO \
+            ENABLE_HARDENED_RUNTIME=NO \
+            build
+          APP_PATH="$RUNNER_TEMP/mos-release-audit/Build/Products/Release/Mos.app"
+          test -d "$APP_PATH"
+          scripts/qa/audit-release-no-test-leak.sh "$APP_PATH"

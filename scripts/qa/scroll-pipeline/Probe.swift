@@ -58,10 +58,30 @@ enum ScrollPipelineBenchmark {
         let naturalStop: Bool?
         let allocCount: UInt64?
         let peakRssKb: Int64?
+        let queueDelayP50Us: Double?
+        let queueDelayP95Us: Double?
         let stopOnCallbackThread: Bool?
         let idleTicks: Int?
         let idleOutputs: Int?
         let clockStillRunningAfterIdle: Bool?
+    }
+
+    struct PostQueueLatencyResult: Encodable {
+        let frames: Int
+        let deliveredFrames: Int
+        let sampleCount: Int
+        let drops: UInt64
+        let p50Us: Double?
+        let p95Us: Double?
+    }
+
+    struct HeadlessOutput: Encodable {
+        let mode: String
+        let supportsNormalization: Bool
+        let supportsSimTrackpadCompanions: Bool
+        let microbench: MicrobenchResult
+        let isolationAudit: IsolationAudit
+        let postQueueLatency: PostQueueLatencyResult
     }
 
     struct MicrobenchResult: Encodable {
@@ -110,6 +130,7 @@ enum ScrollPipelineBenchmark {
     private static var lock = os_unfair_lock_s()
     private static var samples = [Sample]()
     private static var selections = [Selection]()
+    private static var queueDelaysUs = [Double]()
     private static var recordedStopOnCallbackThread = false
     static var targetHz: Double?
     static var pinnedDisplay: CGDirectDisplayID?
@@ -159,7 +180,9 @@ enum ScrollPipelineBenchmark {
         st.pointee.allThreads = allThreads ? 1 : 0
         st.pointee.targetThread = allThreads ? nil : pthread_self()
         st.pointee.prev = ptr.pointee
+        OSMemoryBarrier()
         st.pointee.active = 1
+        OSMemoryBarrier()
         ptr.pointee = countingMallocLogger
         os_unfair_lock_unlock(&allocLock)
         return true
@@ -171,11 +194,13 @@ enum ScrollPipelineBenchmark {
         let st = allocStatePtr
         os_unfair_lock_lock(&allocLock)
         st.pointee.active = 0
+        OSMemoryBarrier()
         ptr.pointee = st.pointee.prev
+        OSMemoryBarrier()
+        let total = UInt64(max(0, st.pointee.count))
         st.pointee.prev = nil
         st.pointee.targetThread = nil
         st.pointee.allThreads = 0
-        let total = UInt64(max(0, st.pointee.count))
         os_unfair_lock_unlock(&allocLock)
         return total
     }
@@ -228,6 +253,29 @@ enum ScrollPipelineBenchmark {
         os_unfair_lock_unlock(&lock)
     }
 
+    static func recordQueueDelay(_ seconds: Double) {
+        let us = max(0.0, seconds * 1e6)
+        os_unfair_lock_lock(&lock)
+        queueDelaysUs.append(us)
+        os_unfair_lock_unlock(&lock)
+    }
+
+    private static func resetQueueDelays() {
+        os_unfair_lock_lock(&lock)
+        queueDelaysUs.removeAll(keepingCapacity: true)
+        os_unfair_lock_unlock(&lock)
+    }
+
+    private static func snapshotQueueDelays() -> (count: Int, p50: Double?, p95: Double?) {
+        os_unfair_lock_lock(&lock)
+        let sorted = queueDelaysUs.sorted()
+        os_unfair_lock_unlock(&lock)
+        guard !sorted.isEmpty else { return (0, nil, nil) }
+        let p50 = sorted[sorted.count / 2]
+        let p95Idx = min(sorted.count - 1, max(0, Int(ceil(0.95 * Double(sorted.count))) - 1))
+        return (sorted.count, p50, sorted[p95Idx])
+    }
+
     static func recordStopThread(isMain: Bool) {
         if !isMain {
             os_unfair_lock_lock(&lock)
@@ -252,6 +300,7 @@ enum ScrollPipelineBenchmark {
         os_unfair_lock_lock(&lock)
         samples.removeAll(keepingCapacity: true)
         selections.removeAll(keepingCapacity: true)
+        queueDelaysUs.removeAll(keepingCapacity: true)
         recordedStopOnCallbackThread = false
         os_unfair_lock_unlock(&lock)
     }
@@ -454,6 +503,46 @@ enum ScrollPipelineBenchmark {
 
     static func run(_ args: [String]) throws {
         precondition(args.first == "--mos-scroll-benchmark")
+        if args.count > 1 && args[1] == "headless" {
+            // 无屏 CI 模式在初始化 NSApplication / 枚举 NSScreen 之前直接执行, 兼容无 WindowServer 或无显示器环境
+            Options.shared.configureBenchmark(normalized: true, simTrackpad: false)
+            let poster = ScrollPoster.shared
+            guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+                                      wheel1: 1, wheel2: 0, wheel3: 0) else {
+                fatalError("Could not construct the fixture event")
+            }
+            event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(getpid()))
+            samples.reserveCapacity(1_024)
+            queueDelaysUs.reserveCapacity(1_024)
+
+            let microbench = runMicrobench(poster: poster)
+            resetBuffers()
+            let iso = poster.benchmarkProbeStaleFrameIsolation(event: event, targetPID: getpid())
+            let isolationAudit = IsolationAudit(staleFramesLeaked: iso.leaked, droppedByGen: iso.droppedByGen)
+
+            resetBuffers()
+            let qFrames = 240
+            let qRes = poster.benchmarkProbePostQueueLatency(event: event, targetPID: getpid(), frames: qFrames)
+            let qStats = snapshotQueueDelays()
+            let postQueueLatency = PostQueueLatencyResult(
+                frames: qFrames,
+                deliveredFrames: qRes.delivered,
+                sampleCount: qStats.count,
+                drops: qRes.drops,
+                p50Us: qStats.p50,
+                p95Us: qStats.p95
+            )
+            try outputJSON(HeadlessOutput(
+                mode: "headless",
+                supportsNormalization: poster.benchmarkSupportsNormalization,
+                supportsSimTrackpadCompanions: poster.benchmarkSupportsSimTrackpadCompanions,
+                microbench: microbench,
+                isolationAudit: isolationAudit,
+                postQueueLatency: postQueueLatency
+            ))
+            return
+        }
+
         NSApplication.shared.setActivationPolicy(.prohibited)
         let screenNumber = NSDeviceDescriptionKey("NSScreenNumber")
         let displays = NSScreen.screens.compactMap { screen -> Display? in
@@ -595,6 +684,7 @@ enum ScrollPipelineBenchmark {
         for index in 0..<count {
             waitUntil(start + UInt64(Double(index) * gap * ticksPerSecond))
             if isCPU && index == warmupInputs {
+                resetQueueDelays()
                 startCPU = usageStats().cpuSeconds
                 measurementStart = CACurrentMediaTime()
                 allocCountingActive = startMallocCounting(allThreads: true)
@@ -631,6 +721,7 @@ enum ScrollPipelineBenchmark {
         drainOutputs(poster)
         let drops = poster.benchmarkDrops()
         let (finalSamples, finalSels, stopOnCb) = snapshotSamples()
+        let qStats = snapshotQueueDelays()
         let rssKb = usageStats().maxRssKb
         try outputJSON(Run(mode: mode, display: display, clock: actualClock, clockDisplay: boundDisplay,
                            normalized: normalized, targetHz: targetHz, inputs: isCPU ? measuredInputs : count,
@@ -638,6 +729,7 @@ enum ScrollPipelineBenchmark {
                            cpuSeconds: measuredCPU, firstSelection: finalSels.first,
                            samples: finalSamples.sorted { $0.timestamp < $1.timestamp }, drops: drops,
                            naturalStop: isCPU ? nil : stopped, allocCount: measuredAllocs, peakRssKb: rssKb,
+                           queueDelayP50Us: qStats.p50, queueDelayP95Us: qStats.p95,
                            stopOnCallbackThread: stopOnCb, idleTicks: nil, idleOutputs: nil,
                            clockStillRunningAfterIdle: nil))
     }

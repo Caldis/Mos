@@ -34,6 +34,17 @@ final class ScrollDispatchContext {
         let route: Route
     }
 
+    /// 不可变投递上下文: 在 capture 时由主线程生成并随 stateLock 绑定到帧计算,
+    /// 确保显示链线程解锁后仍携带与位移/量化严格一致的模板、目标 PID、路由与代次
+    struct CapturedContext {
+        let template: CGEvent
+        let templateRevision: UInt64
+        let targetPID: pid_t
+        let generation: UInt64
+        let capturedAt: CFTimeInterval
+        let route: Route
+    }
+
     /// 轻量值类型帧载荷: 帧时钟线程在无锁/短锁下构造, 将 CGEvent 拷贝与字段编码移出显示链线程
     struct FrameRequest {
         let y: Double
@@ -41,16 +52,6 @@ final class ScrollDispatchContext {
         let phaseValues: (scroll: Double, momentum: Double)?
         let includesGestureCompanions: Bool
         let trackpadSender: Int64?
-    }
-
-    private struct QueuedFrame {
-        let template: CGEvent
-        let templateRevision: UInt64
-        let targetPID: pid_t
-        let generation: UInt64
-        let capturedAt: CFTimeInterval
-        let route: Route
-        let request: FrameRequest
     }
 
     private struct SnapshotState {
@@ -71,7 +72,8 @@ final class ScrollDispatchContext {
     // 以下状态仅在串行 postQueue (或单测同步模式) 内访问, 无需加锁
     private var cachedTemplateRevision: UInt64 = 0
     private var workingEvent: CGEvent?
-    private var workingEventHasPhaseOrDevice = false
+    private var workingEventHasPhase = false
+    private var workingEventHasDevice = false
     // The active series belongs to the process and sender that received its first companion.
     private var gestureCompanions = TrackpadGestureCompanions()
     private var gestureDestination: (pid: pid_t, sender: Int64)?
@@ -102,25 +104,52 @@ final class ScrollDispatchContext {
 
     @discardableResult
     func capture(event: CGEvent, route: Route = .process, targetPID: pid_t? = nil) -> Bool {
+        captureContext(event: event, route: route, targetPID: targetPID) != nil
+    }
+
+    func captureContext(event: CGEvent, route: Route = .process, targetPID: pid_t? = nil) -> CapturedContext? {
         guard let template = event.copy() else {
 #if DEBUG
             os_unfair_lock_lock(&lock)
             updateSnapshotFailures &+= 1
             os_unfair_lock_unlock(&lock)
 #endif
-            return false
+            return nil
         }
         // session 层事件的目标 pid 为前台应用, 适配器路由由调用方传入
         let pid = targetPID ?? pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
+        let capturedAt = currentTime()
         os_unfair_lock_lock(&lock)
         state.eventTemplate = template
         state.templateRevision &+= 1
         state.targetPID = pid
-        state.updatedAt = currentTime()
+        state.updatedAt = capturedAt
         state.route = route
         if let sink = route.sink { state.lastSink = sink }
+        let context = CapturedContext(
+            template: template,
+            templateRevision: state.templateRevision,
+            targetPID: pid,
+            generation: state.generation,
+            capturedAt: capturedAt,
+            route: route
+        )
         os_unfair_lock_unlock(&lock)
-        return true
+        return context
+    }
+
+    func currentContext() -> CapturedContext? {
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        guard state.targetPID != 0, let template = state.eventTemplate else { return nil }
+        return CapturedContext(
+            template: template,
+            templateRevision: state.templateRevision,
+            targetPID: state.targetPID,
+            generation: state.generation,
+            capturedAt: state.updatedAt,
+            route: state.route
+        )
     }
 
     func advanceGeneration() {
@@ -226,67 +255,77 @@ final class ScrollDispatchContext {
         }
     }
 
-    /// 热路径帧入队: 仅读取模板引用与元数据, 在串行 postQueue 上按 templateRevision 复用可写 CGEvent,
-    /// 消除每帧在显示链线程上的 CGEvent.copy() 与双层嵌套锁争用
+    /// 热路径帧入队 (单帧便捷入口, 兼容基准与测试调用)
     func enqueueFrame(_ request: FrameRequest) {
-        os_unfair_lock_lock(&lock)
-        guard state.targetPID != 0, let template = state.eventTemplate else {
-            os_unfair_lock_unlock(&lock)
-            return
-        }
-        let queued = QueuedFrame(
-            template: template,
-            templateRevision: state.templateRevision,
-            targetPID: state.targetPID,
-            generation: state.generation,
-            capturedAt: state.updatedAt,
-            route: state.route,
-            request: request
-        )
-        os_unfair_lock_unlock(&lock)
+        guard let context = currentContext() else { return }
+        enqueueBatch(context, first: request, second: nil, third: nil)
+    }
+
+    /// 热路径原子批次入队: 使用计算时绑定的不可变 CapturedContext (杜绝解锁后跨 PID 串帧),
+    /// 整个 1-3 帧批次通过单次 postQueue.async 顺序投递 (消除阶段帧与位移帧跨线程交错),
+    /// 并在串行 postQueue 上按 templateRevision 复用可写 CGEvent
+    func enqueueBatch(_ context: CapturedContext, first: FrameRequest, second: FrameRequest?, third: FrameRequest?) {
+        guard context.targetPID != 0 else { return }
 #if DEBUG
         if synchronousDeliveryForTests {
-            deliverQueuedFrame(queued)
+            deliverFrame(context: context, request: first)
+            if let f2 = second { deliverFrame(context: context, request: f2) }
+            if let f3 = third { deliverFrame(context: context, request: f3) }
             return
         }
 #endif
+#if DEBUG && MOS_SCROLL_BENCHMARK
+        let enqueuedAt = CACurrentMediaTime()
         postQueue.async { [self] in
-            self.deliverQueuedFrame(queued)
+            ScrollPipelineBenchmark.recordQueueDelay(CACurrentMediaTime() - enqueuedAt)
+            self.deliverFrame(context: context, request: first)
+            if let f2 = second { self.deliverFrame(context: context, request: f2) }
+            if let f3 = third { self.deliverFrame(context: context, request: f3) }
         }
+#else
+        postQueue.async { [self] in
+            self.deliverFrame(context: context, request: first)
+            if let f2 = second { self.deliverFrame(context: context, request: f2) }
+            if let f3 = third { self.deliverFrame(context: context, request: f3) }
+        }
+#endif
     }
 
-    private func deliverQueuedFrame(_ queued: QueuedFrame) {
-        let includesCompanions = queued.request.includesGestureCompanions
-        guard isDeliverable(generation: queued.generation, capturedAt: queued.capturedAt,
+    private func deliverFrame(context: CapturedContext, request: FrameRequest) {
+        let includesCompanions = request.includesGestureCompanions
+        guard isDeliverable(generation: context.generation, capturedAt: context.capturedAt,
                             mayBeginGestureSeries: includesCompanions) else { return }
-        if let sink = queued.route.sink {
+        if let sink = context.route.sink {
             cancelGestureSeries()
-            sink.frame(y: queued.request.y, x: queued.request.x, at: queued.template.location)
+            sink.frame(y: request.y, x: request.x, at: context.template.location)
             recordPostedFrame()
             return
         }
-        let hasPhaseOrDevice = queued.request.phaseValues != nil || queued.request.trackpadSender != nil
+        let hasPhase = request.phaseValues != nil
+        let hasDevice = request.trackpadSender != nil
         let event: CGEvent
-        if cachedTemplateRevision == queued.templateRevision,
-           workingEventHasPhaseOrDevice == hasPhaseOrDevice,
+        if cachedTemplateRevision == context.templateRevision,
+           workingEventHasPhase == hasPhase,
+           workingEventHasDevice == hasDevice,
            let reusable = workingEvent {
             event = reusable
         } else {
-            guard let cloned = queued.template.copy() else { return }
+            guard let cloned = context.template.copy() else { return }
             cloned.setDoubleValueField(.scrollWheelEventIsContinuous, value: 1.0)
             ScrollUtils.shared.markSyntheticSmoothEvent(cloned)
             workingEvent = cloned
-            cachedTemplateRevision = queued.templateRevision
-            workingEventHasPhaseOrDevice = hasPhaseOrDevice
+            cachedTemplateRevision = context.templateRevision
+            workingEventHasPhase = hasPhase
+            workingEventHasDevice = hasDevice
             event = cloned
         }
-        if let phase = queued.request.phaseValues {
+        if let phase = request.phaseValues {
             event.setDoubleValueField(.scrollWheelEventScrollPhase, value: phase.scroll)
             event.setDoubleValueField(.scrollWheelEventMomentumPhase, value: phase.momentum)
         }
-        event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: queued.request.y)
-        event.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: queued.request.x)
-        if let sender = queued.request.trackpadSender {
+        event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: request.y)
+        event.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: request.x)
+        if let sender = request.trackpadSender {
             TrackpadEventField.setDeviceFields(
                 event, sender: sender,
                 y: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1),
@@ -294,13 +333,13 @@ final class ScrollDispatchContext {
             )
         }
         if includesCompanions {
-            postGestureCompanions(for: event, pid: queued.targetPID)
+            postGestureCompanions(for: event, pid: context.targetPID)
         } else {
             cancelGestureSeries()
         }
-        postEvent(event, to: queued.targetPID, isCompanion: false)
+        postEvent(event, to: context.targetPID, isCompanion: false)
         if ScrollMonitorTrace.isRecording {
-            ScrollMonitorTrace.shared.recordPosted(event, to: .process(Int64(queued.targetPID)))
+            ScrollMonitorTrace.shared.recordPosted(event, to: .process(Int64(context.targetPID)))
         }
         recordPostedFrame()
     }

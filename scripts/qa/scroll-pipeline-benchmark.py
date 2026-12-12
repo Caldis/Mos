@@ -242,6 +242,15 @@ def instrument_slice(source, curves, normalization=False, pacing=False):
     poster_text = poster.read_text()
     # Era 5: native compile-time #if DEBUG && MOS_SCROLL_BENCHMARK hooks (zero text patching!)
     if "MOS_SCROLL_BENCHMARK" in poster_text:
+        if "benchmarkProbePostQueueLatency" not in poster_text:
+            append(
+                poster,
+                """#if DEBUG && MOS_SCROLL_BENCHMARK
+extension ScrollPoster {
+    func benchmarkProbePostQueueLatency(event: CGEvent, targetPID: pid_t, frames: Int) -> (delivered: Int, drops: UInt64) { return (0, 0) }
+}
+#endif""",
+            )
         return True, probe_dst
 
     # Legacy Eras 1-4 (4.0.0 through 4.4.1)
@@ -600,6 +609,9 @@ extension FrameClockFactory {
     func benchmarkProbeStaleFrameIsolation(event: CGEvent, targetPID: pid_t) -> (leaked: Int, droppedByGen: UInt64) {{
         {isolation_body}
     }}
+    func benchmarkProbePostQueueLatency(event: CGEvent, targetPID: pid_t, frames: Int) -> (delivered: Int, drops: UInt64) {{
+        return (0, 0)
+    }}
 }}""",
     )
     return False, probe_dst
@@ -711,13 +723,14 @@ def build(label, revision, directory, _user_packages, options, curves=False, all
     return {"label": label, "revision": commit, "binary": binary, "directory": target_dir}
 
 
-def probe(build_info, *args, log_path, timeout=30):
+def probe(build_info, *args, log_path, timeout=30, keep_awake=True):
     env = dict(
         os.environ,
         XCTestMosScrollBenchmark="1",
         LLVM_PROFILE_FILE=str(build_info["directory"] / "fixture-%p.profraw"),
     )
-    command = ["/usr/bin/caffeinate", "-d", str(build_info["binary"]), "--mos-scroll-benchmark", *map(str, args)]
+    prefix = ["/usr/bin/caffeinate", "-d"] if keep_awake else []
+    command = [*prefix, str(build_info["binary"]), "--mos-scroll-benchmark", *map(str, args)]
     with log_path.open("a") as log:
         try:
             result = subprocess.run(
@@ -803,8 +816,32 @@ def collect_gate_or_history(options, builds, log_path):
     (options.out / "bundle.json").write_text(json.dumps(bundle, ensure_ascii=False) + "\n")
 
 
+def collect_headless(options, builds, log_path):
+    variants = []
+    for variant in builds:
+        print(f"Running headless CI probe for {variant['label']} ({variant['revision'][:12]})",
+              file=sys.stderr, flush=True)
+        res = probe(variant, "headless", "--mos-scroll-clock", "timer",
+                    log_path=log_path, timeout=45, keep_awake=False)
+        res["variant"] = variant["label"]
+        res["revision"] = variant["revision"]
+        variants.append(res)
+    bundle = {
+        "mode": "headless",
+        "dirtyFiles": dirty_mos_files(),
+        "variants": variants,
+    }
+    (options.out / "bundle.json").write_text(json.dumps(bundle, ensure_ascii=False) + "\n")
+
+
 def collect(options, workspace):
     log_path = options.out / "probe.log"
+    if options.command == "headless" or (options.command == "gate" and getattr(options, "headless", False)):
+        revisions = [("baseline", options.baseline), ("candidate", options.revision or "WORKTREE")]
+        builds = [build(label, rev, workspace / label, options.packages, options, curves=False)
+                  for label, rev in revisions]
+        collect_headless(options, builds, log_path)
+        return
     if options.command == "gate":
         revisions = [("baseline", options.baseline), ("candidate", options.revision or "WORKTREE")]
         builds = [build(label, rev, workspace / label, options.packages, options, curves=False)
@@ -901,7 +938,7 @@ def capture(options, builds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, default_rounds in (("cpu", 6), ("normalization", 6), ("curves", 3), ("starts", 6), ("gate", 4), ("history", 3)):
+    for name, default_rounds in (("cpu", 6), ("normalization", 6), ("curves", 3), ("starts", 6), ("gate", 4), ("history", 3), ("headless", 1)):
         command = commands.add_parser(name)
         command.add_argument("--out", required=True, type=lambda value: Path(value).resolve())
         command.add_argument("--rounds", type=int, default=default_rounds)
@@ -916,8 +953,11 @@ def main():
         if name == "cpu":
             command.add_argument("--baseline", required=True, help="git ref with the old sender")
             command.add_argument("--control", help="optional git ref with only the clock abstraction")
-        if name == "gate":
+        if name in ("gate", "headless"):
             command.add_argument("--baseline", default="HEAD", help="git ref for baseline comparison (default: HEAD)")
+        if name == "gate":
+            command.add_argument("--headless", action="store_true",
+                                 help="run display-free headless CI checks (-O microbench, 0-alloc, stale isolation, postQueue latency)")
         if name == "history":
             command.add_argument("--revisions", nargs="+", required=True,
                                  help="ordered list of git refs (use WORKTREE for current working tree)")
@@ -932,19 +972,23 @@ def main():
 
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(SUPPORT))
-    from report import make_report, make_bundle_report
+    from report import make_report, make_bundle_report, make_headless_report
 
     if options.command == "report":
         if options.trials.name.endswith(".json"):
-            verdict = make_bundle_report(options.trials)
+            payload = json.loads(options.trials.read_text())
+            verdict = make_headless_report(options.trials) if payload.get("mode") == "headless" else make_bundle_report(options.trials)
             if verdict == "FAIL":
                 sys.exit(2)
         else:
             make_report(options.trials)
         return
 
+    is_headless_run = options.command == "headless" or (options.command == "gate" and getattr(options, "headless", False))
     if options.rounds < 1:
         parser.error("--rounds must be positive")
+    if options.command == "gate" and not is_headless_run and options.rounds < 3:
+        parser.error("--rounds must be at least 3 in gate mode to prevent noisy false passes")
     targets = getattr(options, "targets", None)
     if targets and (not options.display or len(set(targets)) != len(targets)
                     or any(rate < 60 or rate % 30 for rate in targets)):
@@ -954,7 +998,7 @@ def main():
 
     options.out.mkdir(parents=True, exist_ok=False)
     LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
-    awake = subprocess.Popen(["/usr/bin/caffeinate", "-di", "-w", str(os.getpid())])
+    awake = None if is_headless_run else subprocess.Popen(["/usr/bin/caffeinate", "-di", "-w", str(os.getpid())])
     try:
         with LOCK_PATH.open("w") as lock_file:
             print(f"Acquiring benchmark lock {LOCK_PATH}...", file=sys.stderr, flush=True)
@@ -965,12 +1009,22 @@ def main():
             finally:
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
     finally:
-        awake.terminate()
+        if awake is not None:
+            awake.terminate()
 
-    if options.command in ("gate", "history"):
-        verdict = make_bundle_report(options.out / "bundle.json")
-        if options.command == "gate" and verdict == "FAIL":
+    if is_headless_run:
+        verdict = make_headless_report(options.out / "bundle.json")
+        if verdict == "FAIL":
             sys.exit(2)
+        if verdict == "INCONCLUSIVE":
+            sys.exit(3)
+    elif options.command in ("gate", "history"):
+        verdict = make_bundle_report(options.out / "bundle.json")
+        if options.command == "gate":
+            if verdict == "FAIL":
+                sys.exit(2)
+            if verdict == "INCONCLUSIVE":
+                sys.exit(3)
     else:
         make_report(options.out / "trials.jsonl")
 

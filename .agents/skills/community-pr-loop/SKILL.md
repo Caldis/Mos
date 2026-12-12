@@ -41,6 +41,12 @@ description: Mos 仓库社区 PR 的完整处理回路：扫描受理 → 交叉
 5. **default tap 是同步阻塞的**——回调耗时直接加进全系统输入延迟。
 6. **删除与移动的不对称**：删除 listenOnly 无行为观察者的失效面是空集（可逻辑证明，可快合）；移动主动消费点的风险只能实测覆盖（必须绑 beta + 预置单行回退路径）。
 
+### 滚动插值流水线专项清单（触碰 `Mos/ScrollCore/`、`FrameClock/` 或显示变更回调的 PR 必须执行）
+
+1. **裁判防篡改复核**：运行 `scripts/qa/lint-scroll-boundary.sh --check-gate-diff origin/master`。若 PR 修改了 `scripts/qa/scroll-pipeline/golden-baseline.json`、`MosTests/ScrollPipelineRegressionTests.swift`、`scripts/qa/audit-release-no-test-leak.sh` 或 `.agents/docs/scroll-pipeline-gate.md`，一律人工逐项核验改动动机与新旧曲线，绝不默许绕过红灯。
+2. **真机 7 维门禁与可视化验收**：在维护者本机运行 `scripts/qa/check-scroll-pipeline.sh --force-tier2 --base origin/master`，逐项核对控制台 10 秒摘要并打开 `/tmp/.../regression-report.html` 目检手感并排慢放与多轨波形（GitHub CI 仅跑无屏 `--headless`，不替代本机真机配对 CPU 与 `CVDisplayLink` 实滚验收）。
+3. **零泄露审计**：若 PR 在 `Mos/` 内新增任何 `#if DEBUG` / `#if DEBUG && MOS_SCROLL_BENCHMARK` 测试钩子，合入前确认 Release 构建通过 `scripts/qa/audit-release-no-test-leak.sh`。
+
 ### 性能红线（Logi/HID 类 PR）
 
 任何"随时间反复发 HID++ 请求"的实现直接 request-changes——引用 `docs/plans/2026-05-03-logi-ble-hidpp-divert-postmortem.md` §4.2（keepalive 被移除的教训：抢 ownership、状态振荡、设备负担）。离散事件驱动 + one-shot + "已完成"守卫才可接受。修复类改动优先建议 **probe-then-repair**（先读回确认状态确实丢失，再一次性修复），而非无条件重发。

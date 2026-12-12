@@ -25,7 +25,13 @@ If you are excited about a larger feature, please start with [Discussions](https
 
 AI-assisted coding is welcome, but the submitter is responsible for the final diff.
 
-Before opening a PR, make sure you understand what every changed line does, remove generated noise, and verify the behavior yourself. Please do not submit AI output as-is.
+Before opening a PR:
+
+- Point your agent to [`AGENTS.md`](AGENTS.md) and [`.agents/INDEX.md`](.agents/INDEX.md) as the single source of truth for repository rules, macOS 10.13 compatibility, and test gates.
+- Understand what every changed line does, remove generated noise, and verify the behavior yourself. Do not submit AI output as-is.
+- If your PR touches `Mos/ScrollCore/` (scroll interpolation, smoothing, frame clocks, dispatch context, or scroll event handling), follow [`.agents/docs/scroll-pipeline-gate.md`](.agents/docs/scroll-pipeline-gate.md) and run `scripts/qa/check-scroll-pipeline.sh --auto`.
+- Never weaken regression thresholds or regenerate `scripts/qa/scroll-pipeline/golden-baseline.json` to silence a failing test without maintainer review and visual before/after curve comparison.
+- Never leak test or benchmark hooks into Release builds: any instrumentation inside `Mos/` must stay strictly behind `#if DEBUG` or `#if DEBUG && MOS_SCROLL_BENCHMARK`.
 
 ## Reporting Bugs
 
@@ -71,7 +77,22 @@ Please discuss these areas before opening a large PR:
 
 Mos is built with Swift 5, AppKit, Xcode, and Swift Package Manager. Match the style of the surrounding code, keep compatibility with macOS 10.13, and avoid new APIs without availability gates or fallbacks.
 
-For code changes, run the relevant build or tests before opening a PR. For documentation-only changes, at least check links, image paths, and Markdown formatting.
+For code changes, run the relevant build or tests before opening a PR. External contributors without Apple Developer credentials can run the scroll-pipeline gate in an isolated ad-hoc signed `/tmp` DerivedData directory without touching Xcode's default build output:
+
+```bash
+# Static architecture, hot-path, and zero-leak boundary checks
+scripts/qa/lint-agents.sh
+scripts/qa/lint-logi-boundary.sh
+scripts/qa/lint-scroll-boundary.sh
+
+# Scroll interpolation pipeline regression gate (auto-selects isolated contributor mode when no local signing config exists)
+scripts/qa/check-scroll-pipeline.sh --auto
+
+# Headless CI mode (works over SSH / without an active display)
+scripts/qa/check-scroll-pipeline.sh --ci --base origin/master
+```
+
+For documentation-only changes, at least check links, image paths, and Markdown formatting.
 
 ## License
 

@@ -67,9 +67,14 @@ require_file .agents/docs/testing.md
 require_file .agents/docs/quality-gates.md
 require_file .agents/docs/scroll-pipeline-gate.md
 require_file scripts/qa/check-scroll-pipeline.sh
+require_file scripts/qa/lint-scroll-boundary.sh
 require_file scripts/qa/audit-release-no-test-leak.sh
 require_file scripts/qa/scroll-pipeline/golden-baseline.json
 require_file scripts/qa/scroll-pipeline/regression-report.html
+require_file MosTests/ScrollCoreHandleScrollTests.swift
+require_file .github/workflows/ci.yml
+require_file .github/PULL_REQUEST_TEMPLATE.md
+require_file .github/CODEOWNERS
 require_file .agents/skills/README.md
 require_file docs/README.md
 require_file scripts/README.md

@@ -129,6 +129,22 @@
       font-size: 12px; color: var(--muted); min-height: 18px;
       display: flex; gap: 16px; flex-wrap: wrap;
     }
+    .glossary {
+      margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);
+      font-size: 12px; color: var(--muted);
+    }
+    .glossary summary { cursor: pointer; user-select: none; color: var(--fg); font-weight: 500; }
+    .glossary-grid {
+      margin-top: 8px; display: grid; gap: 6px 14px;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    }
+    .glossary-item {
+      padding: 6px 8px; border-radius: 7px; background: var(--surface-2); line-height: 1.45;
+    }
+    .glossary-item span.k { color: var(--fg); font-weight: 600; display: block; margin-bottom: 2px; }
+    th[title] { cursor: help; text-decoration: underline dotted var(--border); text-underline-offset: 3px; }
+    .bullet-row { cursor: default; }
+    .bullet-row:hover rect.row-bg { fill: var(--surface-2); }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -154,12 +170,24 @@
       </div>
     </div>
     <div id="meta-strip" class="meta-strip" style="margin-top: 8px;"></div>
+    <details class="glossary">
+      <summary>指标通俗解读 (展开查看 T90 / 空间 Jerk / µs/帧 / -O 微基准 等含义)</summary>
+      <div class="glossary-grid">
+        <div class="glossary-item"><span class="k">90% 滚动完成耗时 · T90 (ms)</span>从拨动第一格滚轮起, 页面完成 90% 总滚动距离所花的时间. 变短=变急促发冲, 变长=偏慢拖沓.</div>
+        <div class="glossary-item"><span class="k">曲线顺滑度 · 空间 Jerk</span>速度变化是否平稳的物理指标 (加速度的变化率). 偏高=顿挫/台阶感, 异常偏低=过度平滑发黏.</div>
+        <div class="glossary-item"><span class="k">单帧 CPU 耗时 · µs/帧 (µs/output)</span>每送出 1 帧平滑滚动事件平均消耗的 CPU 微秒数 (1ms=1000µs), 不受 60/120Hz 刷新率影响, 越低越省电.</div>
+        <div class="glossary-item"><span class="k">纯算法算力 · -O 微基准 (ns/次)</span>开启编译优化后连续空跑 5 万次纯插值/滤波数学运算的单次耗时 (纳秒), 剥离系统调度噪声, 越低越快.</div>
+        <div class="glossary-item"><span class="k">单帧内存分配 · allocs/帧</span>每输出 1 帧触发的系统堆内存申请次数. 越低越不易触发内存抖动和 CPU 飙升.</div>
+        <div class="glossary-item"><span class="k">投递队列延迟 · queueDelay P95 (µs)</span>一帧提交后在后台 postQueue 队列等待调度的纯排队高分位耗时 (不含事件编码), 越低越跟手.</div>
+      </div>
+    </details>
   </section>
 
   <!-- 2. 七维偏移仪表 + 同步并排手感回放器 -->
   <div class="grid-2">
     <section class="panel">
       <h2>七维偏移仪表 (绿区为容忍带, 越界项置顶)</h2>
+      <div id="bullet-help" class="tooltip-bar" style="margin-bottom:6px;">悬停任意一行指标查看通俗解释</div>
       <div id="bullet-chart"></div>
     </section>
 
@@ -252,101 +280,34 @@
   });
   if (allScenarioIds.includes("burst_6_legacy")) selScenario.value = "burst_6_legacy";
 
-  // Client-side pairwise evaluator (mirrors report.py so picking any two versions in history mode updates live)
-  function evalPair(base, cand, scId) {
-    const bSc = base.scenarios[scId] || base.scenarios.burst_6_legacy;
-    const cSc = cand.scenarios[scId] || cand.scenarios.burst_6_legacy;
-    const checks = [];
-    const push = (dim, key, label, bv, cv, unit, relLim, absLim, dir, node, cause, fix) => {
-      if (bv == null || cv == null) return;
-      const delta = cv - bv;
-      const pct = Math.abs(bv) > 1e-6 ? (delta / Math.abs(bv)) * 100 : 0;
-      const limit = Math.max(Math.abs(bv) * relLim, absLim);
-      let status = "PASS";
-      if (dir === "both") {
-        if (Math.abs(delta) > limit) status = "FAIL";
-        else if (Math.abs(delta) > limit * 0.7) status = "WARN";
-      } else if (dir === "upper") {
-        if (delta > limit) status = "FAIL";
-        else if (delta > limit * 0.7) status = "WARN";
-      }
-      checks.push({ dim, key, label, baseline: +bv.toFixed(3), candidate: +cv.toFixed(3),
-        delta: +delta.toFixed(3), deltaPct: +pct.toFixed(1), unit, limit: +limit.toFixed(3),
-        dir, status, node, cause, fix });
+  // Plain-language hover hints keyed by authoritative Python check key
+  const METRIC_HINTS = {
+    total_int_y: "滚相同格数最终滚动的总像素距离; 偏离代表吃步数或距离漂移",
+    t90_ms: "从首格滚轮起完成 90% 总滚动距离所需毫秒数; 变短=变急促, 变长=变拖沓",
+    settling_time_ms: "从首格滚轮输入起至页面彻底静止的总耗时; 偏长=刹不住车, 偏短=提前急停",
+    rms_jerk_float: "加速度变化平顺度; 偏高=顿挫台阶感, 异常偏低=过度平滑发黏",
+    gap_p95_ms: "最慢 5% 帧之间的时间间隔; 升高意味着肉眼可见微卡顿或掉帧",
+    cpu_pct_paired: "连续 80Hz 高频滚轮时 Mos 占用的单核 CPU 百分比 (按配对轮次中位差值判定), 越低越省电",
+    microbench_ns: "开启 -O 编译优化连续空跑 5 万次纯插值数学运算的单次纳秒耗时, 剥离系统噪声",
+    allocs_per_output: "每输出 1 帧滚动事件触发的系统堆内存申请次数, 越低越不容易抖动耗电",
+    core_allocs: "纯插值核心数学循环必须严格 0 堆分配",
+    warm_first_movement_ms: "拨动滚轮到屏幕送出首个非零滚动帧的耗时, 越短越跟手",
+    queue_delay_p95_us: "帧提交到后台 postQueue 队列等待调度的纯排队高分位微秒数",
+    idle_wakeups: "停滚后帧时钟必须自然停表且静默期 0 回调、0 输出, 杜绝后台空转耗电",
+    stale_frame_leak: "停滚或切窗后过期异步帧必须被代次校验严格拦截, 禁止旧帧串滚",
+    stop_on_callback_thread: "禁止在 CVDisplayLink 回调线程直接调 stop(), 防止死锁与生命周期竞态",
+    main_thread_starvation: "持续滚动期间主线程排队导致帧送达饿死",
+    phase_companion_closure: "模拟触控板时 ScrollPhase 与伴随手势必须开闭配对, 禁止悬挂手势",
+  };
+
+  // Use authoritative Python-computed evaluation (100% single source of truth; zero HTML/Python verdict divergence)
+  function getAuthoritativeEvaluation(baseIdx, candIdx) {
+    const key = `${baseIdx}:${candIdx}`;
+    const raw = (DATA.evaluations && DATA.evaluations[key]) || DATA.defaultEvaluation || { verdict: "PASS", checks: [] };
+    return {
+      verdict: raw.verdict,
+      checks: (raw.checks || []).map(c => ({ ...c, hint: c.hint || METRIC_HINTS[c.key] || c.cause })),
     };
-    if (bSc && cSc) {
-      push("feel", "total_int_y", "总位移守恒", bSc.totalIntY, cSc.totalIntY, "pt", 0.03, 5, "both",
-           "point_accumulator", "累计输出位移相对基线偏离, 检查死区截断、步长换算与整点结转",
-           "核对 ScrollPoster.update、frameDeadZone 与 ScrollPointAccumulator");
-      push("feel", "t90_ms", "T90 收敛时间", bSc.t90Ms, cSc.t90Ms, "ms", 0.08, 35, "both",
-           "frame_timing", "90% 位移收敛时间偏移, 体感过急或偏拖沓",
-           "核对 FrameTiming.fraction、Interpolator.lerp 与时钟绑定刷新率");
-      push("feel", "settling_time_ms", "停稳时间", bSc.settlingTimeMs, cSc.settlingTimeMs, "ms", 0.10, 45, "both",
-           "scroll_poster", "收尾停帧时间偏移, 易表现为刹不住车或提前生硬截断",
-           "核对 deadZone、momentumEndDelay 与 trackingEndAdvance");
-      push("feel", "rms_jerk_float", "急动度 (Jerk)", bSc.rmsJerkFloat, cSc.rmsJerkFloat, "", 0.25, 15, "both",
-           "scroll_filter", "加速度变化率偏离 (偏高为顿挫感, 偏低为过度平滑发黏)",
-           "检查 ScrollFilter.fill 0.23 窗口权重与变 dt 速度重缩放");
-      push("feel", "gap_p95_ms", "帧间隔 P95", bSc.gapP95Ms, cSc.gapP95Ms, "ms", 0.25, 5, "upper",
-           "frame_clock", "高分位帧间隔增大, 易造成肉眼可见微卡顿",
-           "排查 FrameClock 回调抖动、stateLock 持锁区间与 postQueue 排队");
-    }
-    const cpuDelta = cand.cpu.pctMedian - base.cpu.pctMedian;
-    const cpuLimit = Math.max(0.35, base.cpu.pctMedian * 0.12);
-    const spread = Math.max(base.cpu.pctSpread, cand.cpu.pctSpread);
-    let cpuStatus = "PASS";
-    if (cpuDelta > cpuLimit) cpuStatus = spread > 1.2 ? "INCONCLUSIVE" : "FAIL";
-    else if (cpuDelta > cpuLimit * 0.55) cpuStatus = "WARN";
-    checks.push({
-      dim: "cpu", key: "cpu_pct", label: "持续滚动单核 CPU",
-      baseline: base.cpu.pctMedian, candidate: cand.cpu.pctMedian,
-      delta: +cpuDelta.toFixed(3), deltaPct: +((cpuDelta / Math.max(base.cpu.pctMedian, 0.01)) * 100).toFixed(1),
-      unit: "%", limit: +cpuLimit.toFixed(3), dir: "upper", status: cpuStatus, node: "scroll_poster",
-      cause: "持续 80Hz 滚动窗口 CPU 占用抬升",
-      fix: "排查热路径新增对象分配、锁竞争、高频字典查找或跨线程 Options 读取",
-    });
-    push("cpu", "microbench_ns", "-O 微基准耗时", base.microbench.nsPerTickP50, cand.microbench.nsPerTickP50,
-         "ns", 0.15, 2.5, "upper", "interpolator",
-         "纯核心数学计算耗时上升 (无系统调度噪声)",
-         "检查 Interpolator / ScrollFilter / FrameTiming 的浮点计算与内联");
-    push("memory", "allocs_per_out", "单帧堆分配", base.cpu.allocsPerOutputMedian, cand.cpu.allocsPerOutputMedian,
-         "allocs", 0.10, 1.5, "upper", "dispatch_context",
-         "每帧热路径堆分配次数上涨",
-         "检查 ScrollPoster.processing 与 ScrollDispatchContext.enqueue 中的闭包捕获与对象构造");
-    push("latency", "warm_first_ms", "热启动首帧延迟", base.latency.warmFirstMovementMs, cand.latency.warmFirstMovementMs,
-         "ms", 0.25, 10, "upper", "frame_clock",
-         "会话启动到首个非零帧耗时变长",
-         "检查 displayForSession 缓存命中与 DisplayLink 换绑路径");
-    checks.push({
-      dim: "integrity", key: "stale_leak", label: "停滚旧帧泄露",
-      baseline: base.integrity.staleFramesLeaked, candidate: cand.integrity.staleFramesLeaked,
-      delta: cand.integrity.staleFramesLeaked - base.integrity.staleFramesLeaked, deltaPct: 0,
-      unit: "帧", limit: 0, dir: "upper",
-      status: cand.integrity.staleFramesLeaked > 0 ? "FAIL" : "PASS", node: "dispatch_context",
-      cause: "stop() 后旧会话异步帧继续投递, 易导致切窗串滚或代理崩溃 (#868)",
-      fix: "通过 ScrollDispatchContext.advanceGeneration() 失效旧代次并严格拦截过期快照",
-    });
-    checks.push({
-      dim: "concurrency", key: "stop_cb", label: "回调线程直接 stop()",
-      baseline: base.integrity.stopOnCallbackThread ? 1 : 0, candidate: cand.integrity.stopOnCallbackThread ? 1 : 0,
-      delta: (cand.integrity.stopOnCallbackThread ? 1 : 0) - (base.integrity.stopOnCallbackThread ? 1 : 0), deltaPct: 0,
-      unit: "flag", limit: 0, dir: "upper",
-      status: cand.integrity.stopOnCallbackThread ? "FAIL" : "PASS", node: "scroll_poster",
-      cause: "在 CVDisplayLink 回调线程内直接调用 stop(), 存在死锁与主线程状态竞态",
-      fix: "processing() 中置位 frameStopScheduled 并异步派发到主线程执行 stop(phase)",
-    });
-    const idleBad = cand.integrity.idleOutputs > 0 || cand.integrity.clockStillRunning;
-    checks.push({
-      dim: "idle", key: "idle_wakeups", label: "静默期残留唤醒",
-      baseline: base.integrity.idleOutputs, candidate: cand.integrity.idleOutputs,
-      delta: cand.integrity.idleOutputs - base.integrity.idleOutputs, deltaPct: 0,
-      unit: "帧", limit: 0, dir: "upper", status: idleBad ? "FAIL" : "PASS", node: "scroll_poster",
-      cause: "停滚后时钟仍未彻底停止或残留输出回调",
-      fix: "核对停帧条件与 clock.stop() 路径",
-    });
-    const st = new Set(checks.map(c => c.status));
-    const verdict = st.has("FAIL") ? "FAIL" : st.has("INCONCLUSIVE") ? "INCONCLUSIVE" : st.has("WARN") ? "WARN" : "PASS";
-    return { verdict, checks };
   }
 
   // Render diverging bullet chart
@@ -368,11 +329,15 @@
     svg.append(svgEl("text", { x: midX - tolPx, y: h - 2, "text-anchor": "middle", fill: "var(--ok)", "font-size": 10 }, "-容忍界"));
     svg.append(svgEl("text", { x: midX + tolPx, y: h - 2, "text-anchor": "middle", fill: "var(--ok)", "font-size": 10 }, "+容忍界"));
 
+    const bulletHelp = document.getElementById("bullet-help");
     sorted.forEach((c, i) => {
       const y = 18 + i * rowH;
       const color = c.status === "FAIL" ? "var(--fail)" : c.status === "WARN" ? "var(--warn)" : c.status === "INCONCLUSIVE" ? "var(--muted)" : "var(--ok)";
-      svg.append(svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", fill: "var(--fg)", "font-size": 11.5 }, c.label));
-      svg.append(svgEl("line", { x1: padL, y1: y, x2: w - padR, y2: y, stroke: "var(--border)", "stroke-width": 1, "stroke-dasharray": "2 3" }));
+      const g = svgEl("g", { class: "bullet-row" });
+      g.append(svgEl("title", {}, `${c.label}: ${c.hint || c.cause}`));
+      g.append(svgEl("rect", { class: "row-bg", x: 0, y: y - 14, width: w, height: rowH - 2, rx: 5, fill: "transparent" }));
+      g.append(svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", fill: "var(--fg)", "font-size": 11.5 }, c.label));
+      g.append(svgEl("line", { x1: padL, y1: y, x2: w - padR, y2: y, stroke: "var(--border)", "stroke-width": 1, "stroke-dasharray": "2 3" }));
 
       let ratio = 0;
       if (c.limit > 0) {
@@ -383,8 +348,8 @@
       const clamped = Math.max(-1.95, Math.min(1.95, ratio));
       const dotX = midX + clamped * tolPx;
       const x1 = Math.min(midX, dotX), bw = Math.max(2, Math.abs(dotX - midX));
-      svg.append(svgEl("rect", { x: x1, y: y - 4, width: bw, height: 8, rx: 3, fill: color, opacity: 0.78 }));
-      svg.append(svgEl("circle", { cx: dotX, cy: y, r: 4.5, fill: color, stroke: "var(--surface)", "stroke-width": 1.5 }));
+      g.append(svgEl("rect", { x: x1, y: y - 4, width: bw, height: 8, rx: 3, fill: color, opacity: 0.78 }));
+      g.append(svgEl("circle", { cx: dotX, cy: y, r: 4.5, fill: color, stroke: "var(--surface)", "stroke-width": 1.5 }));
 
       let valText = "";
       if (c.unit === "flag") {
@@ -393,7 +358,11 @@
         const sign = c.delta > 0 ? "+" : "";
         valText = `${c.candidate}${c.unit} (${sign}${c.delta})`;
       }
-      svg.append(svgEl("text", { x: w - padR + 8, y: y + 4, fill: color, "font-size": 11, "font-weight": 600 }, valText));
+      g.append(svgEl("text", { x: w - padR + 8, y: y + 4, fill: color, "font-size": 11, "font-weight": 600 }, valText));
+      g.addEventListener("mouseenter", () => {
+        if (bulletHelp) bulletHelp.textContent = `${c.label}: ${c.hint || c.cause}  |  基线 ${c.baseline}${c.unit} -> 候选 ${c.candidate}${c.unit}`;
+      });
+      svg.append(g);
     });
     container.append(svg);
   }
@@ -682,7 +651,7 @@
 
     // Track D: CPU Paired Rounds + Microbench + Allocs comparison bar chart
     const cpuBox = el("div");
-    cpuBox.append(el("div", { style: "font-size:12px;color:var(--muted);margin-bottom:4px;" }, "轨道 D · CPU 配对轮次散点 / -O 微基准 / 单帧堆分配对比"));
+    cpuBox.append(el("div", { style: "font-size:12px;color:var(--muted);margin-bottom:4px;" }, "轨道 D · CPU 占用 / 单帧耗时 (µs/帧) / 纯算法算力 (-O, ns) / 单帧内存分配对比"));
     const cpuSvg = svgEl("svg", { viewBox: "0 0 1180 110" });
     const drawMiniCard = (x, title, bVal, cVal, unit, lowerBetter = true) => {
       cpuSvg.append(svgEl("rect", { x, y: 6, width: 276, height: 96, rx: 8, fill: "var(--surface-2)", stroke: "var(--border)" }));
@@ -697,10 +666,10 @@
       cpuSvg.append(svgEl("rect", { x: x + 48, y: 68, width: Math.max(2, cwBar), height: 12, rx: 3, fill: worse ? "var(--fail)" : "var(--cand-color)" }));
       cpuSvg.append(svgEl("text", { x: x + 220, y: 78, fill: worse ? "var(--fail)" : "var(--fg)", "font-size": 11, "font-weight": worse ? 600 : 400 }, cVal == null ? "N/A" : `${cVal}${unit}`));
     };
-    drawMiniCard(0, "80Hz 持续单核 CPU (%)", base.cpu.pctMedian, cand.cpu.pctMedian, "%");
-    drawMiniCard(296, "每次输出 CPU (µs/output)", base.cpu.usPerOutputMedian, cand.cpu.usPerOutputMedian, "µs");
-    drawMiniCard(592, "-O 纯核心微基准 (ns/tick)", base.microbench.nsPerTickP50, cand.microbench.nsPerTickP50, "ns");
-    drawMiniCard(888, "持续单帧堆分配 (allocs/out)", base.cpu.allocsPerOutputMedian, cand.cpu.allocsPerOutputMedian, "");
+    drawMiniCard(0, "持续滚动 CPU 占用 (单核 %)", base.cpu.pctMedian, cand.cpu.pctMedian, "%");
+    drawMiniCard(296, "单帧平均 CPU 耗时 (µs/帧)", base.cpu.usPerOutputMedian, cand.cpu.usPerOutputMedian, "µs");
+    drawMiniCard(592, "纯算法算力 (-O 微基准, ns/次)", base.microbench.nsPerTickP50, cand.microbench.nsPerTickP50, "ns");
+    drawMiniCard(888, "单帧内存分配次数 (次/帧)", base.cpu.allocsPerOutputMedian, cand.cpu.allocsPerOutputMedian, "");
     cpuBox.append(cpuSvg);
     wrap.append(cpuBox);
   }
@@ -818,7 +787,23 @@
     tbl.replaceChildren();
     const thead = el("thead");
     const hr = el("tr");
-    ["版本", "刷新率", "总位移(pt)", "T90(ms)", "停稳(ms)", "Jerk", "CPU %", "µs/out", "微基准(ns)", "堆分配/out", "旧帧泄露", "回调线程stop", "归一化", "伴随手势"].forEach(t => hr.append(el("th", {}, t)));
+    const cols = [
+      ["版本", "点击该行切换为右侧 Candidate 对比版本"],
+      ["刷新率", "测试期间帧时钟实际输出频率 (Hz)"],
+      ["总距离(pt)", "6 连滚最终累计滚动的像素点数, 检验是否吃步数"],
+      ["90%耗时(T90)", "完成 90% 总滚动距离所花毫秒数; 越短越急促, 越长越拖沓"],
+      ["总停稳(ms)", "从首格滚轮输入起至页面彻底静止的总耗时"],
+      ["顺滑度(Jerk)", "空间急动度 (加速度变化率); 偏高=顿挫台阶感, 偏低=发黏"],
+      ["CPU %", "持续 80Hz 滚轮时占用的单核 CPU 百分比, 越低越省电"],
+      ["单帧(µs/帧)", "每送出 1 帧消耗的 CPU 微秒数 (1ms=1000µs), 跨刷新率可比"],
+      ["纯算法(ns)", "-O 编译优化下连续 5 万次纯插值数学计算单次耗时 (纳秒), 无系统噪声"],
+      ["内存分配/帧", "每输出 1 帧触发的系统堆内存申请次数, 越低越好"],
+      ["旧帧串滚", "停滚后是否仍有过期帧继续送出 (必须为隔离)"],
+      ["回调stop", "是否在显示回调线程直接停表 (存在死锁风险, 必须安全)"],
+      ["归一化", "是否支持跨刷新率时间归一化"],
+      ["伴随手势", "模拟触控板时送出的伴随手势帧数"],
+    ];
+    cols.forEach(([t, tip]) => hr.append(el("th", { title: tip }, t)));
     thead.append(hr);
     tbl.append(thead);
 
@@ -858,10 +843,12 @@
   }
 
   function update() {
-    const base = DATA.variants[Number(selBase.value)];
-    const cand = DATA.variants[Number(selCand.value)];
+    const baseIdx = Number(selBase.value);
+    const candIdx = Number(selCand.value);
+    const base = DATA.variants[baseIdx];
+    const cand = DATA.variants[candIdx];
     const scId = selScenario.value;
-    const ev = evalPair(base, cand, scId);
+    const ev = getAuthoritativeEvaluation(baseIdx, candIdx);
 
     verdictBadge.className = `badge ${ev.verdict}`;
     verdictBadge.textContent = ev.verdict;

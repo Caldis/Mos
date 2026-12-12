@@ -105,7 +105,7 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
             markStarted()
             if CVDisplayLinkStart(valid) == kCVReturnSuccess { return true }
         }
-        return rebuild() && isRunning
+        return rebuild(forceStart: true) && isRunning
     }
 
     func stop() {
@@ -116,11 +116,17 @@ final class DisplayLinkFrameClock: ScrollFrameClock {
 
     @discardableResult
     func rebuild() -> Bool {
-        let now = CFAbsoluteTimeGetCurrent()
+        rebuild(forceStart: false)
+    }
+
+    @discardableResult
+    private func rebuild(forceStart: Bool) -> Bool {
+        let now = CACurrentMediaTime()
         guard now - lastRecreateAttempt >= recreateCooldown else { return false }
         lastRecreateAttempt = now
+        let shouldStart = forceStart || (link.map { CVDisplayLinkIsRunning($0) } ?? false)
         prepare()
-        if let valid = link {
+        if shouldStart, let valid = link {
             markStarted()
             let result = CVDisplayLinkStart(valid)
             if result != kCVReturnSuccess {

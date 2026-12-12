@@ -43,7 +43,7 @@ final class ScrollPipelineRegressionTests: XCTestCase {
             if isRunning { stopCount += 1 }
             isRunning = false
         }
-        func rebuild() -> Bool { start() }
+        func rebuild() -> Bool { !isRunning || start() }
         func startMonitoring() {}
         func stopMonitoring() {}
 
@@ -935,14 +935,19 @@ final class ScrollPipelineRegressionTests: XCTestCase {
         st.pointee.targetThread = pthread_self()
         st.pointee.count = 0
         st.pointee.prev = loggerPtr.pointee
+        OSMemoryBarrier()
         st.pointee.active = 1
+        OSMemoryBarrier()
         loggerPtr.pointee = countingMallocLogger
         body()
         st.pointee.active = 0
+        OSMemoryBarrier()
         loggerPtr.pointee = st.pointee.prev
+        OSMemoryBarrier()
+        let total = UInt64(max(0, st.pointee.count))
         st.pointee.prev = nil
         st.pointee.targetThread = nil
-        return UInt64(max(0, st.pointee.count))
+        return total
     }
 
     func testPureInterpolationCoreHasZeroHeapAllocations() {
@@ -1034,15 +1039,20 @@ final class ScrollPipelineRegressionTests: XCTestCase {
 
         let tickQueue = DispatchQueue(label: "me.caldis.mos.tests.scroll.stress.tick", qos: .userInteractive)
         let group = DispatchGroup()
-        var stopFlag = false
+        var stopLock = os_unfair_lock_s()
+        var stopped = false
+        let baseNow = CACurrentMediaTime()
 
         group.enter()
         tickQueue.async {
-            var ts = 1.0
+            var ts = baseNow
             for _ in 0..<600 {
                 ts += 1.0 / 120.0
                 clock.onTick?(FrameTick(timestamp: ts, interval: 1.0 / 120.0))
-                if stopFlag { break }
+                os_unfair_lock_lock(&stopLock)
+                let shouldStop = stopped
+                os_unfair_lock_unlock(&stopLock)
+                if shouldStop { break }
             }
             group.leave()
         }
@@ -1052,7 +1062,9 @@ final class ScrollPipelineRegressionTests: XCTestCase {
             if i % 15 == 0 { poster.brake() }
             if i % 30 == 0 { poster.stop() }
         }
-        stopFlag = true
+        os_unfair_lock_lock(&stopLock)
+        stopped = true
+        os_unfair_lock_unlock(&stopLock)
         XCTAssertEqual(group.wait(timeout: .now() + 5.0), .success, "Concurrent scroll stress timed out (potential deadlock)")
 
         poster.stop()
@@ -1088,5 +1100,123 @@ final class ScrollPipelineRegressionTests: XCTestCase {
         XCTAssertTrue(metrics.phaseClosed, "ScrollPoster.brake() left ScrollPhase unclosed")
         XCTAssertTrue(metrics.companionsClosed, "ScrollPoster.brake() left TrackpadGestureCompanions unclosed")
         XCTAssertLessThan(metrics.settlingTimeMs, 350.0, "ScrollPoster.brake() took too long to settle")
+    }
+
+    // MARK: - 测试 7: 跨目标并发 capture() 不得将旧 PID 位移误投递给新 PID (P0-1 竞态回归)
+
+    @MainActor
+    func testCrossTargetCaptureDuringProcessingDoesNotMisrouteToNewPID() throws {
+        let clock = VirtualFrameClock(.displayLink)
+        let context = ScrollDispatchContext()
+        let phase = ScrollPhase()
+        var now: CFTimeInterval = 100.0
+        var deliveredPIDs: [pid_t] = []
+
+        context.nowProviderForTests = { now }
+        context.synchronousDeliveryForTests = true
+        context.deliveryInterceptorForTests = { _, pid, isCompanion in
+            if !isCompanion { deliveredPIDs.append(pid) }
+        }
+
+        let poster = ScrollPoster(
+            clockOverride: .displayLink,
+            makeDisplayClock: { clock },
+            dispatchContext: context,
+            scrollPhase: phase
+        )
+        poster.nowProviderForTests = { now }
+        poster.stopDispatcherForTests = { $0() }
+
+        let eventA = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 1, wheel2: 0, wheel3: 0))
+        eventA.setIntegerValueField(.eventTargetUnixProcessID, value: 1001)
+        let eventB = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -1, wheel2: 0, wheel3: 0))
+        eventB.setIntegerValueField(.eventTargetUnixProcessID, value: 2002)
+
+        Options.shared.configureFixedDefaultsForTests(normalized: false, simTrackpad: false)
+        poster.update(event: eventA, duration: 0.115, y: 33.6, x: 0, speed: 2.7, targetPID: 1001).tryStart()
+
+        // 确定性复现竞态: processing() 计算完 PID 1001 位移后、尚未 dispatchBatch() 之前,
+        // 主线程已将 dispatchContext 切换为 PID 2002; 已绑定的 CapturedContext 仍必须投递给 PID 1001
+        var switched = false
+        poster.smoothedFrameObserverForTests = { y, _, deadZone in
+            if !switched && abs(y) > deadZone {
+                switched = true
+                _ = context.capture(event: eventB, route: .process, targetPID: 2002)
+            }
+        }
+
+        for step in 1...4 {
+            now += 1.0 / 60.0
+            clock.fire(timestamp: now, interval: 1.0 / 60.0)
+            if switched { break }
+            _ = step
+        }
+
+        XCTAssertTrue(switched, "Expected processing() to produce a movement frame for PID 1001")
+        XCTAssertFalse(deliveredPIDs.isEmpty, "Expected PID 1001 frame to be delivered")
+        XCTAssertTrue(deliveredPIDs.allSatisfy { $0 == 1001 },
+                      "PID 1001 displacement was misrouted to new target PID(s): \(deliveredPIDs)")
+        poster.stop()
+    }
+
+    // MARK: - 测试 8: 动量阶段被 stop(.TrackingEnd) 中断仍须闭合 MomentumEnd (P1-9 回归)
+
+    @MainActor
+    func testStopTrackingEndDuringMomentumStillEmitsMomentumEnd() throws {
+        let clock = VirtualFrameClock(.displayLink)
+        let context = ScrollDispatchContext()
+        let phase = ScrollPhase()
+        var now: CFTimeInterval = 200.0
+        var momentumPhases: [Double] = []
+
+        context.nowProviderForTests = { now }
+        context.synchronousDeliveryForTests = true
+        context.deliveryInterceptorForTests = { event, _, isCompanion in
+            guard !isCompanion else { return }
+            let mp = event.getDoubleValueField(.scrollWheelEventMomentumPhase)
+            if mp != 0.0 { momentumPhases.append(mp) }
+        }
+
+        let poster = ScrollPoster(
+            clockOverride: .displayLink,
+            makeDisplayClock: { clock },
+            dispatchContext: context,
+            scrollPhase: phase
+        )
+        poster.nowProviderForTests = { now }
+        poster.stopDispatcherForTests = { $0() }
+
+        let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 1, wheel2: 0, wheel3: 0))
+        event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(Self.targetPID))
+
+        Options.shared.configureFixedDefaultsForTests(normalized: false, simTrackpad: true)
+        for idx in 0..<4 {
+            now += (idx == 0 ? 0.0 : 0.028)
+            poster.update(event: event, duration: 0.115, y: 33.6, x: 0, speed: 2.7, targetPID: Self.targetPID).tryStart()
+            clock.fire(timestamp: now, interval: 1.0 / 60.0)
+        }
+        // 推进超过 manualContinuationThreshold (0.18s) 进入 MomentumOngoing
+        for _ in 0..<18 {
+            now += 1.0 / 60.0
+            clock.fire(timestamp: now, interval: 1.0 / 60.0)
+        }
+        XCTAssertTrue(momentumPhases.contains(1.0), "Expected MomentumBegin (1.0) before interruption")
+
+        // 模拟 tap 超时/重启调用 stop(.TrackingEnd)
+        poster.stop(.TrackingEnd)
+        XCTAssertEqual(momentumPhases.last, 3.0,
+                       "stop(.TrackingEnd) during active momentum must still emit MomentumEnd (3.0); got \(momentumPhases)")
+    }
+
+    // MARK: - 测试 9: DisplayLinkFrameClock 闲置时 rebuild() 不得启动后台空转时钟 (P1-1 回归)
+
+    @MainActor
+    func testIdleDisplayLinkRebuildDoesNotStartClock() {
+        let clock = DisplayLinkFrameClock()
+        clock.prepare()
+        XCTAssertFalse(clock.isRunning, "Freshly prepared DisplayLinkFrameClock must be idle")
+        _ = clock.rebuild()
+        XCTAssertFalse(clock.isRunning, "rebuild() on an idle DisplayLinkFrameClock must NOT start spinning the clock")
+        clock.stop()
     }
 }
