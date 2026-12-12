@@ -1,55 +1,42 @@
 import {
   NOTE_COLORS,
-  NOTE_SIZE,
   WORLD_H,
-  WORLD_NOTE_SIZE,
   WORLD_W,
-  type NoteColor,
   type WallNote,
 } from "@/app/services/wall";
 import { relativeTime } from "./noteFormat";
+import {
+  NOTE_COLOR_RGB,
+  NOTE_FOOTER,
+  PLACED_METRICS,
+  PLACED_QUAD_PAD,
+} from "./noteSpec";
 
-// All card dimensions derived from the exact formulas in StickyNote.tsx so the
-// GPU-rendered placed notes match the original DOM layout pixel for pixel.
-export const CARD_W = WORLD_NOTE_SIZE; // 176
-export const CARD_HALF = CARD_W / 2; // 88
-export const CARD_K = CARD_W / NOTE_SIZE; // 176 / 198 = 0.888888...
-export const PAD_X = 16 * CARD_K;
-export const PAD_TOP = 16 * CARD_K;
-export const PAD_BOTTOM = 14 * CARD_K;
-export const CONTENT_W = CARD_W - PAD_X * 2;
-export const BODY_FONT_SIZE = Math.round(23 * CARD_K); // 20
-export const BODY_LINE_H = BODY_FONT_SIZE * 1.14; // 22.8
-export const FOOTER_PAD_TOP = 12 * CARD_K;
-export const FOOTER_FONT_SIZE = Math.max(9, Math.round(11 * CARD_K)); // 10
-export const FOOTER_LINE_H = FOOTER_FONT_SIZE * 1.45; // 14.5 (matches default leading-normal)
-export const FOOTER_TIME_GAP = 8 * CARD_K;
-export const MIN_CARD_H = Math.round((16 + 14 + 12 + 11) * CARD_K + 23 * 1.14 * CARD_K); // 70
+// Re-export placed-note geometry derived from noteSpec.ts (single source of truth).
+export { NOTE_COLOR_RGB };
+export const CARD_W = PLACED_METRICS.width;
+export const CARD_HALF = PLACED_METRICS.half;
+export const CARD_K = PLACED_METRICS.k;
+export const PAD_X = PLACED_METRICS.padX;
+export const PAD_TOP = PLACED_METRICS.padTop;
+export const PAD_BOTTOM = PLACED_METRICS.padBottom;
+export const CONTENT_W = PLACED_METRICS.contentW;
+export const BODY_FONT_SIZE = PLACED_METRICS.bodyFontSize;
+export const BODY_LINE_H = PLACED_METRICS.bodyLineH;
+export const FOOTER_PAD_TOP = PLACED_METRICS.footerPadTop;
+export const FOOTER_FONT_SIZE = PLACED_METRICS.footerFontSize;
+export const FOOTER_LINE_H = PLACED_METRICS.footerLineH;
+export const FOOTER_TIME_GAP = PLACED_METRICS.footerTimeGap;
+export const MIN_CARD_H = PLACED_METRICS.minCardH;
 
-export const TAPE_W = 64 * CARD_K;
-export const TAPE_H = 20 * CARD_K;
-export const TAPE_TOP = -10 * CARD_K;
+export const TAPE_W = PLACED_METRICS.tapeW;
+export const TAPE_H = PLACED_METRICS.tapeH;
+export const TAPE_TOP = PLACED_METRICS.tapeTop;
 
-// Extra world-px quad padding around the card box to encompass box-shadow + tape.
-// Card shadow is `0 12px 26px rgba(0,0,0,0.42)` (sigma=13, 3σ≈39px).
-export const QUAD_PAD_L = 38;
-export const QUAD_PAD_R = 38;
-export const QUAD_PAD_T = 30;
-export const QUAD_PAD_B = 50;
-
-export const NOTE_COLOR_RGB: Record<NoteColor, readonly [number, number, number]> = {
-  amber: hexToRgb01(NOTE_COLORS.amber.bg),
-  rose: hexToRgb01(NOTE_COLORS.rose.bg),
-  sky: hexToRgb01(NOTE_COLORS.sky.bg),
-  mint: hexToRgb01(NOTE_COLORS.mint.bg),
-  lilac: hexToRgb01(NOTE_COLORS.lilac.bg),
-  blush: hexToRgb01(NOTE_COLORS.blush.bg),
-};
-
-function hexToRgb01(hex: string): readonly [number, number, number] {
-  const n = parseInt(hex.slice(1), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-}
+export const QUAD_PAD_L = PLACED_QUAD_PAD.left;
+export const QUAD_PAD_R = PLACED_QUAD_PAD.right;
+export const QUAD_PAD_T = PLACED_QUAD_PAD.top;
+export const QUAD_PAD_B = PLACED_QUAD_PAD.bottom;
 
 export interface FontStacks {
   bodyFont: string;
@@ -213,6 +200,22 @@ export interface NoteLayout {
   bornAt: number;
   // Direct O(1) per-LOD atlas slot cache (invalidated automatically by page.version)
   atlasSlots: [unknown, unknown, unknown];
+  // GPU spring-physics state (zero per-frame heap allocations; stays dormant in classic mode)
+  targetCx: number;
+  targetCy: number;
+  targetRotRad: number;
+  pendingCx: number;
+  pendingCy: number;
+  pendingRotRad: number;
+  morphAt: number; // performance.now() timestamp when staggered morph target activates
+  inMorph: boolean; // true while transitioning between layout modes (independent of mouse wake)
+  flightSoft: boolean; // true during newly-posted note launch flight for graceful camera chase
+  vx: number;
+  vy: number;
+  vrot: number;
+  physScale: number;
+  vscale: number;
+  lift: number; // 0..1 smooth focus elevation (drives stronger drop shadow & top sheen)
 }
 
 // Fast initial height guess (0ms for 10,000 notes) before lazy exact text measurement.
@@ -231,8 +234,18 @@ function estimateCardH(body: string): number {
 export function updateLayoutBounds(L: NoteLayout): void {
   L.cx = L.left + CARD_HALF;
   L.cy = L.top + L.cardH * 0.5;
-  const hw = CARD_HALF + Math.max(QUAD_PAD_L, QUAD_PAD_R);
-  const hh = L.cardH * 0.5 + Math.max(QUAD_PAD_T, QUAD_PAD_B);
+  syncLayoutAABB(L);
+}
+
+// Recompute rotated AABB & trig from current (cx, cy, rotRad, physScale) during physics motion.
+export function syncLayoutAABB(L: NoteLayout): void {
+  L.left = L.cx - CARD_HALF;
+  L.top = L.cy - L.cardH * 0.5;
+  L.cosR = Math.cos(L.rotRad);
+  L.sinR = Math.sin(L.rotRad);
+  const s = L.physScale || 1;
+  const hw = CARD_HALF * s + Math.max(QUAD_PAD_L, QUAD_PAD_R);
+  const hh = L.cardH * 0.5 * s + Math.max(QUAD_PAD_T, QUAD_PAD_B);
   const ac = Math.abs(L.cosR);
   const as = Math.abs(L.sinR);
   const extX = hw * ac + hh * as;
@@ -277,8 +290,27 @@ export function createNoteLayout(
     entranceDelay,
     bornAt,
     atlasSlots: [null, null, null],
+    targetCx: 0,
+    targetCy: 0,
+    targetRotRad: rotRad,
+    pendingCx: 0,
+    pendingCy: 0,
+    pendingRotRad: rotRad,
+    morphAt: 0,
+    inMorph: false,
+    flightSoft: false,
+    vx: 0,
+    vy: 0,
+    vrot: 0,
+    physScale: 1,
+    vscale: 0,
+    lift: 0,
   };
   updateLayoutBounds(L);
+  L.targetCx = L.cx;
+  L.targetCy = L.cy;
+  L.pendingCx = L.cx;
+  L.pendingCy = L.cy;
   return L;
 }
 
@@ -305,7 +337,8 @@ export function measureNoteLayout(
     MIN_CARD_H,
     Math.ceil(PAD_TOP + lines.length * BODY_LINE_H + FOOTER_PAD_TOP + FOOTER_LINE_H + PAD_BOTTOM),
   );
-  const heightChanged = exactH !== L.cardH;
+  const oldH = L.cardH;
+  const heightChanged = exactH !== oldH;
   L.lines = lines;
   L.timeText = timeText;
   L.timeW = timeW;
@@ -313,7 +346,12 @@ export function measureNoteLayout(
   L.cardH = exactH;
   L.contentH = Math.max(1, exactH - PAD_TOP - PAD_BOTTOM);
   L.measured = true;
-  if (heightChanged) updateLayoutBounds(L);
+  if (heightChanged) {
+    const deltaCy = (exactH - oldH) * 0.5;
+    L.targetCy += deltaCy;
+    L.pendingCy += deltaCy;
+    updateLayoutBounds(L);
+  }
   return heightChanged;
 }
 
@@ -358,7 +396,7 @@ export function rasterizeNoteText(
 
   // Footer (pinned to bottom of content area, matching mt-auto)
   ctx.font = fonts.footerFont;
-  ctx.globalAlpha = 0.62;
+  ctx.globalAlpha = NOTE_FOOTER.opacity;
   const footerY = L.contentH - FOOTER_LINE_H + (FOOTER_LINE_H - FOOTER_FONT_SIZE) * 0.45;
   ctx.textAlign = "left";
   ctx.fillText(L.nameTrunc, 0, footerY);
@@ -373,37 +411,143 @@ export function rasterizeNoteText(
 export const TEXT_BLEED_X = 4;
 export const TEXT_BLEED_Y = 3;
 
-// --- Uniform Grid Spatial Index ---------------------------------------------
-// O(1) hit-testing and fast viewport culling for thousands of notes.
-const CELL_SIZE = 360;
-const GRID_COLS = Math.ceil(WORLD_W / CELL_SIZE); // 20
-const GRID_ROWS = Math.ceil(WORLD_H / CELL_SIZE); // 13
-const GRID_TOTAL = GRID_COLS * GRID_ROWS; // 260
+// --- Dynamic Uniform Grid Spatial Index -------------------------------------
+// O(1) hit-testing, O(k) physics neighborhood queries, and fast viewport culling
+// for thousands of notes across both the default board and expanded layout modes.
+const BASE_CELL_SIZE = 360;
+const MAX_GRID_CELLS = 4096;
 
 export class SpatialGrid {
-  private cells: number[][] = Array.from({ length: GRID_TOTAL }, () => []);
+  private originX = 0;
+  private originY = 0;
+  private cellSize = BASE_CELL_SIZE;
+  private cols = Math.ceil(WORLD_W / BASE_CELL_SIZE);
+  private rows = Math.ceil(WORLD_H / BASE_CELL_SIZE);
+  private total = Math.ceil(WORLD_W / BASE_CELL_SIZE) * Math.ceil(WORLD_H / BASE_CELL_SIZE);
+  private cells: number[][] = Array.from(
+    { length: Math.ceil(WORLD_W / BASE_CELL_SIZE) * Math.ceil(WORLD_H / BASE_CELL_SIZE) },
+    () => [],
+  );
   private stamps = new Int32Array(0);
   private stamp = 0;
 
-  rebuild(layouts: NoteLayout[]): void {
-    for (let i = 0; i < GRID_TOTAL; i++) this.cells[i].length = 0;
+  rebuild(layouts: NoteLayout[], useTargets = false): void {
+    let minX = 0;
+    let minY = 0;
+    let maxX = WORLD_W;
+    let maxY = WORLD_H;
+    const padX = CARD_HALF + Math.max(QUAD_PAD_L, QUAD_PAD_R);
+    const padYBase = Math.max(QUAD_PAD_T, QUAD_PAD_B);
+    for (let i = 0; i < layouts.length; i++) {
+      const L = layouts[i];
+      const x0 = useTargets ? L.pendingCx - padX : L.minX;
+      const x1 = useTargets ? L.pendingCx + padX : L.maxX;
+      const y0 = useTargets ? L.pendingCy - L.cardH * 0.5 - padYBase : L.minY;
+      const y1 = useTargets ? L.pendingCy + L.cardH * 0.5 + padYBase : L.maxY;
+      if (x0 < minX) minX = x0;
+      if (y0 < minY) minY = y0;
+      if (x1 > maxX) maxX = x1;
+      if (y1 > maxY) maxY = y1;
+    }
+
+    const spanW = Math.max(WORLD_W, maxX - minX + BASE_CELL_SIZE);
+    const spanH = Math.max(WORLD_H, maxY - minY + BASE_CELL_SIZE);
+    let cellSize = BASE_CELL_SIZE;
+    let cols = Math.ceil(spanW / cellSize);
+    let rows = Math.ceil(spanH / cellSize);
+    if (cols * rows > MAX_GRID_CELLS) {
+      const scale = Math.sqrt((cols * rows) / MAX_GRID_CELLS);
+      cellSize = Math.ceil(cellSize * scale);
+      cols = Math.max(1, Math.ceil(spanW / cellSize));
+      rows = Math.max(1, Math.ceil(spanH / cellSize));
+    }
+
+    this.originX = minX;
+    this.originY = minY;
+    this.cellSize = cellSize;
+    this.cols = cols;
+    this.rows = rows;
+    const total = cols * rows;
+    if (total > this.cells.length) {
+      for (let i = this.cells.length; i < total; i++) this.cells.push([]);
+    }
+    this.total = total;
+    for (let i = 0; i < total; i++) this.cells[i].length = 0;
+
     if (this.stamps.length < layouts.length) {
       this.stamps = new Int32Array(Math.max(layouts.length, 64));
     }
     for (let i = 0; i < layouts.length; i++) {
-      this.insertIndex(layouts[i], i);
+      this.insertIndex(layouts[i], i, useTargets);
     }
   }
 
-  insertIndex(L: NoteLayout, idx: number): void {
-    const c0 = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(L.minX / CELL_SIZE)));
-    const c1 = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(L.maxX / CELL_SIZE)));
-    const r0 = Math.max(0, Math.min(GRID_ROWS - 1, Math.floor(L.minY / CELL_SIZE)));
-    const r1 = Math.max(0, Math.min(GRID_ROWS - 1, Math.floor(L.maxY / CELL_SIZE)));
+  insertIndex(L: NoteLayout, idx: number, useTargets = false): void {
+    const inv = 1 / this.cellSize;
+    const padX = CARD_HALF + Math.max(QUAD_PAD_L, QUAD_PAD_R);
+    const padY = L.cardH * 0.5 + Math.max(QUAD_PAD_T, QUAD_PAD_B);
+    const loX = useTargets ? L.pendingCx - padX : L.minX;
+    const hiX = useTargets ? L.pendingCx + padX : L.maxX;
+    const loY = useTargets ? L.pendingCy - padY : L.minY;
+    const hiY = useTargets ? L.pendingCy + padY : L.maxY;
+    const c0 = Math.max(0, Math.min(this.cols - 1, Math.floor((loX - this.originX) * inv)));
+    const c1 = Math.max(0, Math.min(this.cols - 1, Math.floor((hiX - this.originX) * inv)));
+    const r0 = Math.max(0, Math.min(this.rows - 1, Math.floor((loY - this.originY) * inv)));
+    const r1 = Math.max(0, Math.min(this.rows - 1, Math.floor((hiY - this.originY) * inv)));
     for (let r = r0; r <= r1; r++) {
-      const rowOff = r * GRID_COLS;
+      const rowOff = r * this.cols;
       for (let c = c0; c <= c1; c++) {
         this.cells[rowOff + c].push(idx);
+      }
+    }
+  }
+
+  private nextStamp(): number {
+    const st = ++this.stamp;
+    if (st >= 0x7fffffff) {
+      this.stamps.fill(0);
+      this.stamp = 1;
+    }
+    return this.stamp;
+  }
+
+  // O(k) query for all note indices whose AABB intersects a radius around (wx, wy).
+  queryRadius(
+    layouts: NoteLayout[],
+    wx: number,
+    wy: number,
+    radius: number,
+    out: number[],
+  ): void {
+    out.length = 0;
+    const n = layouts.length;
+    if (n === 0) return;
+
+    const minX = wx - radius;
+    const maxX = wx + radius;
+    const minY = wy - radius;
+    const maxY = wy + radius;
+    const inv = 1 / this.cellSize;
+    const c0 = Math.max(0, Math.min(this.cols - 1, Math.floor((minX - this.originX) * inv)));
+    const c1 = Math.max(0, Math.min(this.cols - 1, Math.floor((maxX - this.originX) * inv)));
+    const r0 = Math.max(0, Math.min(this.rows - 1, Math.floor((minY - this.originY) * inv)));
+    const r1 = Math.max(0, Math.min(this.rows - 1, Math.floor((maxY - this.originY) * inv)));
+
+    const stampVal = this.nextStamp();
+    const stamps = this.stamps;
+    for (let r = r0; r <= r1; r++) {
+      const rowOff = r * this.cols;
+      for (let c = c0; c <= c1; c++) {
+        const cell = this.cells[rowOff + c];
+        for (let k = 0; k < cell.length; k++) {
+          const idx = cell[k];
+          if (stamps[idx] === stampVal) continue;
+          stamps[idx] = stampVal;
+          const L = layouts[idx];
+          if (L.maxX >= minX && L.minX <= maxX && L.maxY >= minY && L.minY <= maxY) {
+            out.push(idx);
+          }
+        }
       }
     }
   }
@@ -421,14 +565,15 @@ export class SpatialGrid {
     const n = layouts.length;
     if (n === 0) return;
 
-    const c0 = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(minX / CELL_SIZE)));
-    const c1 = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(maxX / CELL_SIZE)));
-    const r0 = Math.max(0, Math.min(GRID_ROWS - 1, Math.floor(minY / CELL_SIZE)));
-    const r1 = Math.max(0, Math.min(GRID_ROWS - 1, Math.floor(maxY / CELL_SIZE)));
+    const inv = 1 / this.cellSize;
+    const c0 = Math.max(0, Math.min(this.cols - 1, Math.floor((minX - this.originX) * inv)));
+    const c1 = Math.max(0, Math.min(this.cols - 1, Math.floor((maxX - this.originX) * inv)));
+    const r0 = Math.max(0, Math.min(this.rows - 1, Math.floor((minY - this.originY) * inv)));
+    const r1 = Math.max(0, Math.min(this.rows - 1, Math.floor((maxY - this.originY) * inv)));
 
     const coveredCells = (c1 - c0 + 1) * (r1 - r0 + 1);
     // When zoomed way out (>45% of grid visible), a linear scan preserves Z-order with zero sorting.
-    if (coveredCells > GRID_TOTAL * 0.45) {
+    if (coveredCells > this.total * 0.45) {
       for (let i = 0; i < n; i++) {
         const L = layouts[i];
         if (L.maxX >= minX && L.minX <= maxX && L.maxY >= minY && L.minY <= maxY) {
@@ -438,16 +583,11 @@ export class SpatialGrid {
       return;
     }
 
-    const st = ++this.stamp;
-    if (st >= 0x7fffffff) {
-      this.stamps.fill(0);
-      this.stamp = 1;
-    }
-    const stampVal = this.stamp;
+    const stampVal = this.nextStamp();
     const stamps = this.stamps;
 
     for (let r = r0; r <= r1; r++) {
-      const rowOff = r * GRID_COLS;
+      const rowOff = r * this.cols;
       for (let c = c0; c <= c1; c++) {
         const cell = this.cells[rowOff + c];
         for (let k = 0; k < cell.length; k++) {
@@ -466,31 +606,23 @@ export class SpatialGrid {
   }
 
   // O(1) topmost hit-test at world coordinates (wx, wy).
-  // Returns the topmost NoteLayout and whether the pointer is over its footer timestamp.
+  // `topmostIdx` optionally promotes the currently focused Stack-Peek card to be tested first.
   hitTest(
     layouts: NoteLayout[],
     wx: number,
     wy: number,
     includeDeleteCorner = false,
+    topmostIdx = -1,
   ): { layout: NoteLayout; overTime: boolean } | null {
-    const c = Math.floor(wx / CELL_SIZE);
-    const r = Math.floor(wy / CELL_SIZE);
-    if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_ROWS) return null;
-
-    const cell = this.cells[r * GRID_COLS + c];
-    // Iterate backwards so newest (highest Z-order) wins.
-    for (let k = cell.length - 1; k >= 0; k--) {
-      const L = layouts[cell[k]];
-      if (wx < L.minX || wx > L.maxX || wy < L.minY || wy > L.maxY) continue;
-      // Inverse rotate pointer into card-local coords centered at (cx, cy).
-      const dx = wx - L.cx;
-      const dy = wy - L.cy;
+    const testOne = (L: NoteLayout): { layout: NoteLayout; overTime: boolean } | null => {
+      if (wx < L.minX || wx > L.maxX || wy < L.minY || wy > L.maxY) return null;
+      const invS = 1 / (L.physScale || 1);
+      const dx = (wx - L.cx) * invS;
+      const dy = (wy - L.cy) * invS;
       const lx = dx * L.cosR + dy * L.sinR + CARD_HALF;
       const ly = -dx * L.sinR + dy * L.cosR + L.cardH * 0.5;
 
       const insideCard = lx >= 0 && lx <= CARD_W && ly >= 0 && ly <= L.cardH;
-      // Slightly generous top-right corner hit zone when the delete button is visible
-      // (button sits at -right-2.5 -top-2.5, protruding 10px outside the card).
       const insideDelete =
         includeDeleteCorner &&
         lx >= CARD_W - 22 &&
@@ -509,6 +641,26 @@ export class SpatialGrid {
           lx <= CARD_W - PAD_X + 4;
         return { layout: L, overTime };
       }
+      return null;
+    };
+
+    if (topmostIdx >= 0 && topmostIdx < layouts.length) {
+      const topHit = testOne(layouts[topmostIdx]);
+      if (topHit) return topHit;
+    }
+
+    const inv = 1 / this.cellSize;
+    const c = Math.floor((wx - this.originX) * inv);
+    const r = Math.floor((wy - this.originY) * inv);
+    if (c < 0 || c >= this.cols || r < 0 || r >= this.rows) return null;
+
+    const cell = this.cells[r * this.cols + c];
+    // Iterate backwards so newest (highest Z-order) wins.
+    for (let k = cell.length - 1; k >= 0; k--) {
+      const idx = cell[k];
+      if (idx === topmostIdx) continue;
+      const hit = testOne(layouts[idx]);
+      if (hit) return hit;
     }
     return null;
   }

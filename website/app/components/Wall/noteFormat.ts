@@ -1,4 +1,4 @@
-// Shared cached Intl formatters for wall components (NotesCanvas, StickyNote, WallReview).
+// Shared cached Intl formatters for wall components (NotesCanvas, noteLayout, WallReview).
 // Intl formatters are expensive to construct (~0.1–1ms each), so cache one per language.
 
 const rtfCache = new Map<string, Intl.RelativeTimeFormat>();

@@ -314,6 +314,16 @@ body::before {
     will-change: transform;
   }
 
+  /* Empty-desk click shockwave ring in physics sandbox modes. */
+  @keyframes wall-shockwave {
+    0% { opacity: 0.78; transform: translate(-50%, -50%) scale(0.8); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(24); }
+  }
+  .wall-shockwave {
+    animation: wall-shockwave 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    will-change: transform, opacity;
+  }
+
   /* Dotted backdrop for the wall canvas. Screen-fixed so the rising wave reads the
      same at any zoom; the note grid sits in the transformed world layer above it. */
   .wall-grid {
@@ -508,6 +518,10 @@ html[data-i18n-pending] [data-i18n-gated] .wall-enter-tr {
   /* Reduced motion: skip the fade and show the stars at full brightness immediately. */
   .wall-stars-in {
     animation: none;
+  }
+  .wall-shockwave {
+    animation: none;
+    opacity: 0;
   }
 }
 

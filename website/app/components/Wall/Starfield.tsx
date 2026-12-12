@@ -443,17 +443,22 @@ function setupWebGLStarfield(
 
   let w = 0;
   let h = 0;
+  let pendingPw = 1;
+  let pendingPh = 1;
+  let sizeDirty = false;
   let dpr = 1;
   let baseTile = 1;
+  // Never mutate canvas.width/height inside ResizeObserver: resizing wipes the WebGL
+  // drawing buffer immediately before the next rAF paints, causing black resize flashes.
+  // Apply pending dimensions atomically right before drawing inside `draw()`.
   const resize = () => {
     dpr = Math.min(window.devicePixelRatio || 1, dprCap);
     w = canvas.clientWidth;
     h = canvas.clientHeight;
-    const pw = Math.max(1, Math.round(w * dpr));
-    const ph = Math.max(1, Math.round(h * dpr));
-    if (canvas.width !== pw || canvas.height !== ph) {
-      canvas.width = pw;
-      canvas.height = ph;
+    pendingPw = Math.max(1, Math.round(w * dpr));
+    pendingPh = Math.max(1, Math.round(h * dpr));
+    if (canvas.width !== pendingPw || canvas.height !== pendingPh) {
+      sizeDirty = true;
     }
     baseTile = Math.max(w, h) * 1.6;
   };
@@ -490,10 +495,15 @@ function setupWebGLStarfield(
     const sScale = vp.starScale.get();
     const offX = vp.starOffX.get();
     const offY = vp.starOffY.get();
-    const moving = offX !== prevOffX || offY !== prevOffY || sScale !== prevScale || cfg !== prevCfg;
-    const eased = vp.animating.get() === 1;
-    // Interactive motion renders at full refresh; idle & eased pans tick at ~30fps for twinkle.
-    if ((!moving || eased) && now - lastDraw < 32) return;
+    const moving = offX !== prevOffX || offY !== prevOffY || sScale !== prevScale || cfg !== prevCfg || sizeDirty;
+    // WebGL starfield draws in <0.2ms on GPU: render at full 60/120fps during ALL motion
+    // (including programmatic camera follows & window resize) and drop to ~30fps only when idle.
+    if (!moving && now - lastDraw < 32) return;
+    if (sizeDirty) {
+      canvas.width = pendingPw;
+      canvas.height = pendingPh;
+      sizeDirty = false;
+    }
     lastDraw = now;
     prevOffX = offX;
     prevOffY = offY;
@@ -650,14 +660,20 @@ function setupCanvas2DStarfield(
 
   let w = 0;
   let h = 0;
+  let pendingPw = 1;
+  let pendingPh = 1;
+  let sizeDirty = false;
   let dpr = 1;
   let baseTile = 1;
   const resize = () => {
     dpr = Math.min(window.devicePixelRatio || 1, dprCap);
     w = canvas.clientWidth;
     h = canvas.clientHeight;
-    canvas.width = Math.max(1, Math.round(w * dpr));
-    canvas.height = Math.max(1, Math.round(h * dpr));
+    pendingPw = Math.max(1, Math.round(w * dpr));
+    pendingPh = Math.max(1, Math.round(h * dpr));
+    if (canvas.width !== pendingPw || canvas.height !== pendingPh) {
+      sizeDirty = true;
+    }
     baseTile = Math.max(w, h) * 1.6;
   };
   const ro = new ResizeObserver(resize);
@@ -679,9 +695,14 @@ function setupCanvas2DStarfield(
     const sScale = vp.starScale.get();
     const offX = vp.starOffX.get();
     const offY = vp.starOffY.get();
-    const moving = offX !== prevOffX || offY !== prevOffY || sScale !== prevScale || cfg !== prevCfg;
+    const moving = offX !== prevOffX || offY !== prevOffY || sScale !== prevScale || cfg !== prevCfg || sizeDirty;
     const eased = vp.animating.get() === 1;
-    if ((!moving || eased) && now - lastDraw < 32) return;
+    if ((!moving || (eased && !sizeDirty)) && now - lastDraw < 32) return;
+    if (sizeDirty) {
+      canvas.width = pendingPw;
+      canvas.height = pendingPh;
+      sizeDirty = false;
+    }
     lastDraw = now;
     prevOffX = offX;
     prevOffY = offY;

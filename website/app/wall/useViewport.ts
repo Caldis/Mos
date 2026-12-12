@@ -1,6 +1,6 @@
 "use client";
 
-import { animate, useMotionValue, type AnimationPlaybackControls, type MotionValue } from "framer-motion";
+import { useMotionValue, type MotionValue } from "framer-motion";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { WORLD_H, WORLD_W, ZOOM_MAX, ZOOM_MIN, FIT_MAX_SCALE } from "@/app/services/wall";
 import { createWheelGesture, nextWheelMode, WHEEL_ZOOM_RATE, WHEEL_PINCH_RATE, WHEEL_LINE_TO_PX } from "./wheelGesture";
@@ -26,7 +26,25 @@ export interface Insets {
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+// Exact cubic-bezier(0.22, 1, 0.36, 1) evaluator for our single unified rAF camera animator.
+// Driving tx/ty/scale/starfield from one rAF eliminates 3×/frame change notifications and
+// keeps DOM overlays + WebGL NotesCanvas + WebGL Starfield locked to the exact same vsync.
+function easeOutExpoish(x: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const x1 = 0.22, y1 = 1.0, x2 = 0.36, y2 = 1.0;
+  // Solve B_x(u) = x via Newton-Raphson (5 iterations reach <1e-6 accuracy).
+  let u = x;
+  for (let i = 0; i < 5; i++) {
+    const inv = 1 - u;
+    const bx = 3 * inv * inv * u * x1 + 3 * inv * u * u * x2 + u * u * u;
+    const dbx = 3 * inv * inv * x1 + 6 * inv * u * (x2 - x1) + 3 * u * u * (1 - x2);
+    if (Math.abs(dbx) < 1e-6) break;
+    u = clamp(u - (bx - x) / dbx, 0, 1);
+  }
+  const inv = 1 - u;
+  return 3 * inv * inv * u * y1 + 3 * inv * u * u * y2 + u * u * u;
+}
 // Mouse-wheel zoom eases toward a target instead of snapping, reusing Mos' scroll
 // transition math (Interpolator.lerp on the remaining gap): each frame closes this
 // fraction of the gap, dt-corrected so 60/120Hz feel identical. Higher = snappier.
@@ -84,6 +102,12 @@ export interface UseViewport {
   get: () => Viewport;
   /** Subscribe to any tx/ty/scale camera mutation (for demand-driven canvas redraws). */
   subscribeCamera: (cb: () => void) => () => void;
+  /** Update the active world bounds (e.g. expanded timeline or cluster archipelagos). */
+  setWorldRect: (rect: WorldRect) => void;
+  /** Read the current active world bounds synchronously. */
+  getWorldRect: () => WorldRect;
+  /** When true (timeline waterfall), mouse wheel scrolls vertically with Mos inertia instead of zooming. */
+  setWheelPanMode: (enabled: boolean, scrollGain?: number) => void;
 }
 
 export function useViewport(opts?: {
@@ -136,13 +160,21 @@ export function useViewport(opts?: {
     onChangeRef.current = opts?.onChange;
   }, [opts?.onChange]);
 
-  // In-flight ease controls so a fresh gesture can interrupt the animation.
-  const animsRef = useRef<AnimationPlaybackControls[]>([]);
+  // Single unified rAF animation handle for programmatic camera eases (animateTo / zoomBy).
+  const animRafRef = useRef(0);
   const stopAnims = useCallback(() => {
-    for (const a of animsRef.current) a.stop();
-    animsRef.current = [];
+    if (animRafRef.current) {
+      cancelAnimationFrame(animRafRef.current);
+      animRafRef.current = 0;
+    }
     animating.set(0);
   }, [animating]);
+
+  // Dynamic world bounds (defaults to the classic 7200×4500 board; expands cleanly
+  // for tall timelines or large multi-island layouts without losing pan clamping).
+  const worldRectRef = useRef<WorldRect>({ minX: 0, minY: 0, maxX: WORLD_W, maxY: WORLD_H });
+  const wheelPanModeRef = useRef(false);
+  const wheelScrollGainRef = useRef(1.45);
 
   // Mouse-wheel zoom smoother: a target scale the current scale eases toward, a
   // cursor anchor held for the glide, and its rAF handle.
@@ -150,6 +182,10 @@ export function useViewport(opts?: {
   const zoomAnchorRef = useRef({ x: 0, y: 0 });
   const zoomRafRef = useRef(0);
   const zoomLastRef = useRef(0);
+  // Smooth vertical wheel pan accumulator used when wheelPanMode is active (timeline).
+  const panSmoothRemRef = useRef({ dx: 0, dy: 0 });
+  const panSmoothRafRef = useRef(0);
+  const panSmoothLastRef = useRef(0);
   // Wheel gesture classifier (mouse-wheel zoom vs trackpad pan vs pinch). Locked per
   // gesture so a macOS momentum tail can't flip zoom→pan mid-flick. See wheelGesture.ts.
   const wheelGestureRef = useRef(createWheelGesture());
@@ -158,6 +194,12 @@ export function useViewport(opts?: {
     if (zoomRafRef.current) {
       cancelAnimationFrame(zoomRafRef.current);
       zoomRafRef.current = 0;
+    }
+    panSmoothRemRef.current.dx = 0;
+    panSmoothRemRef.current.dy = 0;
+    if (panSmoothRafRef.current) {
+      cancelAnimationFrame(panSmoothRafRef.current);
+      panSmoothRafRef.current = 0;
     }
   }, []);
 
@@ -192,11 +234,28 @@ export function useViewport(opts?: {
     return { w: next.w, h: next.h };
   }, []);
 
-  // Demand-driven camera listeners (NotesCanvas, Minimap) so resting frames cost 0 CPU.
+  // Demand-driven camera listeners (NotesCanvas, Minimap, TimelineRail) so resting frames
+  // cost 0 CPU, and batch-mutating tx/ty/scale fires listeners ONCE per frame (not 3×).
   const camListenersRef = useRef<Set<() => void>>(new Set());
+  const batchDepthRef = useRef(0);
   const emitCamera = useCallback(() => {
+    if (batchDepthRef.current > 0) return;
     for (const cb of camListenersRef.current) cb();
   }, []);
+  const batchCamera = useCallback(
+    (fn: () => void) => {
+      batchDepthRef.current++;
+      try {
+        fn();
+      } finally {
+        batchDepthRef.current--;
+      }
+      if (batchDepthRef.current === 0) {
+        for (const cb of camListenersRef.current) cb();
+      }
+    },
+    [],
+  );
   useEffect(() => {
     const u1 = tx.on("change", emitCamera);
     const u2 = ty.on("change", emitCamera);
@@ -223,20 +282,39 @@ export function useViewport(opts?: {
   // the frame at every zoom level.
   const clampPan = useCallback((nx: number, ny: number, s: number) => {
     const { w, h } = size();
-    const axis = (t: number, worldLen: number, viewLen: number) => {
+    const wr = worldRectRef.current;
+    const axis = (t: number, minCoord: number, maxCoord: number, viewLen: number) => {
       if (!viewLen) return t;
-      const gap = viewLen - worldLen; // ≤ 0 once the world covers the viewport
-      return clamp(t, Math.min(0, gap), Math.max(0, gap));
+      const hi = -minCoord * s;
+      const lo = viewLen - maxCoord * s;
+      return clamp(t, Math.min(lo, hi), Math.max(lo, hi));
     };
-    return { x: axis(nx, WORLD_W * s, w), y: axis(ny, WORLD_H * s, h) };
+    return {
+      x: axis(nx, wr.minX, wr.maxX, w),
+      y: axis(ny, wr.minY, wr.maxY, h),
+    };
   }, [size]);
 
   // Floor on zoom so the world always covers the viewport (can't reveal the void
   // around the board). ZOOM_MIN is just an absolute fallback for the unmeasured case.
   const minScale = useCallback(() => {
     const { w, h } = size();
-    return w && h ? Math.max(ZOOM_MIN, w / WORLD_W, h / WORLD_H) : ZOOM_MIN;
+    const wr = worldRectRef.current;
+    const worldW = Math.max(1, wr.maxX - wr.minX);
+    const worldH = Math.max(1, wr.maxY - wr.minY);
+    return w && h ? Math.max(ZOOM_MIN, w / worldW, h / worldH) : ZOOM_MIN;
   }, [size]);
+
+  const setWorldRect = useCallback((rect: WorldRect) => {
+    worldRectRef.current = rect;
+  }, []);
+
+  const getWorldRect = useCallback((): WorldRect => worldRectRef.current, []);
+
+  const setWheelPanMode = useCallback((enabled: boolean, scrollGain?: number) => {
+    wheelPanModeRef.current = enabled;
+    if (scrollGain !== undefined) wheelScrollGainRef.current = scrollGain;
+  }, []);
 
   const notify = useCallback(() => {
     onChangeRef.current?.({ tx: tx.get(), ty: ty.get(), scale: scale.get() });
@@ -249,15 +327,17 @@ export function useViewport(opts?: {
   }, [clampPan, tx, ty]);
 
   const panBy = useCallback((dx: number, dy: number) => {
-    const x0 = tx.get();
-    const y0 = ty.get();
-    applyPan(x0 + dx, y0 + dy, scale.get());
-    // Drive the backdrop by the REAL (post-clamp) delta, so a pan the board refuses
-    // (e.g. at min zoom, world already pinned to the edge) moves the sky by 0 too.
-    starOffX.set(starOffX.get() + (tx.get() - x0) * STAR_DEPTH);
-    starOffY.set(starOffY.get() + (ty.get() - y0) * STAR_DEPTH);
+    batchCamera(() => {
+      const x0 = tx.get();
+      const y0 = ty.get();
+      applyPan(x0 + dx, y0 + dy, scale.get());
+      // Drive the backdrop by the REAL (post-clamp) delta, so a pan the board refuses
+      // (e.g. at min zoom, world already pinned to the edge) moves the sky by 0 too.
+      starOffX.set(starOffX.get() + (tx.get() - x0) * STAR_DEPTH);
+      starOffY.set(starOffY.get() + (ty.get() - y0) * STAR_DEPTH);
+    });
     notify();
-  }, [applyPan, tx, ty, scale, notify, starOffX, starOffY]);
+  }, [batchCamera, applyPan, tx, ty, scale, notify, starOffX, starOffY]);
 
   // Zoom by `factor` keeping the world point under (cx,cy) — container-local px —
   // fixed on screen.
@@ -266,13 +346,15 @@ export function useViewport(opts?: {
     const s1 = clamp(s0 * factor, minScale(), ZOOM_MAX);
     const f = s1 / s0;
     if (f === 1) return;
-    const nx = cx - (cx - tx.get()) * f;
-    const ny = cy - (cy - ty.get()) * f;
-    scale.set(s1);
-    applyPan(nx, ny, s1);
-    applyStarZoom(cx, cy, f);
+    batchCamera(() => {
+      const nx = cx - (cx - tx.get()) * f;
+      const ny = cy - (cy - ty.get()) * f;
+      scale.set(s1);
+      applyPan(nx, ny, s1);
+      applyStarZoom(cx, cy, f);
+    });
     notify();
-  }, [scale, tx, ty, applyPan, notify, minScale, applyStarZoom]);
+  }, [batchCamera, scale, tx, ty, applyPan, notify, minScale, applyStarZoom]);
 
   const screenToWorld = useCallback((sx: number, sy: number) => {
     const s = scale.get();
@@ -325,33 +407,57 @@ export function useViewport(opts?: {
     const s = clamp(v.scale, minScale(), ZOOM_MAX);
     const c = clampPan(v.tx, v.ty, s);
     const st = starTargetFor(c.x, c.y, s); // before mutating the camera
-    scale.set(s);
-    tx.set(c.x);
-    ty.set(c.y);
-    starScale.set(st.scale);
-    starOffX.set(st.offX);
-    starOffY.set(st.offY);
+    batchCamera(() => {
+      scale.set(s);
+      tx.set(c.x);
+      ty.set(c.y);
+      starScale.set(st.scale);
+      starOffX.set(st.offX);
+      starOffY.set(st.offY);
+    });
     notify();
-  }, [stopAnims, stopZoom, minScale, clampPan, scale, tx, ty, starScale, starOffX, starOffY, starTargetFor, notify]);
+  }, [stopAnims, stopZoom, minScale, clampPan, batchCamera, scale, tx, ty, starScale, starOffX, starOffY, starTargetFor, notify]);
 
   const animateTo = useCallback((v: Viewport, animOpts?: { duration?: number }) => {
     stopAnims();
     stopZoom();
-    const s = clamp(v.scale, minScale(), ZOOM_MAX);
-    const c = clampPan(v.tx, v.ty, s);
-    const st = starTargetFor(c.x, c.y, s); // before the animations start mutating scale
-    const duration = animOpts?.duration ?? 0.6;
+    const s1 = clamp(v.scale, minScale(), ZOOM_MAX);
+    const c = clampPan(v.tx, v.ty, s1);
+    const st = starTargetFor(c.x, c.y, s1); // before mutating the camera
+    const durationMs = Math.max(16, (animOpts?.duration ?? 0.6) * 1000);
+
+    const tx0 = tx.get();
+    const ty0 = ty.get();
+    const s0 = scale.get();
+    const ss0 = starScale.get();
+    const sox0 = starOffX.get();
+    const soy0 = starOffY.get();
+    const startMs = performance.now();
     animating.set(1);
-    animsRef.current = [
-      animate(tx, c.x, { duration, ease: EASE }),
-      animate(ty, c.y, { duration, ease: EASE }),
-      animate(scale, s, { duration, ease: EASE, onUpdate: notify, onComplete: () => animating.set(0) }),
-      // Backdrop eases in lockstep so a fit / draft-focus / minimap leap carries the sky too.
-      animate(starScale, st.scale, { duration, ease: EASE }),
-      animate(starOffX, st.offX, { duration, ease: EASE }),
-      animate(starOffY, st.offY, { duration, ease: EASE }),
-    ];
-  }, [stopAnims, stopZoom, minScale, clampPan, tx, ty, scale, starScale, starOffX, starOffY, starTargetFor, notify, animating]);
+
+    const step = (now: number) => {
+      const raw = clamp((now - startMs) / durationMs, 0, 1);
+      const u = easeOutExpoish(raw);
+      batchCamera(() => {
+        tx.set(tx0 + (c.x - tx0) * u);
+        ty.set(ty0 + (c.y - ty0) * u);
+        scale.set(s0 + (s1 - s0) * u);
+        starScale.set(ss0 + (st.scale - ss0) * u);
+        starOffX.set(sox0 + (st.offX - sox0) * u);
+        starOffY.set(soy0 + (st.offY - soy0) * u);
+      });
+      notify();
+      if (raw < 1) {
+        animRafRef.current = requestAnimationFrame(step);
+      } else {
+        animRafRef.current = 0;
+        animating.set(0);
+        // Fire one final camera notification after animating clears so WebGL LOD upgrades cleanly.
+        for (const cb of camListenersRef.current) cb();
+      }
+    };
+    animRafRef.current = requestAnimationFrame(step);
+  }, [stopAnims, stopZoom, minScale, clampPan, batchCamera, tx, ty, scale, starScale, starOffX, starOffY, starTargetFor, notify, animating]);
 
   const fitToBounds = useCallback((b: WorldRect, fitOpts?: { animate?: boolean; insets?: Partial<Insets>; maxScale?: number; padding?: number; minReadable?: number; duration?: number }) => {
     const { w, h } = size();
@@ -382,8 +488,6 @@ export function useViewport(opts?: {
   const zoomBy = useCallback((factor: number) => {
     const { w, h } = size();
     if (!w || !h) return;
-    stopAnims();
-    stopZoom();
     const s0 = scale.get();
     const s1 = clamp(s0 * factor, minScale(), ZOOM_MAX);
     const f = s1 / s0;
@@ -392,21 +496,8 @@ export function useViewport(opts?: {
     const cy = h / 2;
     const nx = cx - (cx - tx.get()) * f;
     const ny = cy - (cy - ty.get()) * f;
-    const c = clampPan(nx, ny, s1);
-    // Ease the backdrop in lockstep (attenuated, anchored at the same centre).
-    const fs = 1 + (f - 1) * STAR_DEPTH;
-    const sOffX = cx - (cx - starOffX.get()) * fs;
-    const sOffY = cy - (cy - starOffY.get()) * fs;
-    animating.set(1);
-    animsRef.current = [
-      animate(scale, s1, { duration: 0.25, ease: EASE, onUpdate: notify, onComplete: () => animating.set(0) }),
-      animate(tx, c.x, { duration: 0.25, ease: EASE }),
-      animate(ty, c.y, { duration: 0.25, ease: EASE }),
-      animate(starScale, starScale.get() * fs, { duration: 0.25, ease: EASE }),
-      animate(starOffX, sOffX, { duration: 0.25, ease: EASE }),
-      animate(starOffY, sOffY, { duration: 0.25, ease: EASE }),
-    ];
-  }, [size, stopAnims, stopZoom, minScale, scale, tx, ty, clampPan, notify, starScale, starOffX, starOffY, animating]);
+    animateTo({ tx: nx, ty: ny, scale: s1 }, { duration: 0.25 });
+  }, [size, minScale, scale, tx, ty, animateTo]);
 
   // --- Input: wheel (pan / pinch-zoom) + pointer (drag-pan / two-finger pinch).
   useEffect(() => {
@@ -433,9 +524,11 @@ export function useViewport(opts?: {
       }
       const f = next / cur;
       const a = zoomAnchorRef.current;
-      scale.set(next);
-      applyPan(a.x - (a.x - tx.get()) * f, a.y - (a.y - ty.get()) * f, next);
-      applyStarZoom(a.x, a.y, f);
+      batchCamera(() => {
+        scale.set(next);
+        applyPan(a.x - (a.x - tx.get()) * f, a.y - (a.y - ty.get()) * f, next);
+        applyStarZoom(a.x, a.y, f);
+      });
       notify();
       zoomRafRef.current = zoomTargetRef.current !== null ? requestAnimationFrame(zoomFrame) : 0;
     };
@@ -449,6 +542,34 @@ export function useViewport(opts?: {
       }
     };
 
+    const panSmoothFrame = (now: number) => {
+      const dt = clamp((now - panSmoothLastRef.current) / 1000, 0, 0.05);
+      panSmoothLastRef.current = now;
+      const rem = panSmoothRemRef.current;
+      const k = 1 - Math.pow(1 - ZOOM_SMOOTH, dt * 60);
+      const stepX = rem.dx * k;
+      const stepY = rem.dy * k;
+      rem.dx -= stepX;
+      rem.dy -= stepY;
+      if (Math.abs(rem.dx) < 0.25 && Math.abs(rem.dy) < 0.25) {
+        panBy(stepX + rem.dx, stepY + rem.dy);
+        rem.dx = 0;
+        rem.dy = 0;
+        panSmoothRafRef.current = 0;
+        return;
+      }
+      panBy(stepX, stepY);
+      panSmoothRafRef.current = requestAnimationFrame(panSmoothFrame);
+    };
+    const panWheelSmooth = (dx: number, dy: number) => {
+      panSmoothRemRef.current.dx += dx;
+      panSmoothRemRef.current.dy += dy;
+      if (!panSmoothRafRef.current) {
+        panSmoothLastRef.current = performance.now();
+        panSmoothRafRef.current = requestAnimationFrame(panSmoothFrame);
+      }
+    };
+
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       stopAnims();
@@ -457,19 +578,23 @@ export function useViewport(opts?: {
       const cx = e.clientX - cached.left;
       const cy = e.clientY - cached.top;
       // Classify per GESTURE, not per event: ctrl/⌘+wheel is a trackpad pinch; a
-      // purely-vertical chunky wheel locks the whole gesture to zoom (per product
-      // choice, no modifier needed); everything else pans (trackpad swipe, keeping
-      // the Figma-style feel). Locking per gesture stops macOS scroll-acceleration's
-      // decaying momentum tail from flipping a wheel-zoom into a pan. See wheelGesture.ts.
+      // purely-vertical chunky wheel locks the whole gesture to zoom (or vertical
+      // Mos-smoothed waterfall scroll when wheelPanMode is active); everything else
+      // pans (trackpad swipe, keeping the Figma-style feel).
       const mode = nextWheelMode(wheelGestureRef.current, e, performance.now());
       if (mode === "pinch") {
         // Trackpad pinch is continuous — track it directly, no inertia smoothing.
         stopZoom();
         zoomAt(cx, cy, Math.exp(-e.deltaY * WHEEL_PINCH_RATE));
       } else if (mode === "zoom") {
-        // Mouse wheel eases toward an accumulating target for a smooth glide.
         const step = e.deltaMode !== 0 ? e.deltaY * WHEEL_LINE_TO_PX : e.deltaY; // line→px
-        zoomWheelSmooth(cx, cy, Math.exp(-step * WHEEL_ZOOM_RATE));
+        if (wheelPanModeRef.current) {
+          // Timeline waterfall mode: smooth vertical reading scroll with Mos inertia.
+          panWheelSmooth(0, -step * wheelScrollGainRef.current);
+        } else {
+          // Mouse wheel eases toward an accumulating target for a smooth glide.
+          zoomWheelSmooth(cx, cy, Math.exp(-step * WHEEL_ZOOM_RATE));
+        }
       } else {
         stopZoom();
         panBy(-e.deltaX, -e.deltaY);
@@ -551,9 +676,10 @@ export function useViewport(opts?: {
       el.removeEventListener("pointermove", onPointerMove);
       el.removeEventListener("pointerup", endPointer);
       el.removeEventListener("pointercancel", endPointer);
+      stopAnims();
       stopZoom();
     };
-  }, [stopAnims, stopZoom, zoomAt, panBy, panning, scale, tx, ty, applyPan, notify, minScale, applyStarZoom]);
+  }, [stopAnims, stopZoom, zoomAt, panBy, batchCamera, panning, scale, tx, ty, applyPan, notify, minScale, applyStarZoom]);
 
   return useMemo(
     () => ({
@@ -576,8 +702,11 @@ export function useViewport(opts?: {
       zoomBy,
       get,
       subscribeCamera,
+      setWorldRect,
+      getWorldRect,
+      setWheelPanMode,
     }),
-    [tx, ty, scale, panning, starScale, starOffX, starOffY, animating, worldWillChange, screenToWorld, worldToScreen, visibleWorldRect, setViewport, animateTo, fitToBounds, zoomBy, get, subscribeCamera],
+    [tx, ty, scale, panning, starScale, starOffX, starOffY, animating, worldWillChange, screenToWorld, worldToScreen, visibleWorldRect, setViewport, animateTo, fitToBounds, zoomBy, get, subscribeCamera, setWorldRect, getWorldRect, setWheelPanMode],
   );
 }
 
