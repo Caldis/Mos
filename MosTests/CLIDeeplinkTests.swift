@@ -16,12 +16,12 @@ final class CLIDeeplinkTests: XCTestCase {
     }
 
     func testParseAddAppPreset() throws {
-        let url = try XCTUnwrap(URL(string: "mos://app/add?path=%2FApplications%2FFigma.app&label=Figma&inherit=false&scroll.smooth=false"))
+        let url = try XCTUnwrap(URL(string: "mos://app/add?path=%2FApplications%2FFigma.app&label=Figma&scrollMode=custom&scroll.smooth=false&buttonMode=disabled"))
         switch CLIDeeplinkHandler.parse(url) {
         case let .success(.addApp(path, label, assignments)):
             XCTAssertEqual(path, "/Applications/Figma.app")
             XCTAssertEqual(label, "Figma")
-            XCTAssertEqual(assignments.map { $0.keyPath }, ["inherit", "scroll.smooth"])
+            XCTAssertEqual(assignments.map { $0.keyPath }, ["scrollMode", "scroll.smooth", "buttonMode"])
         default:
             XCTFail("Expected .addApp")
         }
@@ -36,8 +36,13 @@ final class CLIDeeplinkTests: XCTestCase {
         let badScheme = try XCTUnwrap(URL(string: "https://set?scroll.smooth=true"))
         XCTAssertEqual(CLIDeeplinkHandler.parse(badScheme).error, .unsupportedScheme)
 
-        let missingPath = try XCTUnwrap(URL(string: "mos://app/add?inherit=false&scroll.smooth=false"))
+        let missingPath = try XCTUnwrap(URL(string: "mos://app/add?scrollMode=custom&scroll.smooth=false"))
         XCTAssertEqual(CLIDeeplinkHandler.parse(missingPath).error, .missingAppPath)
+
+        let badMode = try XCTUnwrap(URL(string: "mos://app/add?path=%2FApplications%2FFigma.app&buttonMode=invalid"))
+        if case .success = CLIDeeplinkHandler.parse(badMode) {
+            XCTFail("Must reject invalid buttonMode values")
+        }
 
         let outOfRange = try XCTUnwrap(URL(string: "mos://set?scroll.duration=999"))
         if case .success = CLIDeeplinkHandler.parse(outOfRange) {

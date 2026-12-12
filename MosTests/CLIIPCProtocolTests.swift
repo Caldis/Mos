@@ -73,13 +73,18 @@ final class CLIIPCProtocolTests: XCTestCase {
         let upsert = roundTrip(op: "appUpsert", payload: [
             "path": path,
             "assignments": [
-                ["keyPath": "inherit", "value": false],
+                ["keyPath": "scrollMode", "value": "custom"],
                 ["keyPath": "scroll.smooth", "value": false],
+                ["keyPath": "buttonMode", "value": "disabled"],
+                ["keyPath": "includedInScrollAllowlist", "value": false],
             ],
         ])
         XCTAssertEqual(upsert["ok"] as? Bool, true)
         let entry = (upsert["data"] as! [String: Any])["application"] as! [String: Any]
+        XCTAssertEqual(entry["scrollMode"] as? String, "custom")
         XCTAssertEqual(entry["inherit"] as? Bool, false)
+        XCTAssertEqual(entry["buttonMode"] as? String, "disabled")
+        XCTAssertEqual(entry["includedInScrollAllowlist"] as? Bool, false)
         XCTAssertEqual((entry["scroll"] as? [String: Any])?["smooth"] as? Bool, false)
         XCTAssertNotNil(Options.shared.application.applications.get(by: path), "entry must land in the live list")
 

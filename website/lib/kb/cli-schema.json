@@ -221,7 +221,7 @@
       "default" : [
 
       ],
-      "help" : "Mouse button bindings array (per-app: null restores inheriting the global list)",
+      "help" : "Mouse button bindings array (per-app: stored draft used when buttonMode=custom)",
       "keyPath" : "buttons.binding",
       "kind" : "bindings",
       "nullable" : false,
@@ -244,10 +244,44 @@
       "scope" : "perApp"
     },
     {
+      "default" : null,
+      "help" : "Optional bundle identifier used as a secondary matching fallback; null clears it",
+      "keyPath" : "bundleIdentifier",
+      "kind" : "string",
+      "nullable" : true,
+      "scope" : "perApp"
+    },
+    {
+      "allowedValues" : [
+        "inherit",
+        "custom",
+        "disabled"
+      ],
+      "default" : "inherit",
+      "help" : "Per-app scrolling policy: inherit, custom, or disabled (independent of buttonMode)",
+      "keyPath" : "scrollMode",
+      "kind" : "string",
+      "nullable" : false,
+      "scope" : "perApp"
+    },
+    {
       "default" : true,
-      "help" : "Inherit global scroll settings (false = use this app's own scroll.* values)",
-      "keyPath" : "inherit",
+      "help" : "Include this application in scroll allowlist matching when application.allowlist is true",
+      "keyPath" : "includedInScrollAllowlist",
       "kind" : "bool",
+      "nullable" : false,
+      "scope" : "perApp"
+    },
+    {
+      "allowedValues" : [
+        "inherit",
+        "custom",
+        "disabled"
+      ],
+      "default" : "inherit",
+      "help" : "Per-app button policy: inherit, custom, or disabled (preserves buttons.binding draft)",
+      "keyPath" : "buttonMode",
+      "kind" : "string",
       "nullable" : false,
       "scope" : "perApp"
     },

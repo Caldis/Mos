@@ -13,14 +13,11 @@ import Foundation
 
 enum CLIAppEntryEditor {
 
-    /// 校验 app 作用域赋值. buttons.binding 的 null 在 app 作用域表示恢复继承全局.
+    /// 校验 app 作用域赋值.
     static func validate(jsonValue: Any, keyPath: String) -> Result<Any, CLIError> {
         guard let setting = CLIOptionRegistry.appSetting(named: keyPath) else {
             let suggestion = CLIHelp.didYouMean(keyPath, in: CLIOptionRegistry.appSettings.map { $0.keyPath })
             return .failure("unknown per-app setting '\(keyPath)'\(suggestion); run 'mos help app'")
-        }
-        if keyPath == "buttons.binding", jsonValue is NSNull {
-            return .success(NSNull())
         }
         return CLIOptionRegistry.validate(jsonValue: jsonValue, for: setting)
     }
@@ -30,16 +27,18 @@ enum CLIAppEntryEditor {
             let suggestion = CLIHelp.didYouMean(keyPath, in: CLIOptionRegistry.appSettings.map { $0.keyPath })
             return .failure("unknown per-app setting '\(keyPath)'\(suggestion); run 'mos help app'")
         }
-        if keyPath == "buttons.binding", case .null = value {
-            return .success(NSNull())
-        }
         return CLIOptionRegistry.validate(value, for: setting)
     }
 
     /// 把已校验赋值合入 entry JSON dict
     static func apply(_ canonical: Any, keyPath: String, to dict: inout [String: Any]) {
         if keyPath == "buttons.binding" {
-            dict["buttons"] = canonical is NSNull ? NSNull() : ["binding": canonical]
+            dict["buttons"] = ["binding": canonical]
+            return
+        }
+        if keyPath == "scrollMode", let mode = canonical as? String {
+            dict["scrollMode"] = mode
+            dict["inherit"] = (mode == ScrollAppPolicyMode.inherit.rawValue)
             return
         }
         if keyPath.hasPrefix("scroll.") {
@@ -55,8 +54,24 @@ enum CLIAppEntryEditor {
     /// 从 entry dict 提取相对 key-path 的值 (app get <path> <key>)
     static func extract(_ keyPath: String, from dict: [String: Any]) -> Any {
         if keyPath == "buttons.binding" {
-            guard let buttons = dict["buttons"] as? [String: Any], let binding = buttons["binding"] else { return NSNull() }
+            guard let buttons = dict["buttons"] as? [String: Any], let binding = buttons["binding"] else { return [Any]() }
             return binding
+        }
+        if keyPath == "scrollMode" {
+            if let mode = dict["scrollMode"] as? String { return mode }
+            let legacyInherit = (dict["inherit"] as? Bool) ?? true
+            return legacyInherit ? ScrollAppPolicyMode.inherit.rawValue : ScrollAppPolicyMode.custom.rawValue
+        }
+        if keyPath == "includedInScrollAllowlist" {
+            return (dict["includedInScrollAllowlist"] as? Bool) ?? true
+        }
+        if keyPath == "buttonMode" {
+            if let mode = dict["buttonMode"] as? String { return mode }
+            if let buttons = dict["buttons"] as? [String: Any] {
+                let bindings = buttons["binding"] as? [Any] ?? []
+                return bindings.isEmpty ? ButtonAppPolicyMode.disabled.rawValue : ButtonAppPolicyMode.custom.rawValue
+            }
+            return ButtonAppPolicyMode.inherit.rawValue
         }
         if keyPath.hasPrefix("scroll.") {
             let field = String(keyPath.dropFirst("scroll.".count))
@@ -302,21 +317,24 @@ enum CLIAppCommands {
         env: CLIEnvironment
     ) {
         let touchedScroll = validated.contains { $0.keyPath.hasPrefix("scroll.") }
-        let inherits = (entry["inherit"] as? Bool) ?? true
-        if touchedScroll && inherits {
-            env.output.note("note: inherit is true for '\(path)'; per-app scroll.* settings only take effect when inherit=false (run: mos app set '\(path)' inherit=false)")
+        let scrollMode = CLIAppEntryEditor.extract("scrollMode", from: entry) as? String ?? ScrollAppPolicyMode.inherit.rawValue
+        if touchedScroll && scrollMode != ScrollAppPolicyMode.custom.rawValue {
+            env.output.note("note: scrollMode is '\(scrollMode)' for '\(path)'; per-app scroll.* settings only take effect when scrollMode=custom (run: mos app set '\(path)' scrollMode=custom)")
+        }
+        let touchedButtons = validated.contains { $0.keyPath == "buttons.binding" }
+        let buttonMode = CLIAppEntryEditor.extract("buttonMode", from: entry) as? String ?? ButtonAppPolicyMode.inherit.rawValue
+        if touchedButtons && buttonMode != ButtonAppPolicyMode.custom.rawValue {
+            env.output.note("note: buttonMode is '\(buttonMode)' for '\(path)'; per-app buttons.binding only takes effect when buttonMode=custom (run: mos app set '\(path)' buttonMode=custom)")
         }
     }
 
     private static func renderEntrySummary(_ entry: [String: Any]) -> String {
         let path = entry["path"] as? String ?? "?"
-        let inherit = (entry["inherit"] as? Bool) ?? true
-        var summary = "\(path)  inherit=\(inherit)"
+        let scrollMode = CLIAppEntryEditor.extract("scrollMode", from: entry) as? String ?? ScrollAppPolicyMode.inherit.rawValue
+        let buttonMode = CLIAppEntryEditor.extract("buttonMode", from: entry) as? String ?? ButtonAppPolicyMode.inherit.rawValue
+        var summary = "\(path)  scroll=\(scrollMode)  buttons=\(buttonMode)"
         if let displayName = entry["displayName"] as? String, !displayName.isEmpty {
             summary += "  (\(displayName))"
-        }
-        if entry["buttons"] is [String: Any] {
-            summary += "  [buttons override]"
         }
         return summary
     }

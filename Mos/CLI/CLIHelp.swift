@@ -111,11 +111,13 @@ enum CLIHelp {
         'app add' upserts an entry (existing entry with the same path is updated).
         New entries copy current global scroll.* values as their starting point
         (Copy-on-Fork), then apply any passed overrides.
-        Keys accepted by add/set: displayName, inherit, buttons.binding, and every
+        Keys accepted by add/set: displayName, bundleIdentifier, scrollMode,
+        includedInScrollAllowlist, buttonMode, buttons.binding, and every
         scroll.* key listed under 'mos help settings' (PER-APP section included).
-        New entries default to inherit=true; pass inherit=false alongside scroll.*
-        keys so per-app scrolling overrides take effect.
-        'buttons.binding=null' restores inheriting the global button bindings.
+        Scroll and button policies are independent:
+          scrollMode=inherit|custom|disabled
+          buttonMode=inherit|custom|disabled
+        Switching a mode preserves the stored draft configuration.
 
         Examples:
           mos --json app list
@@ -330,6 +332,9 @@ extension CLIOptionRegistry {
             if let range = setting.range {
                 item["range"] = ["min": range.lowerBound, "max": range.upperBound]
             }
+            if let allowedValues = setting.allowedValues {
+                item["allowedValues"] = allowedValues
+            }
             return item
         }
         let settings = globalSettings.map { describe($0, appOnly: false) }
@@ -346,7 +351,9 @@ extension CLIOptionRegistry {
     static func defaultValue(for setting: CLISetting, fresh: Options) -> Any {
         guard let storage = setting.storage else {
             switch setting.keyPath {
-            case "inherit": return true
+            case "scrollMode": return ScrollAppPolicyMode.inherit.rawValue
+            case "includedInScrollAllowlist": return true
+            case "buttonMode": return ButtonAppPolicyMode.inherit.rawValue
             default: return NSNull()
             }
         }

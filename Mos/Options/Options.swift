@@ -12,6 +12,7 @@ import ServiceManagement
 struct OptionItem {
     struct General {
         static let OptionsExist = "optionsExist"
+        static let SchemaVersion = "optionsSchemaVersion"
         static let HideStatusItem = "hideStatusItem"
     }
 
@@ -53,6 +54,7 @@ struct OptionItem {
     struct Application {
         static let Allowlist = "allowlist"
         static let Applications = "applications"
+        static let LegacyV1Backup = "applications_backup_v1"
     }
 }
 
@@ -95,8 +97,13 @@ class Options {
     }
 
     /// 保留无法 decode 的 binding 原始 JSON 元素 (来自未来 Mos 版本).
-    /// 在 save 时再合回去, 防止用户升级后再降级时丢失新版数据.
-    fileprivate var preservedUnknownBindings: [Any] = []
+    /// 在 save 时按原索引合回去, 防止用户升级后再降级时丢失新版数据.
+    fileprivate var preservedUnknownBindings: [PreservedUnknownItem] = []
+    /// 保留无法 decode 的 Application 原始 JSON 元素 (防止单条损坏或未来版本数据清空整张应用表).
+    fileprivate var preservedUnknownApplications: [Any] = []
+    /// 批量更新事务深度 (> 0 时暂存脏组, 事务结束时按组去重统一派发观察者).
+    fileprivate var batchUpdateDepth = 0
+    fileprivate var batchedDirtyGroups: Set<OptionsGroup> = []
 
     // 变更订阅 (append-only; 订阅者均为进程级单例, 无注销需求)
     fileprivate var observers: [(groups: Set<OptionsGroup>, handler: (OptionsGroup) -> Void)] = []
@@ -140,11 +147,33 @@ extension Options {
         observers.append((groups: groups, handler: handler))
     }
 
+    /// 批量事务更新: 合并块内多次属性写入的观察者通知 (避免批量导入触发二次全量重编译).
+    func performBatchUpdate(_ body: () -> Void) {
+        assert(Thread.isMainThread, "Options.performBatchUpdate is main-thread-only")
+        batchUpdateDepth += 1
+        body()
+        batchUpdateDepth -= 1
+        guard batchUpdateDepth == 0, !readingOptionsLock, !batchedDirtyGroups.isEmpty else { return }
+        let groups = batchedDirtyGroups
+        batchedDirtyGroups.removeAll(keepingCapacity: true)
+        for group in OptionsGroup.allCases where groups.contains(group) {
+            for observer in observers where observer.groups.contains(group) {
+                observer.handler(group)
+            }
+            pendingSaveGroups.insert(group)
+        }
+        scheduleSaveFlush()
+    }
+
     /// 变更入口: 通知订阅者并调度该组的延迟写入 (同 tick 合并)
     func markChanged(_ group: OptionsGroup) {
         assert(Thread.isMainThread, "Options.markChanged is main-thread-only")
         // 读取期间 (readOptions) 抑制通知与保存
         guard !readingOptionsLock else { return }
+        if batchUpdateDepth > 0 {
+            batchedDirtyGroups.insert(group)
+            return
+        }
         for observer in observers where observer.groups.contains(group) {
             observer.handler(group)
         }
@@ -180,6 +209,7 @@ extension Options {
         #endif
         guard !AppRuntime.isRunningXCTest else { return }
         UserDefaults.standard.set("optionsExist", forKey: OptionItem.General.OptionsExist)
+        OptionsMigrator.writeCurrentVersionIfNotDowngrading(to: .standard)
         for group in groups { save(group: group) }
     }
 }
@@ -192,7 +222,12 @@ extension Options {
     // 从 UserDefaults 中读取到 currentOptions
     func readOptions() {
         // 配置项如果不存在则尝试用当前设置(默认设置)保存一次
-        if UserDefaults.standard.object(forKey: OptionItem.General.OptionsExist) == nil { saveOptions() }
+        if UserDefaults.standard.object(forKey: OptionItem.General.OptionsExist) == nil {
+            saveOptions()
+        } else if !AppRuntime.isRunningXCTest {
+            // 启动期幂等顺序迁移 (v1 -> v2, 降级保护不覆写更高版本号)
+            OptionsMigrator.migrateIfNeeded(defaults: .standard)
+        }
         // 锁定
         readingOptionsLock = true
         // 按 schema 表逐条读入
@@ -228,8 +263,9 @@ extension Options {
         guard !AppRuntime.isRunningXCTest else { return }
 
         if !readingOptionsLock {
-            // 标识配置项存在
+            // 标识配置项存在并写入当前 schema 版本号 (若磁盘为未来高版本则保留不降写)
             UserDefaults.standard.set("optionsExist", forKey: OptionItem.General.OptionsExist)
+            OptionsMigrator.writeCurrentVersionIfNotDowngrading(to: .standard)
             for group in OptionsGroup.allCases { save(group: group) }
         }
     }
@@ -257,10 +293,14 @@ extension Options {
         case .buttonBindings:
             saveButtonBindingsData()
         case let .applications(key):
-            if let applicationsData = application.applications.json() {
+            do {
+                let applicationsData = try OptionsCodec.encodeApplications(
+                    application.applications.allElements,
+                    mergingUnknowns: preservedUnknownApplications
+                )
                 defaults.set(applicationsData, forKey: key)
-            } else {
-                NSLog("Failed to serialize applications data, skipping save")
+            } catch {
+                NSLog("Failed to serialize applications data: \(error), skipping save")
             }
         }
     }
@@ -270,14 +310,13 @@ extension Options {
         let rawValue = UserDefaults.standard.object(forKey: OptionItem.Button.Bindings)
         guard let data = rawValue as? Data else {
             if rawValue != nil {
-                NSLog("Button bindings data has wrong type: \(type(of: rawValue)), clearing corrupted data")
-                UserDefaults.standard.removeObject(forKey: OptionItem.Button.Bindings)
+                NSLog("Button bindings data has wrong type: \(type(of: rawValue)), leaving untouched and using empty bindings")
             }
             preservedUnknownBindings = []
             return []
         }
-        let result = OptionsCodec.decodeButtonBindingsWithUnknowns(from: data)
-        preservedUnknownBindings = result.unknownElements
+        let result = OptionsCodec.decodeButtonBindingsWithIndexedUnknowns(from: data)
+        preservedUnknownBindings = result.unknownItems
         return result.bindings
     }
 
@@ -295,52 +334,60 @@ extension Options {
 
     /// 整体替换按钮绑定 (config import 用): 同时替换未知元素保留区, 保证落盘即文档内容
     func replaceButtonBindings(_ bindings: [ButtonBinding], preservedUnknowns: [Any]) {
-        preservedUnknownBindings = preservedUnknowns
+        preservedUnknownBindings = preservedUnknowns.enumerated().map { idx, element in
+            PreservedUnknownItem(originalIndex: bindings.count + idx, rawJSON: element)
+        }
         buttons.binding = bindings
     }
 
-    // 保存按钮绑定数据 (合并 preservedUnknownBindings, 不丢弃未来版本数据)
+    /// 整体替换应用列表 (config import 用): 同时替换未知应用保留区
+    func replaceApplications(_ applications: [Application], preservedUnknowns: [Any]) {
+        preservedUnknownApplications = preservedUnknowns
+        application.applications = EnhanceArray<Application>(
+            withArray: applications,
+            matchKey: "path",
+            keyExtractor: { $0.path },
+            uniqueKey: true,
+            forObserver: { Options.shared.markChanged(.application) }
+        )
+    }
+
+    // 保存按钮绑定数据 (按原相对顺序合并 preservedUnknownBindings, 不丢弃未来版本数据)
     private func saveButtonBindingsData() {
         do {
-            let mergedData = try OptionsCodec.encodeButtonBindings(buttons.binding, mergingUnknowns: preservedUnknownBindings)
+            let mergedData = try OptionsCodec.encodeButtonBindings(
+                buttons.binding,
+                mergingIndexedUnknowns: preservedUnknownBindings
+            )
             UserDefaults.standard.set(mergedData, forKey: OptionItem.Button.Bindings)
         } catch {
             NSLog("Failed to encode button bindings data: \(error), skipping save")
         }
     }
 
-    // 安全加载应用列表数据
+    // 安全加载应用列表数据 (分层容错: 单条损坏/未来版本应用保留到 preservedUnknownApplications, 不清空合法应用)
     private func loadApplicationsData() -> EnhanceArray<Application> {
-        let defaultArray = EnhanceArray<Application>(
-            matchKey: "path",
-            forObserver: { Options.shared.markChanged(.application) }
-        )
+        let makeArray: ([Application]) -> EnhanceArray<Application> = { items in
+            EnhanceArray<Application>(
+                withArray: items,
+                matchKey: "path",
+                keyExtractor: { $0.path },
+                uniqueKey: true,
+                forObserver: { Options.shared.markChanged(.application) }
+            )
+        }
 
-        // 检查 UserDefaults 中的值类型
         let rawValue = UserDefaults.standard.object(forKey: OptionItem.Application.Applications)
         guard let data = rawValue as? Data else {
             if rawValue != nil {
-                NSLog("Applications data has wrong type: \(type(of: rawValue)), clearing corrupted data")
-                UserDefaults.standard.removeObject(forKey: OptionItem.Application.Applications)
+                NSLog("Applications data has wrong type: \(type(of: rawValue)), leaving untouched and using empty list")
             }
-            return defaultArray
+            preservedUnknownApplications = []
+            return makeArray([])
         }
 
-        // 尝试解析
-        do {
-            let applications = try EnhanceArray<Application>(
-                withData: data,
-                matchKey: "path",
-                forObserver: { Options.shared.markChanged(.application) }
-            )
-            for index in 0..<applications.count {
-                applications.get(by: index)?.scroll.restoreLegacyTrackpadDuration()
-            }
-            return applications
-        } catch {
-            NSLog("Failed to decode applications data: \(error), resetting to defaults")
-            UserDefaults.standard.removeObject(forKey: OptionItem.Application.Applications)
-            return defaultArray
-        }
+        let decoded = OptionsCodec.decodeApplicationsWithUnknowns(from: data)
+        preservedUnknownApplications = decoded.unknownElements
+        return makeArray(decoded.applications)
     }
 }

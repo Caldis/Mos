@@ -212,24 +212,42 @@ class ScrollUtils {
     // MARK: - 滚动参数: 热键
     // 返回 ScrollHotkey? 供 ScrollCore 使用
     func optionsDashKey(application: Application?) -> ScrollHotkey? {
-        if let targetApplication = application {
-            return targetApplication.inherit ? Options.shared.scroll.dash : targetApplication.scroll.dash
-        } else {
+        guard let targetApplication = application else {
             return Options.shared.scroll.dash
+        }
+        switch targetApplication.scrollMode {
+        case .inherit:
+            return Options.shared.scroll.dash
+        case .custom:
+            return targetApplication.scroll.dash
+        case .disabled:
+            return nil
         }
     }
     func optionsToggleKey(application: Application?) -> ScrollHotkey? {
-        if let targetApplication = application {
-            return targetApplication.inherit ? Options.shared.scroll.toggle : targetApplication.scroll.toggle
-        } else {
+        guard let targetApplication = application else {
             return Options.shared.scroll.toggle
+        }
+        switch targetApplication.scrollMode {
+        case .inherit:
+            return Options.shared.scroll.toggle
+        case .custom:
+            return targetApplication.scroll.toggle
+        case .disabled:
+            return nil
         }
     }
     func optionsBlockKey(application: Application?) -> ScrollHotkey? {
-        if let targetApplication = application {
-            return targetApplication.inherit ? Options.shared.scroll.block : targetApplication.scroll.block
-        } else {
+        guard let targetApplication = application else {
             return Options.shared.scroll.block
+        }
+        switch targetApplication.scrollMode {
+        case .inherit:
+            return Options.shared.scroll.block
+        case .custom:
+            return targetApplication.scroll.block
+        case .disabled:
+            return nil
         }
     }
 }

@@ -9,7 +9,7 @@ final class CLIConfigPortabilityTests: XCTestCase {
     private var store: CLIOfflineStore!
 
     private static let touchedKeys: [String] = [
-        OptionItem.General.OptionsExist, OptionItem.General.HideStatusItem,
+        OptionItem.General.OptionsExist, OptionItem.General.SchemaVersion, OptionItem.General.HideStatusItem,
         OptionItem.Update.CheckOnAppStart, OptionItem.Update.IncludingBetaVersion,
         OptionItem.Scroll.Smooth, OptionItem.Scroll.Reverse,
         OptionItem.Scroll.ReverseVertical, OptionItem.Scroll.ReverseHorizontal,
@@ -19,6 +19,7 @@ final class CLIConfigPortabilityTests: XCTestCase {
         OptionItem.Scroll.SmoothVertical, OptionItem.Scroll.SmoothHorizontal,
         OptionItem.Button.Bindings,
         OptionItem.Application.Allowlist, OptionItem.Application.Applications,
+        OptionItem.Application.LegacyV1Backup,
     ]
 
     override func setUp() {
@@ -150,7 +151,9 @@ final class CLIConfigPortabilityTests: XCTestCase {
         XCTAssertNil(store.writeApplicationsArray(merged))
         let result = store.readApplicationsArray()
         XCTAssertEqual(result.count, 3)
+        XCTAssertEqual(result.first { $0["path"] as? String == "/B.app" }?["scrollMode"] as? String, "custom")
         XCTAssertEqual(result.first { $0["path"] as? String == "/B.app" }?["inherit"] as? Bool, false)
+        XCTAssertEqual(result.first { $0["path"] as? String == "/A.app" }?["scrollMode"] as? String, "inherit")
         XCTAssertEqual(result.first { $0["path"] as? String == "/A.app" }?["inherit"] as? Bool, true, "unmentioned entries stay untouched")
     }
 }

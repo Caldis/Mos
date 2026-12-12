@@ -88,6 +88,7 @@ struct CLIOfflineStore {
             }
         }
         defaults.set("optionsExist", forKey: OptionItem.General.OptionsExist)
+        OptionsMigrator.writeCurrentVersionIfNotDowngrading(to: defaults)
     }
 
     // MARK: - 单键读写
@@ -187,18 +188,29 @@ struct CLIOfflineStore {
         return array
     }
 
-    /// 写入 applications 数组. 写前用 app 自身解码路径整体校验
-    /// (loadApplicationsData 解码失败会把用户整个列表重置, CLI 绝不能写出这种 blob).
+    /// 写入 applications 数组. 写前校验每个元素可解码为非空 path 的 Application,
+    /// 同时保留磁盘上既有的未知未来版本应用条目 (避免离线 CLI 覆盖未来版本数据).
     /// 返回错误描述, nil 表示成功
     func writeApplicationsArray(_ array: [[String: Any]]) -> String? {
         guard JSONSerialization.isValidJSONObject(array),
               let data = try? JSONSerialization.data(withJSONObject: array) else {
             return "applications: failed to encode entries"
         }
-        guard (try? JSONDecoder().decode([Application].self, from: data)) != nil else {
+        guard let decoded = try? JSONDecoder().decode([Application].self, from: data),
+              !decoded.contains(where: { $0.path.isEmpty }) else {
             return "applications: the resulting list would be rejected by Mos, nothing written"
         }
-        defaults.set(data, forKey: OptionItem.Application.Applications)
+        let dedup = OptionsCodec.deduplicateApplications(decoded).applications
+        let existingUnknowns: [Any]
+        if let existingData = defaults.object(forKey: OptionItem.Application.Applications) as? Data {
+            existingUnknowns = OptionsCodec.decodeApplicationsWithUnknowns(from: existingData).unknownElements
+        } else {
+            existingUnknowns = []
+        }
+        guard let encoded = try? OptionsCodec.encodeApplications(dedup, mergingUnknowns: existingUnknowns) else {
+            return "applications: failed to encode deduplicated entries"
+        }
+        defaults.set(encoded, forKey: OptionItem.Application.Applications)
         return nil
     }
 

@@ -35,9 +35,31 @@ struct CLISetting {
     let nullable: Bool
     /// double 的取值范围 (与 GUI 控件一致; 无 GUI 控件的为建议范围)
     let range: ClosedRange<Double>?
+    /// string 枚举型条目的允许取值列表 (nil 表示任意字符串)
+    let allowedValues: [String]?
     let help: String
     /// 全局条目的存储绑定; per-app-only 条目为 nil (经 Application JSON 寻址)
     let storage: OptionsSchema.Storage?
+
+    init(
+        keyPath: String,
+        kind: Kind,
+        scope: Scope,
+        nullable: Bool,
+        range: ClosedRange<Double>?,
+        allowedValues: [String]? = nil,
+        help: String,
+        storage: OptionsSchema.Storage?
+    ) {
+        self.keyPath = keyPath
+        self.kind = kind
+        self.scope = scope
+        self.nullable = nullable
+        self.range = range
+        self.allowedValues = allowedValues
+        self.help = help
+        self.storage = storage
+    }
 }
 
 enum CLIOptionRegistry {
@@ -76,7 +98,7 @@ enum CLIOptionRegistry {
         "scroll.smoothSimTrackpad": Meta(scope: .both, help: "Emit trackpad-like phase events while smooth scrolling"),
         "scroll.smoothVertical": Meta(scope: .both, help: "Apply smooth scrolling to the vertical axis"),
         "scroll.smoothHorizontal": Meta(scope: .both, help: "Apply smooth scrolling to the horizontal axis"),
-        "buttons.binding": Meta(scope: .both, help: "Mouse button bindings array (per-app: null restores inheriting the global list)"),
+        "buttons.binding": Meta(scope: .both, help: "Mouse button bindings array (per-app: stored draft used when buttonMode=custom)"),
         "application.allowlist": Meta(help: "Allowlist mode: only listed applications get processed"),
     ]
 
@@ -91,8 +113,16 @@ enum CLIOptionRegistry {
     static let perAppOnlySettings: [CLISetting] = [
         CLISetting(keyPath: "displayName", kind: .string, scope: .perApp, nullable: true, range: nil,
                    help: "Display name shown in the applications list; null resets it", storage: nil),
-        CLISetting(keyPath: "inherit", kind: .bool, scope: .perApp, nullable: false, range: nil,
-                   help: "Inherit global scroll settings (false = use this app's own scroll.* values)", storage: nil),
+        CLISetting(keyPath: "bundleIdentifier", kind: .string, scope: .perApp, nullable: true, range: nil,
+                   help: "Optional bundle identifier used as a secondary matching fallback; null clears it", storage: nil),
+        CLISetting(keyPath: "scrollMode", kind: .string, scope: .perApp, nullable: false, range: nil,
+                   allowedValues: ScrollAppPolicyMode.allCases.map(\.rawValue),
+                   help: "Per-app scrolling policy: inherit, custom, or disabled (independent of buttonMode)", storage: nil),
+        CLISetting(keyPath: "includedInScrollAllowlist", kind: .bool, scope: .perApp, nullable: false, range: nil,
+                   help: "Include this application in scroll allowlist matching when application.allowlist is true", storage: nil),
+        CLISetting(keyPath: "buttonMode", kind: .string, scope: .perApp, nullable: false, range: nil,
+                   allowedValues: ButtonAppPolicyMode.allCases.map(\.rawValue),
+                   help: "Per-app button policy: inherit, custom, or disabled (preserves buttons.binding draft)", storage: nil),
         CLISetting(keyPath: "scroll.durationBeforeSimTrackpadLock", kind: .double, scope: .perApp, nullable: true, range: 0...10,
                    help: "Expert: per-app duration used before the simulated-trackpad lock engages; null unsets it", storage: nil),
     ]
@@ -227,6 +257,9 @@ extension CLIOptionRegistry {
             return .success(number)
         case .string:
             guard case let .string(text) = value else { return .failure("\(setting.keyPath): expects a string") }
+            if let allowed = setting.allowedValues, !allowed.contains(text) {
+                return .failure("\(setting.keyPath): '\(text)' is not allowed (expected one of: \(allowed.joined(separator: ", ")))")
+            }
             return .success(text)
         case .hotkey:
             guard case let .json(object) = value, object is [String: Any] else {

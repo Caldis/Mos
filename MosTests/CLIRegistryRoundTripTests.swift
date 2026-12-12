@@ -11,6 +11,7 @@ final class CLIRegistryRoundTripTests: XCTestCase {
     /// 全部会被触碰的 UserDefaults 键
     private static let touchedKeys: [String] = [
         OptionItem.General.OptionsExist,
+        OptionItem.General.SchemaVersion,
         OptionItem.General.HideStatusItem,
         OptionItem.Update.CheckOnAppStart,
         OptionItem.Update.IncludingBetaVersion,
@@ -22,6 +23,7 @@ final class CLIRegistryRoundTripTests: XCTestCase {
         OptionItem.Scroll.SmoothVertical, OptionItem.Scroll.SmoothHorizontal,
         OptionItem.Button.Bindings,
         OptionItem.Application.Allowlist, OptionItem.Application.Applications,
+        OptionItem.Application.LegacyV1Backup,
     ]
 
     override func setUp() {
@@ -110,6 +112,7 @@ final class CLIRegistryRoundTripTests: XCTestCase {
         store.seedIfNeeded()
 
         XCTAssertTrue(store.isSeeded, "seeding must set the optionsExist sentinel so a later app launch does not re-seed over CLI writes")
+        XCTAssertEqual(UserDefaults.standard.object(forKey: OptionItem.General.SchemaVersion) as? Int, OptionsSchemaVersion.current)
         // smooth 容器默认 true (若误用 bool 缺键语义会得到 false)
         XCTAssertEqual(UserDefaults.standard.object(forKey: OptionItem.Scroll.Smooth) as? Bool, true)
         XCTAssertEqual(UserDefaults.standard.object(forKey: OptionItem.Scroll.Speed) as? Double, OPTIONS_SCROLL_DEFAULT().speed)

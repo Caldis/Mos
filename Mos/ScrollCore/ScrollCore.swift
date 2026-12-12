@@ -195,14 +195,16 @@ class ScrollCore: ScrollActionPort {
             speed = Options.shared.scroll.speed,
             duration = Options.shared.scroll.durationTransition
         if let targetApplication = application {
-            enableSmooth = targetApplication.isSmooth(blockSmooth)
-            enableSmoothVertical = targetApplication.isSmoothVertical(blockSmooth)
-            enableSmoothHorizontal = targetApplication.isSmoothHorizontal(blockSmooth)
-            enableReverseVertical = targetApplication.isReverseVertical()
-            enableReverseHorizontal = targetApplication.isReverseHorizontal()
-            step = targetApplication.getStep()
-            speed = targetApplication.getSpeed()
-            duration = targetApplication.getDuration()
+            if targetApplication.appliesScroll(allowlistEnabled: Options.shared.application.allowlist) {
+                enableSmooth = targetApplication.isSmooth(blockSmooth)
+                enableSmoothVertical = targetApplication.isSmoothVertical(blockSmooth)
+                enableSmoothHorizontal = targetApplication.isSmoothHorizontal(blockSmooth)
+                enableReverseVertical = targetApplication.isReverseVertical()
+                enableReverseHorizontal = targetApplication.isReverseHorizontal()
+                step = targetApplication.getStep()
+                speed = targetApplication.getSpeed()
+                duration = targetApplication.getDuration()
+            }
         } else if !Options.shared.application.allowlist {
             enableSmooth = Options.shared.scroll.smooth && !blockSmooth
             enableSmoothVertical = enableSmooth && Options.shared.scroll.smoothVertical
@@ -305,7 +307,7 @@ class ScrollCore: ScrollActionPort {
         let shouldRetain = isActive && (
             (options.scroll.smooth && options.scroll.smoothSimTrackpad)
             || (0..<applications.count).contains { index in
-                guard let app = applications.get(by: index), !app.inherit else { return false }
+                guard let app = applications.get(by: index), app.scrollMode == .custom else { return false }
                 return app.scroll.smooth && app.scroll.smoothSimTrackpad
             }
         )
@@ -559,7 +561,7 @@ class ScrollCore: ScrollActionPort {
         record(global.block)
         let apps = Options.shared.application.applications
         for index in 0..<apps.count {
-            guard let app = apps.get(by: index), !app.inherit else { continue }
+            guard let app = apps.get(by: index), app.scrollMode == .custom else { continue }
             let appScroll = app.scroll
             record(appScroll.dash)
             record(appScroll.toggle)
@@ -579,7 +581,7 @@ class ScrollCore: ScrollActionPort {
                 ? cachedNonModifierKeyHotkeys.contains(code)
                 : cachedNonModifierMouseHotkeys.contains(code)
             if cachedMatch { return true }
-            if let currentApp = application, !currentApp.inherit {
+            if let currentApp = application, currentApp.scrollMode == .custom {
                 let s = currentApp.scroll
                 let match: (ScrollHotkey?) -> Bool = { h in
                     guard let h = h, !h.isModifierKey else { return false }
@@ -598,7 +600,7 @@ class ScrollCore: ScrollActionPort {
         if matches(global.dash) || matches(global.toggle) || matches(global.block) {
             return true
         }
-        if let currentApp = application, !currentApp.inherit {
+        if let currentApp = application, currentApp.scrollMode == .custom {
             let appScroll = currentApp.scroll
             if matches(appScroll.dash) || matches(appScroll.toggle) || matches(appScroll.block) {
                 return true
@@ -606,7 +608,7 @@ class ScrollCore: ScrollActionPort {
         }
         let apps = Options.shared.application.applications
         for index in 0..<apps.count {
-            guard let app = apps.get(by: index), !app.inherit else { continue }
+            guard let app = apps.get(by: index), app.scrollMode == .custom else { continue }
             let appScroll = app.scroll
             if matches(appScroll.dash) || matches(appScroll.toggle) || matches(appScroll.block) {
                 return true

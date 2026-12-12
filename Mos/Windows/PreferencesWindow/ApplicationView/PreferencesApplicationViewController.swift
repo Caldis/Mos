@@ -255,9 +255,14 @@ extension PreferencesApplicationViewController: NSMenuDelegate {
         applicationSourceMenuControl.popUp(positioning: nil, at: targetPosition, in: targetView)
     }
     
-    // 添加应用 (Copy-on-Fork: 以当前全局滚动设置作为初始值)
-    func appendApplicationWith(path: String) {
-        let application = Application(path: path, scroll: Options.shared.scroll)
+    // 添加应用 (Copy-on-Fork: 以当前全局滚动设置深拷贝作为初始值)
+    func appendApplicationWith(path: String, bundleIdentifier: String? = nil) {
+        let resolvedBundleID = bundleIdentifier ?? Bundle(path: path)?.bundleIdentifier
+        let application = Application(
+            path: path,
+            bundleIdentifier: resolvedBundleID,
+            scroll: Options.shared.scroll
+        )
         Options.shared.application.applications.append(application)
         tableView.reloadData()
         toggleNoDataHint()
@@ -265,6 +270,6 @@ extension PreferencesApplicationViewController: NSMenuDelegate {
     @objc func appendApplicationWithRunningApplication(_ sender: NSMenuItem!) {
         guard let runningApplication = sender.representedObject as? NSRunningApplication else { return }
         guard let executablePath = runningApplication.executableURL?.path else { return }
-        appendApplicationWith(path: executablePath)
+        appendApplicationWith(path: executablePath, bundleIdentifier: runningApplication.bundleIdentifier)
     }
 }

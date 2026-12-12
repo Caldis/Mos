@@ -110,6 +110,18 @@ class OPTIONS_BUTTONS_DEFAULT: Codable {
         // 容器被全局/per-app 复用, 由 Options 按引用身份路由归属组
         didSet { Options.shared.markChanged(buttonsContainer: self) }
     }
+
+    init(binding: [ButtonBinding] = []) {
+        self.binding = binding
+    }
+
+    init(copying other: OPTIONS_BUTTONS_DEFAULT) {
+        self.binding = other.binding
+    }
+
+    func clone() -> OPTIONS_BUTTONS_DEFAULT {
+        return OPTIONS_BUTTONS_DEFAULT(copying: self)
+    }
 }
 
 // 滚动
@@ -163,6 +175,30 @@ class OPTIONS_SCROLL_DEFAULT: Codable {
     // Older per-app presets stored their unlocked duration in this Codable field.
     var durationBeforeSimTrackpadLock: Double?
 
+    init() {}
+
+    init(copying other: OPTIONS_SCROLL_DEFAULT) {
+        self.smooth = other.smooth
+        self.reverse = other.reverse
+        self.reverseVertical = other.reverseVertical
+        self.reverseHorizontal = other.reverseHorizontal
+        self.dash = other.dash
+        self.toggle = other.toggle
+        self.block = other.block
+        self.step = other.step
+        self.speed = other.speed
+        self.duration = other.duration
+        self.deadZone = other.deadZone
+        self.smoothSimTrackpad = other.smoothSimTrackpad
+        self.smoothVertical = other.smoothVertical
+        self.smoothHorizontal = other.smoothHorizontal
+        self.durationBeforeSimTrackpadLock = other.durationBeforeSimTrackpadLock
+    }
+
+    func clone() -> OPTIONS_SCROLL_DEFAULT {
+        return OPTIONS_SCROLL_DEFAULT(copying: self)
+    }
+
     func restoreLegacyTrackpadDuration() {
         guard let savedDuration = durationBeforeSimTrackpadLock else { return }
         duration = savedDuration
@@ -207,6 +243,8 @@ class OPTIONS_APPLICATION_DEFAULT {
     }
     var applications = EnhanceArray<Application>(
         matchKey: "path",
+        keyExtractor: { $0.path },
+        uniqueKey: true,
         forObserver: {() in Options.shared.markChanged(.application)}
     )
 }

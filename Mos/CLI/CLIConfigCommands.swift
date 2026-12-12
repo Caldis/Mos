@@ -12,7 +12,8 @@ import Foundation
 
 enum CLIConfigDocument {
 
-    static let version = 1
+    static let version = OptionsSchemaVersion.current
+    static let supportedImportVersions: Set<Int> = [OptionsSchemaVersion.legacyV1, OptionsSchemaVersion.current]
 
     /// 从存储构建导出文档 (服务端先 flush 再调用, 盘上即权威;
     /// buttons.binding 逐字导出, 含未来版本的未知元素)
@@ -51,7 +52,7 @@ enum CLIConfigDocument {
 
     /// 严格校验文档; 失败零应用. lenient 时未知键降级为警告
     static func validate(_ document: [String: Any], lenient: Bool) -> Result<Validated, CLIError> {
-        guard document["version"] as? Int == version else {
+        guard let docVersion = document["version"] as? Int, supportedImportVersions.contains(docVersion) else {
             return .failure("config: unsupported or missing version (expected \(version))")
         }
         var result = Validated()

@@ -224,55 +224,61 @@ final class CLIRemoteServer {
         case let .failure(error): return failure(error.message)
         case let .success(result): validated = result
         }
-        // 标量/热键
-        var assignments = validated.assignments
-        if replace { assignments = CLIConfigDocument.fillingDefaults(assignments) }
-        for (setting, canonical) in assignments {
-            if let error = CLILiveBridge.apply(canonical, for: setting) { return failure(error) }
-        }
-        // 按钮绑定 (逐字: 可识别部分入模型, 未知元素入保留区)
-        var bindingsArray = validated.bindingsArray
-        if replace && bindingsArray == nil { bindingsArray = [] }
-        if let bindingsArray = bindingsArray {
-            guard JSONSerialization.isValidJSONObject(bindingsArray),
-                  let data = try? JSONSerialization.data(withJSONObject: bindingsArray) else {
-                return failure("buttons.binding: failed to encode")
-            }
-            let decoded = OptionsCodec.decodeButtonBindingsWithUnknowns(from: data)
-            Options.shared.replaceButtonBindings(decoded.bindings, preservedUnknowns: decoded.unknownElements)
-        }
-        // 例外应用
+        // 标量/热键 + 绑定 + 应用: 放在单一事务内批量应用, 避免逐条触发全量观察者重编译
         var applicationsCount = 0
-        if let documentApplications = validated.applications {
-            guard let data = try? JSONSerialization.data(withJSONObject: documentApplications),
-                  let decoded = try? JSONDecoder().decode([Application].self, from: data) else {
-                return failure("applications: failed to decode")
-            }
-            let applications = Options.shared.application.applications
-            if replace {
-                if let rebuilt = try? EnhanceArray<Application>(
-                    withData: data, matchKey: "path",
-                    forObserver: { Options.shared.markChanged(.application) }
-                ) {
-                    Options.shared.application.applications = rebuilt
-                    Options.shared.markChanged(.application)
-                } else {
-                    return failure("applications: failed to rebuild the list")
+        var importError: String?
+        Options.shared.performBatchUpdate {
+            var assignments = validated.assignments
+            if replace { assignments = CLIConfigDocument.fillingDefaults(assignments) }
+            for (setting, canonical) in assignments {
+                if let error = CLILiveBridge.apply(canonical, for: setting) {
+                    importError = error
+                    return
                 }
-            } else {
-                for application in decoded {
-                    if applications.get(by: application.path) != nil {
-                        _ = applications.set(by: application.path, of: application)
-                    } else {
-                        applications.append(application)
+            }
+            // 按钮绑定 (逐字: 可识别部分入模型, 未知元素入保留区)
+            var bindingsArray = validated.bindingsArray
+            if replace && bindingsArray == nil { bindingsArray = [] }
+            if let bindingsArray = bindingsArray {
+                guard JSONSerialization.isValidJSONObject(bindingsArray),
+                      let data = try? JSONSerialization.data(withJSONObject: bindingsArray) else {
+                    importError = "buttons.binding: failed to encode"
+                    return
+                }
+                let decoded = OptionsCodec.decodeButtonBindingsWithUnknowns(from: data)
+                Options.shared.replaceButtonBindings(decoded.bindings, preservedUnknowns: decoded.unknownElements)
+            }
+            // 例外应用
+            if let documentApplications = validated.applications {
+                guard let data = try? JSONSerialization.data(withJSONObject: documentApplications) else {
+                    importError = "applications: failed to encode"
+                    return
+                }
+                let decodedResult = OptionsCodec.decodeApplicationsWithUnknowns(from: data)
+                guard decodedResult.wasOuterArrayValid else {
+                    importError = "applications: failed to decode"
+                    return
+                }
+                if replace {
+                    Options.shared.replaceApplications(
+                        decodedResult.applications,
+                        preservedUnknowns: decodedResult.unknownElements
+                    )
+                } else {
+                    let applications = Options.shared.application.applications
+                    for application in decodedResult.applications {
+                        applications.upsert(application)
                     }
                 }
+                applicationsCount = decodedResult.applications.count
             }
-            applicationsCount = decoded.count
         }
+        if let importError { return failure(importError) }
         Options.shared.flushPendingSaves()
+        let finalSettingsCount = (replace ? CLIConfigDocument.fillingDefaults(validated.assignments).count : validated.assignments.count)
+            + ((validated.bindingsArray != nil || replace) ? 1 : 0)
         return ok([
-            "settingsApplied": assignments.count + (bindingsArray != nil ? 1 : 0),
+            "settingsApplied": finalSettingsCount,
             "applicationsApplied": applicationsCount,
             "warnings": validated.warnings,
         ])
