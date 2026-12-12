@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import QuartzCore
 
 class ScrollUtils {
     
@@ -69,40 +70,89 @@ class ScrollUtils {
     }
     
     // 判断 LaunchPad 是否激活
+    private static let dockExecutablePath = "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock"
+    private static let legacyLaunchpadWindowName = "LPSpringboard"
     var launchpadActiveCache = false
     var launchpadLastDetectTime = 0.0
+
+    enum LaunchpadOSTier {
+        case macOS26OrLater
+        case macOS1015To25
+        case legacyPre1015
+    }
+
     func getLaunchpadActivity(withRunningApplication runningApplication: NSRunningApplication?) -> Bool {
         guard let validRunningApplication = runningApplication else {
             return false
         }
         // macOS 26+ LaunchPad 已无分页功能, 平滑滚动是预期行为, 无需特殊处理
         if #available(macOS 26.0, *) {
-            return false
+            return resolveLaunchpadActivity(
+                osTier: .macOS26OrLater,
+                executablePath: nil,
+                now: 0.0,
+                legacyHasLaunchpadWindow: { false }
+            )
         }
-        // 10.15 - 26 以下判断是否为 Dock (LaunchPad 依附于 Dock 进程)
+        // 10.15 - 26 以下直接以目标进程是否为 Dock 判断 (LaunchPad 依附于 Dock 进程), 不再回落至 CGWindowListCopyWindowInfo IPC
         // FIXME: 当 Dock 的目录设置为 "叠放" 时, 应用对 Dock 的目录预览无法平滑, 且发送平滑后的滚动事件无法被识别, 需要找别的方式
         if #available(OSX 10.15, *) {
-            if validRunningApplication.executableURL?.path == "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock" {
-                launchpadActiveCache = true
-                return launchpadActiveCache
-            }
+            return resolveLaunchpadActivity(
+                osTier: .macOS1015To25,
+                executablePath: validRunningApplication.executableURL?.path,
+                now: 0.0,
+                legacyHasLaunchpadWindow: { false }
+            )
         }
-        // 如果距离上次检测时间大于 1s, 则重新检测一遍, 否则直接返回上次的结果
-        let nowTime = NSDate().timeIntervalSince1970
-        if nowTime - launchpadLastDetectTime > 1.0 {
-            // 10.15以下需要根据 windowList 判断
-            let windowInfoList = CGWindowListCopyWindowInfo(CGWindowListOption.optionOnScreenOnly, CGWindowID(0)) as [AnyObject]?
-            for windowInfo in windowInfoList! {
-                let windowName = windowInfo[kCGWindowName]!
-                if windowName != nil && windowName as! String == "LPSpringboard" {
-                    launchpadActiveCache = true
-                    return true
-                }
-            }
+        // 10.15 以下根据 windowList 判断 (1s 节流缓存, 避免高频 WindowServer IPC)
+        return resolveLaunchpadActivity(
+            osTier: .legacyPre1015,
+            executablePath: nil,
+            now: CACurrentMediaTime(),
+            legacyHasLaunchpadWindow: Self.detectLegacyLaunchpadWindowOnScreen
+        )
+    }
+
+    func resolveLaunchpadActivity(
+        osTier: LaunchpadOSTier,
+        executablePath: String?,
+        now: TimeInterval,
+        legacyHasLaunchpadWindow: () -> Bool
+    ) -> Bool {
+        switch osTier {
+        case .macOS26OrLater:
             launchpadActiveCache = false
-            launchpadLastDetectTime = nowTime
+            return false
+        case .macOS1015To25:
+            let isDock = (executablePath == Self.dockExecutablePath)
+            launchpadActiveCache = isDock
+            return isDock
+        case .legacyPre1015:
+            if launchpadLastDetectTime <= 0.0 || (now - launchpadLastDetectTime) > 1.0 {
+                launchpadActiveCache = legacyHasLaunchpadWindow()
+                launchpadLastDetectTime = now
+            }
+            return launchpadActiveCache
         }
-        return launchpadActiveCache
+    }
+
+    private static func detectLegacyLaunchpadWindowOnScreen() -> Bool {
+        let rawList = CGWindowListCopyWindowInfo(.optionOnScreenOnly, CGWindowID(0)) as? [[String: Any]]
+        return containsLegacyLaunchpadWindow(in: rawList)
+    }
+
+    static func containsLegacyLaunchpadWindow(in windowInfoList: [[String: Any]]?) -> Bool {
+        guard let windowInfoList = windowInfoList else {
+            return false
+        }
+        let nameKey = kCGWindowName as String
+        for windowInfo in windowInfoList {
+            if let windowName = windowInfo[nameKey] as? String,
+               windowName == legacyLaunchpadWindowName {
+                return true
+            }
+        }
+        return false
     }
 
     // 从 Applications 中取回符合传入的 key 的 Application 对象

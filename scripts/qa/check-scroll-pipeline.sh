@@ -120,6 +120,7 @@ classify_tier() {
       Mos/ScrollCore/Adapters/*|\
       MosTests/ScrollPipelineRegressionTests.swift|\
       MosTests/ScrollCoreHandleScrollTests.swift|\
+      MosTests/ScrollUtilsLaunchpadTests.swift|\
       scripts/qa/scroll-pipeline/*|\
       scripts/qa/scroll-pipeline-benchmark.py|\
       scripts/qa/check-scroll-pipeline.sh|\
@@ -160,6 +161,7 @@ run_tier1() {
   local test_targets=(
     -only-testing:MosTests/ScrollPipelineRegressionTests
     -only-testing:MosTests/ScrollCoreHandleScrollTests
+    -only-testing:MosTests/ScrollUtilsLaunchpadTests
     -only-testing:MosTests/InterpolatorTests
     -only-testing:MosTests/ScrollFilterTests
     -only-testing:MosTests/ScrollPosterStateTests
