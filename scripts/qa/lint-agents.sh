@@ -74,6 +74,7 @@ require_file scripts/qa/scroll-pipeline/BenchmarkSupport.swift
 require_file scripts/qa/scroll-pipeline/golden-baseline.json
 require_file scripts/qa/scroll-pipeline/regression-report.html
 require_file MosTests/ScrollCoreHandleScrollTests.swift
+require_file MosTests/ScrollUtilsLaunchpadTests.swift
 require_file .github/workflows/ci.yml
 require_file .github/PULL_REQUEST_TEMPLATE.md
 require_file .github/CODEOWNERS

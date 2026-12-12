@@ -78,11 +78,12 @@ enum ScrollPipelineBenchmark {
     struct UpstreamMicrobenchResult: Encodable {
         let scrollEventNsPerInputP50: Double
         let scrollEventAllocsPerInput: Double?
-        let targetAppHitNsPerLookupP50: Double
+        let targetAppHitNsPerLookupP50: Double?
         let targetAppHitAllocsPerLookup: Double?
         let targetAppMissNsPerLookupP50: Double
-        let launchpadSteadyNsPerCheckP50: Double
-        let launchpadColdCheckUs: Double
+        let launchpadSteadyNsPerCheckP50: Double?
+        let launchpadColdCheckUs: Double?
+        let launchpadColdWallUs: Double?
         let checksum: Double
     }
 
@@ -90,6 +91,7 @@ enum ScrollPipelineBenchmark {
         let mode: String
         let supportsNormalization: Bool
         let supportsSimTrackpadCompanions: Bool
+        let supportsPostQueueLatency: Bool
         let microbench: MicrobenchResult
         let upstreamMicrobench: UpstreamMicrobenchResult?
         let isolationAudit: IsolationAudit
@@ -441,26 +443,33 @@ enum ScrollPipelineBenchmark {
     private static func runUpstreamMicrobench(event: CGEvent) -> UpstreamMicrobenchResult? {
 #if MOS_SLICE_HAS_UPSTREAM
         let rounds = 5
-        let eventIters = 10_000
+        let eventIters = 2_000
         let appIters = 10_000
         let lpIters = 5_000
         var checksum = 0.0
 
         // 1. ScrollEvent parse + reverse + normalize (-O)
-        let scrollEventBase = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2,
-                                      wheel1: 2, wheel2: 0, wheel3: 0)!
-        for _ in 0..<200 {
-            let se = ScrollEvent(with: scrollEventBase)
+        //    Each iteration consumes a pristine CGEvent (allocated outside the timed region) so in-place
+        //    mutations by reverseY / normalizeY cannot alter subsequent iterations.
+        func makePristineEventPool(_ count: Int) -> [CGEvent] {
+            return (0..<count).map { _ in
+                CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2,
+                        wheel1: 2, wheel2: 0, wheel3: 0)!
+            }
+        }
+        for ev in makePristineEventPool(200) {
+            let se = ScrollEvent(with: ev)
             ScrollEvent.reverseY(se)
             ScrollEvent.normalizeY(se, 33.6)
             checksum += se.Y.usableValue
         }
         var seRounds = [Double]()
         for _ in 0..<rounds {
+            let pool = makePristineEventPool(eventIters)
             let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             var i = 0
             while i < eventIters {
-                let se = ScrollEvent(with: scrollEventBase)
+                let se = ScrollEvent(with: pool[i])
                 ScrollEvent.reverseY(se)
                 ScrollEvent.normalizeY(se, 33.6)
                 checksum += se.Y.usableValue
@@ -470,97 +479,126 @@ enum ScrollPipelineBenchmark {
             seRounds.append(Double(t1 - t0) / Double(eventIters))
         }
         var seAllocsPerInput: Double?
+        let allocPool = makePristineEventPool(eventIters)
         if startMallocCounting(allThreads: false) {
             var i = 0
-            while i < 2_000 {
-                let se = ScrollEvent(with: scrollEventBase)
+            while i < eventIters {
+                let se = ScrollEvent(with: allocPool[i])
                 ScrollEvent.reverseY(se)
                 ScrollEvent.normalizeY(se, 33.6)
                 checksum += se.Y.usableValue
                 i += 1
             }
             let total = stopMallocCounting()
-            seAllocsPerInput = Double(total) / 2_000.0
+            seAllocsPerInput = Double(total) / Double(eventIters)
         }
 
-        // 2. ScrollUtils.getTargetApplication (hit & miss against 12-app EnhanceArray)
+        // 2. ScrollUtils.getTargetApplication (hit & miss against equal-sized 12-app EnhanceArray)
         let currentApp = NSRunningApplication.current
-        let hitPath = currentApp.bundleURL?.path ?? currentApp.executableURL?.path ?? "/Applications/BenchmarkHit.app"
-        var fixtureApps = (0..<11).map { Application(path: "/Applications/FixtureApp\($0).app", inherit: false) }
-        fixtureApps.append(Application(path: hitPath, inherit: false))
-        Options.shared.application.applications = EnhanceArray<Application>(withArray: fixtureApps, matchKey: "path")
-
-        for _ in 0..<200 {
-            if ScrollUtils.shared.getTargetApplication(from: currentApp) != nil { checksum += 1.0 }
+        let probeApp: NSRunningApplication
+        if currentApp.bundleURL?.path != nil || currentApp.executableURL?.path != nil {
+            probeApp = currentApp
+        } else if let guiApp = NSWorkspace.shared.runningApplications.first(where: {
+            $0.bundleURL?.path != nil || $0.executableURL?.path != nil
+        }) {
+            probeApp = guiApp
+        } else {
+            probeApp = currentApp
         }
-        var hitRounds = [Double]()
-        for _ in 0..<rounds {
-            let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            var i = 0
-            while i < appIters {
-                if ScrollUtils.shared.getTargetApplication(from: currentApp) != nil { checksum += 1.0 }
-                i += 1
+        let realAppPath = probeApp.bundleURL?.path ?? probeApp.executableURL?.path
+        let missFixtures = (0..<12).map { Application(path: "/Applications/FixtureMiss\($0).app", inherit: false) }
+        var hitP50: Double? = nil
+        var hitAllocsPerLookup: Double? = nil
+        if let hitPath = realAppPath {
+            var hitFixtures = (0..<11).map { Application(path: "/Applications/FixtureApp\($0).app", inherit: false) }
+            hitFixtures.append(Application(path: hitPath, inherit: false))
+            Options.shared.application.applications = EnhanceArray<Application>(withArray: hitFixtures, matchKey: "path")
+            if ScrollUtils.shared.getTargetApplication(from: probeApp) != nil {
+                for _ in 0..<200 {
+                    if ScrollUtils.shared.getTargetApplication(from: probeApp) != nil { checksum += 1.0 }
+                }
+                var hitRounds = [Double]()
+                for _ in 0..<rounds {
+                    let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                    var i = 0
+                    while i < appIters {
+                        if ScrollUtils.shared.getTargetApplication(from: probeApp) != nil { checksum += 1.0 }
+                        i += 1
+                    }
+                    let t1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                    hitRounds.append(Double(t1 - t0) / Double(appIters))
+                }
+                hitRounds.sort()
+                hitP50 = hitRounds[hitRounds.count / 2]
+                if startMallocCounting(allThreads: false) {
+                    var i = 0
+                    while i < 2_000 {
+                        if ScrollUtils.shared.getTargetApplication(from: probeApp) != nil { checksum += 1.0 }
+                        i += 1
+                    }
+                    let total = stopMallocCounting()
+                    hitAllocsPerLookup = Double(total) / 2_000.0
+                }
             }
-            let t1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            hitRounds.append(Double(t1 - t0) / Double(appIters))
-        }
-        var hitAllocsPerLookup: Double?
-        if startMallocCounting(allThreads: false) {
-            var i = 0
-            while i < 2_000 {
-                if ScrollUtils.shared.getTargetApplication(from: currentApp) != nil { checksum += 1.0 }
-                i += 1
-            }
-            let total = stopMallocCounting()
-            hitAllocsPerLookup = Double(total) / 2_000.0
         }
 
-        // Miss case (empty applications table)
-        Options.shared.application.applications = EnhanceArray<Application>(withArray: [], matchKey: "path")
+        // Miss case (same 12-app table size with no matching path)
+        Options.shared.application.applications = EnhanceArray<Application>(withArray: missFixtures, matchKey: "path")
+        precondition(ScrollUtils.shared.getTargetApplication(from: probeApp) == nil, "targetApp miss fixture unexpectedly matched")
         var missRounds = [Double]()
         for _ in 0..<rounds {
             let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             var i = 0
             while i < appIters {
-                if ScrollUtils.shared.getTargetApplication(from: currentApp) == nil { checksum += 1.0 }
+                if ScrollUtils.shared.getTargetApplication(from: probeApp) == nil { checksum += 1.0 }
                 i += 1
             }
             let t1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             missRounds.append(Double(t1 - t0) / Double(appIters))
         }
 
-        // 3. ScrollUtils.getLaunchpadActivity (cold expired check + steady cached check)
-        ScrollUtils.shared.launchpadLastDetectTime = 0.0
-        let coldT0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        _ = ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: currentApp)
-        let coldT1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        let coldCheckUs = Double(coldT1 - coldT0) / 1_000.0
+        // 3. ScrollUtils.getLaunchpadActivity (skip if headless without GUI session to avoid crashing legacy pre-fix baselines on windowInfoList!)
+        let hasGUISession = CGSessionCopyCurrentDictionary() != nil
+        var coldCheckUs: Double? = nil
+        var coldWallUs: Double? = nil
+        var lpSteadyP50: Double? = nil
+        if hasGUISession {
+            ScrollUtils.shared.launchpadLastDetectTime = 0.0
+            let wallT0 = CACurrentMediaTime()
+            let coldT0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            _ = ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: currentApp)
+            let coldT1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            let wallT1 = CACurrentMediaTime()
+            coldCheckUs = Double(coldT1 - coldT0) / 1_000.0
+            coldWallUs = (wallT1 - wallT0) * 1_000_000.0
 
-        var lpRounds = [Double]()
-        for _ in 0..<rounds {
-            let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            var i = 0
-            while i < lpIters {
-                if !ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: currentApp) { checksum += 1.0 }
-                i += 1
+            var lpRounds = [Double]()
+            for _ in 0..<rounds {
+                let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                var i = 0
+                while i < lpIters {
+                    if !ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: currentApp) { checksum += 1.0 }
+                    i += 1
+                }
+                let t1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                lpRounds.append(Double(t1 - t0) / Double(lpIters))
             }
-            let t1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            lpRounds.append(Double(t1 - t0) / Double(lpIters))
+            lpRounds.sort()
+            lpSteadyP50 = lpRounds[lpRounds.count / 2]
         }
 
         seRounds.sort()
-        hitRounds.sort()
         missRounds.sort()
-        lpRounds.sort()
         _ = event
         return UpstreamMicrobenchResult(
             scrollEventNsPerInputP50: seRounds[seRounds.count / 2],
             scrollEventAllocsPerInput: seAllocsPerInput,
-            targetAppHitNsPerLookupP50: hitRounds[hitRounds.count / 2],
+            targetAppHitNsPerLookupP50: hitP50,
             targetAppHitAllocsPerLookup: hitAllocsPerLookup,
             targetAppMissNsPerLookupP50: missRounds[missRounds.count / 2],
-            launchpadSteadyNsPerCheckP50: lpRounds[lpRounds.count / 2],
+            launchpadSteadyNsPerCheckP50: lpSteadyP50,
             launchpadColdCheckUs: coldCheckUs,
+            launchpadColdWallUs: coldWallUs,
             checksum: checksum
         )
 #else
@@ -676,10 +714,16 @@ enum ScrollPipelineBenchmark {
                 p50Us: qStats.p50,
                 p95Us: qStats.p95
             )
+#if MOS_BENCH_HAS_POST_QUEUE_PROBE
+            let supportsPostQueueLatency = true
+#else
+            let supportsPostQueueLatency = false
+#endif
             try outputJSON(HeadlessOutput(
                 mode: "headless",
                 supportsNormalization: poster.benchmarkSupportsNormalization,
                 supportsSimTrackpadCompanions: poster.benchmarkSupportsSimTrackpadCompanions,
+                supportsPostQueueLatency: supportsPostQueueLatency,
                 microbench: microbench,
                 upstreamMicrobench: upstreamMicrobench,
                 isolationAudit: isolationAudit,

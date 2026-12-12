@@ -80,7 +80,7 @@ fi
 
 detect_changed_files() {
   local tracked untracked
-  tracked="$(git diff --name-only "$BASE_REF" --)"
+  tracked="$(git diff --no-renames --name-only "$BASE_REF" --)"
   untracked="$(git ls-files --others --exclude-standard -- Mos MosTests scripts/qa .github .agents/docs/scroll-pipeline-gate.md)"
   printf '%s\n%s\n' "$tracked" "$untracked" | sed '/^$/d' | sort -u
 }

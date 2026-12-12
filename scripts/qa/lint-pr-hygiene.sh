@@ -43,7 +43,7 @@ root = Path(sys.argv[1])
 base_ref = sys.argv[2]
 
 diff_files = subprocess.check_output(
-    ["git", "diff", "--name-only", base_ref, "--"], cwd=root, text=True
+    ["git", "diff", "--no-renames", "--name-only", base_ref, "--"], cwd=root, text=True
 ).splitlines()
 untracked = subprocess.check_output(
     ["git", "ls-files", "--others", "--exclude-standard"], cwd=root, text=True
@@ -119,9 +119,12 @@ for f in diff_files:
                     f"[PR-HYGIENE] Large localization catalog diff in {f} ({churn} lines); verify no unintended Xcode reformatting."
                 )
 
-# 5. Warning: Mos/ScrollCore/ production Swift edits with zero MosTests/ updates, or new Timer/observer lifecycles
+# 5. Warning: Mos/ScrollCore/ production Swift edits with zero remaining MosTests/ Swift updates, or new Timer/observer lifecycles
 scroll_swift = [f for f in changed if f.startswith("Mos/ScrollCore/") and f.endswith(".swift")]
-test_files = [f for f in changed if f.startswith("MosTests/")]
+test_files = [
+    f for f in changed
+    if f.startswith("MosTests/") and f.endswith(".swift") and (root / f).is_file()
+]
 if scroll_swift and not test_files:
     notices.append(
         "[PR-HYGIENE] Mos/ScrollCore/ modified without any MosTests/ updates (" + ", ".join(scroll_swift) + ")."
@@ -131,7 +134,7 @@ if scroll_swift:
     tracked_scroll = [f for f in scroll_swift if f in diff_files]
     if tracked_scroll:
         patch = subprocess.check_output(
-            ["git", "diff", base_ref, "--", *tracked_scroll], cwd=root, text=True
+            ["git", "diff", "--no-renames", base_ref, "--", *tracked_scroll], cwd=root, text=True
         )
         added_lines.extend(
             line[1:] for line in patch.splitlines()
@@ -143,11 +146,15 @@ if scroll_swift:
             if fp.is_file():
                 added_lines.extend(fp.read_text(encoding="utf-8", errors="ignore").splitlines())
     if added_lines:
-        added_blob = "\n".join(added_lines)
+        code_lines = []
+        for raw in added_lines:
+            idx = raw.find("//")
+            code_lines.append(raw[:idx] if idx != -1 else raw)
+        added_blob = "\n".join(code_lines)
         lifecycle_hits = []
         if re.search(r"(Timer\.scheduledTimer|DispatchSource\.makeTimerSource)", added_blob):
             lifecycle_hits.append("Timer/DispatchSource")
-        if re.search(r"NSWorkspace\.shared\.notificationCenter\.addObserver", added_blob):
+        if re.search(r"NSWorkspace\.shared\.notificationCenter", added_blob):
             lifecycle_hits.append("NSWorkspace observer")
         if lifecycle_hits:
             notices.append(

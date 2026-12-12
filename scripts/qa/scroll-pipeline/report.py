@@ -971,20 +971,37 @@ def make_headless_report(bundle_path):
             "limit": 0,
             "status": "PASS" if (leaked == 0 and dropped_gen >= 1) else "FAIL",
         })
-        q_base = base.get("postQueueLatency") or {}
+        base_supports_q = base.get("supportsPostQueueLatency")
+        cand_supports_q = cand.get("supportsPostQueueLatency")
         q_cand = cand.get("postQueueLatency") or {}
         req_frames = q_cand.get("frames", 240)
         delivered = q_cand.get("deliveredFrames", 0)
         sample_cnt = q_cand.get("sampleCount", 0)
         drops = q_cand.get("drops", 0)
         p95_us = q_cand.get("p95Us")
-        has_native_queue_probe = (
-            q_base.get("deliveredFrames", 0) > 0
-            or q_base.get("sampleCount", 0) > 0
-            or delivered > 0
-            or sample_cnt > 0
-        )
-        if has_native_queue_probe:
+        if base_supports_q is True and cand_supports_q is not True:
+            checks.append({
+                "key": "post_queue_capability",
+                "label": "postQueue 探针能力退化",
+                "baseline": 1,
+                "candidate": 0,
+                "delta": -1,
+                "unit": "",
+                "limit": 0,
+                "status": "FAIL",
+            })
+        elif cand_supports_q is False and base_supports_q is False:
+            checks.append({
+                "key": "post_queue_delivery",
+                "label": "postQueue 完整送达与零丢帧 (双方无原生探针)",
+                "baseline": 0,
+                "candidate": 0,
+                "delta": 0,
+                "unit": "帧",
+                "limit": 0,
+                "status": "SKIPPED",
+            })
+        else:
             checks.append({
                 "key": "post_queue_delivery",
                 "label": "postQueue 完整送达与零丢帧",
@@ -1005,6 +1022,17 @@ def make_headless_report(bundle_path):
                 "limit": 5000.0,
                 "status": "PASS" if (sample_cnt >= req_frames and p95_us is not None and p95_us < 5000.0) else "FAIL",
             })
+        if base.get("upstreamMicrobench") is not None and cand.get("upstreamMicrobench") is None:
+            checks.append({
+                "key": "upstream_slice_capability",
+                "label": "上游 16 文件切片能力退化",
+                "baseline": 1,
+                "candidate": 0,
+                "delta": -1,
+                "unit": "",
+                "limit": 0,
+                "status": "FAIL",
+            })
     else:
         cand = variants[0]
         cand_allocs = cand["microbench"].get("coreAllocs")
@@ -1021,6 +1049,29 @@ def make_headless_report(bundle_path):
             "baseline": 0, "candidate": leaked, "delta": leaked, "unit": "帧", "limit": 0,
             "status": "PASS" if (leaked == 0 and dropped_gen >= 1) else "FAIL",
         })
+        if cand.get("supportsPostQueueLatency") is not False:
+            q_cand = cand.get("postQueueLatency") or {}
+            req_frames = q_cand.get("frames", 240)
+            delivered = q_cand.get("deliveredFrames", 0)
+            sample_cnt = q_cand.get("sampleCount", 0)
+            drops = q_cand.get("drops", 0)
+            p95_us = q_cand.get("p95Us")
+            checks.append({
+                "key": "post_queue_delivery",
+                "label": "postQueue 完整送达与零丢帧",
+                "baseline": req_frames, "candidate": delivered,
+                "delta": delivered - req_frames, "unit": "帧", "limit": 0,
+                "status": "PASS" if (delivered == req_frames and drops == 0) else "FAIL",
+            })
+            checks.append({
+                "key": "post_queue_p95_us",
+                "label": "postQueue 突发纯排队延迟 (P95)",
+                "baseline": 0,
+                "candidate": round(p95_us, 1) if p95_us is not None else -1,
+                "delta": round(p95_us, 1) if p95_us is not None else -1,
+                "unit": "µs", "limit": 5000.0,
+                "status": "PASS" if (sample_cnt >= req_frames and p95_us is not None and p95_us < 5000.0) else "FAIL",
+            })
 
     verdict = "FAIL" if any(c["status"] == "FAIL" for c in checks) else "PASS"
     summary = {
@@ -1045,12 +1096,16 @@ def make_headless_report(bundle_path):
         up = v.get("upstreamMicrobench")
         if up:
             se_alloc = f"{up['scrollEventAllocsPerInput']:.2f}" if up.get("scrollEventAllocsPerInput") is not None else "N/A"
+            app_hit = f"{up['targetAppHitNsPerLookupP50']:.1f}ns" if up.get("targetAppHitNsPerLookupP50") is not None else "N/A"
             app_alloc = f"{up['targetAppHitAllocsPerLookup']:.2f}" if up.get("targetAppHitAllocsPerLookup") is not None else "N/A"
-            print(f"                 上游 -O: ScrollEvent={up['scrollEventNsPerInputP50']:.1f}ns ({se_alloc} alloc/in)"
-                  f"  targetApp命中={up['targetAppHitNsPerLookupP50']:.1f}ns ({app_alloc} alloc)"
+            lp_steady = f"{up['launchpadSteadyNsPerCheckP50']:.1f}ns" if up.get("launchpadSteadyNsPerCheckP50") is not None else "N/A"
+            lp_cold_cpu = f"{up['launchpadColdCheckUs']:.1f}µs" if up.get("launchpadColdCheckUs") is not None else "N/A"
+            lp_cold_wall = f"{up['launchpadColdWallUs']:.1f}µs" if up.get("launchpadColdWallUs") is not None else "N/A"
+            print(f"                 上游 -O (观测项): ScrollEvent={up['scrollEventNsPerInputP50']:.1f}ns ({se_alloc} alloc/in)"
+                  f"  targetApp命中={app_hit} ({app_alloc} alloc)"
                   f"  未命中={up['targetAppMissNsPerLookupP50']:.1f}ns"
-                  f"  Launchpad稳态={up['launchpadSteadyNsPerCheckP50']:.1f}ns / 冷检={up['launchpadColdCheckUs']:.1f}µs")
+                  f"  Launchpad稳态={lp_steady} / 冷检CPU={lp_cold_cpu} (墙钟={lp_cold_wall})")
     for c in checks:
-        if c["status"] != "PASS":
+        if c["status"] not in ("PASS", "SKIPPED"):
             print(f"  [{c['status']}] {c['label']}: {c['baseline']} -> {c['candidate']} {c['unit']} (limit {c['limit']})")
     return verdict

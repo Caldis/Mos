@@ -219,6 +219,7 @@ PROTECTED_GATE_FILES = {
     "scripts/qa/lint-pr-hygiene.sh",
     "MosTests/ScrollPipelineRegressionTests.swift",
     "MosTests/ScrollCoreHandleScrollTests.swift",
+    "MosTests/ScrollUtilsLaunchpadTests.swift",
     "MosTests/CLIRegistryCoverageTests.swift",
     ".agents/docs/scroll-pipeline-gate.md",
     ".github/workflows/ci.yml",
@@ -239,9 +240,13 @@ HIGH_RISK_PATTERNS = [
 
 if gate_base:
     diff_files = subprocess.check_output(
-        ["git", "diff", "--name-only", gate_base, "--"], cwd=root, text=True
+        ["git", "diff", "--no-renames", "--name-only", gate_base, "--"], cwd=root, text=True
     ).splitlines()
-    gate_touched = sorted(set(diff_files) & PROTECTED_GATE_FILES)
+    untracked_files = subprocess.check_output(
+        ["git", "ls-files", "--others", "--exclude-standard"], cwd=root, text=True
+    ).splitlines()
+    all_changed = sorted(set(diff_files) | set(untracked_files))
+    gate_touched = sorted(set(all_changed) & PROTECTED_GATE_FILES)
     if gate_touched:
         msg = (
             "[GATE-MODIFIED] Protected regression gate file(s) changed vs "
@@ -253,10 +258,22 @@ if gate_base:
             notices.append(msg)
 
     scroll_changed = [f for f in diff_files if f.startswith("Mos/ScrollCore/")]
+    scroll_untracked = [f for f in untracked_files if f.startswith("Mos/ScrollCore/") and f.endswith(".swift")]
+    patch_chunks = []
     if scroll_changed:
-        patch = subprocess.check_output(
-            ["git", "diff", gate_base, "--", *scroll_changed], cwd=root, text=True
+        patch_chunks.append(
+            subprocess.check_output(
+                ["git", "diff", "--no-renames", gate_base, "--", *scroll_changed], cwd=root, text=True
+            )
         )
+    for f in scroll_untracked:
+        fp = root / f
+        if fp.is_file():
+            patch_chunks.append(
+                "\n".join("+" + line for line in fp.read_text(encoding="utf-8", errors="ignore").splitlines())
+            )
+    if patch_chunks:
+        patch = "\n".join(patch_chunks)
         touched_tokens = sorted({
             label for label, rx in HIGH_RISK_PATTERNS
             if rx.search(patch)

@@ -166,6 +166,13 @@ final class CLIRegistryCoverageTests: XCTestCase {
         }
     }
 
+    private func isGlobalSettingCovered(_ keyPath: String) -> Bool {
+        if CLIOptionRegistry.globalSetting(named: keyPath) != nil { return true }
+        if CLIOptionRegistry.collectionKeyPaths.contains(keyPath) { return true }
+        if CLIOptionRegistry.coverageExemptions.contains(where: { $0.keyPath == keyPath && !$0.reason.isEmpty }) { return true }
+        return false
+    }
+
     /// 根容器与顶层属性对账: 防止新增 OptionsGroup 分组 (如 gestures/autoScroll) 或 Options 顶层持久化字段绕过 5 容器枚举
     func testOptionsRootPropertiesAndGroupsAreAccountedFor() {
         let expectedGroups: Set<OptionsGroup> = [.general, .update, .scroll, .buttons, .application]
@@ -176,22 +183,32 @@ final class CLIRegistryCoverageTests: XCTestCase {
         )
 
         let knownContainerFields: Set<String> = ["general", "update", "scroll", "buttons", "application"]
-        let knownInternalFields: Set<String> = [
+        let knownInternalRuntimeFields: Set<String> = [
             "readingOptionsLock",
             "preservedUnknownBindings",
             "observers",
             "pendingSaveGroups",
             "saveFlushScheduled",
             "onFlushForTests",
-            // 实验性帧同步标志, 暂未暴露给 CLI (若转正或新增其他顶层持久化设置须接入 CLI registry)
-            "scrollNormalizeTiming",
         ]
-        let accounted = knownContainerFields.union(knownInternalFields)
+        // 顶层持久化实验性设置的显式带理由豁免 (不得静默归入内部运行时字段)
+        let explicitRootPreferenceExemptions: [(field: String, reason: String)] = [
+            (
+                "scrollNormalizeTiming",
+                "Experimental frame-timing normalization toggle; kept out of stable CLI schema until its UX/default behavior graduates."
+            ),
+        ]
+        for exemption in explicitRootPreferenceExemptions {
+            XCTAssertFalse(exemption.reason.isEmpty, "Root preference exemption '\(exemption.field)' must document a non-empty reason.")
+        }
+        let accounted = knownContainerFields
+            .union(knownInternalRuntimeFields)
+            .union(explicitRootPreferenceExemptions.map(\.field))
 
         for child in Mirror(reflecting: Options()).children {
             guard let label = child.label else { continue }
             XCTAssertTrue(
-                accounted.contains(label) || isCovered(label),
+                accounted.contains(label) || isGlobalSettingCovered(label),
                 "Unaccounted top-level Options.\(label) property detected (e.g. new container or persisted preference bypassing container reflection). Register it in OptionsSchema/CLIOptionRegistry or explicitly document internal runtime state. \(Self.fixInstruction)"
             )
         }

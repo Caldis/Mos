@@ -54,7 +54,10 @@ jobs:
         run: |
           scripts/qa/lint-agents.sh
           scripts/qa/lint-logi-boundary.sh
-          LINT_OUT="$(scripts/qa/lint-scroll-boundary.sh --check-gate-diff "${{ steps.base.outputs.ref }}")"
+          set +e
+          LINT_OUT="$(scripts/qa/lint-scroll-boundary.sh --check-gate-diff "${{ steps.base.outputs.ref }}" 2>&1)"
+          LINT_RC=$?
+          set -e
           printf '%s\n' "$LINT_OUT"
           if printf '%s\n' "$LINT_OUT" | grep -q '\[GATE-MODIFIED\]'; then
             echo "::warning title=Protected Scroll Gate Modified::This PR modifies protected scroll-pipeline gate files. Maintainer review with visual before/after curve comparison is required."
@@ -62,11 +65,22 @@ jobs:
           if printf '%s\n' "$LINT_OUT" | grep -q '\[HIGH-RISK-SURFACE\]'; then
             echo "::warning title=High-Risk Event-Tap Surface Modified::This PR touches event-tap or dispatch primitives in Mos/ScrollCore/. Follow the event-tap review checklist in community-pr-loop."
           fi
-          HYGIENE_OUT="$(scripts/qa/lint-pr-hygiene.sh --base "${{ steps.base.outputs.ref }}")"
+          if [[ "$LINT_RC" -ne 0 ]]; then
+            exit "$LINT_RC"
+          fi
+          set +e
+          HYGIENE_OUT="$(scripts/qa/lint-pr-hygiene.sh --base "${{ steps.base.outputs.ref }}" 2>&1)"
+          HYGIENE_RC=$?
+          set -e
           printf '%s\n' "$HYGIENE_OUT"
           while IFS= read -r line; do
-            [[ "$line" == NOTICE:* ]] && echo "::warning title=PR Hygiene Notice::${line#NOTICE: }"
+            if [[ "$line" == NOTICE:* ]]; then
+              echo "::warning title=PR Hygiene Notice::${line#NOTICE: }"
+            fi
           done <<< "$HYGIENE_OUT"
+          if [[ "$HYGIENE_RC" -ne 0 ]]; then
+            exit "$HYGIENE_RC"
+          fi
 
       - name: Build Debug (ad-hoc isolated) & run Tier 1 scroll + CLI/Options parity tests
         shell: bash

@@ -2,6 +2,7 @@
 /Mos/ScrollCore/ @Caldis
 /MosTests/ScrollPipelineRegressionTests.swift @Caldis
 /MosTests/ScrollCoreHandleScrollTests.swift @Caldis
+/MosTests/ScrollUtilsLaunchpadTests.swift @Caldis
 /scripts/qa/scroll-pipeline/ @Caldis
 /scripts/qa/scroll-pipeline-benchmark.py @Caldis
 /scripts/qa/check-scroll-pipeline.sh @Caldis

@@ -1237,6 +1237,7 @@ final class ScrollPipelineRegressionTests: XCTestCase {
             let scrollPhase: Double
             let momentumPhase: Double
             let sender: Int64
+            let location: CGPoint
         }
 
         let context = ScrollDispatchContext()
@@ -1258,14 +1259,17 @@ final class ScrollPipelineRegressionTests: XCTestCase {
                 isSynthetic: ScrollUtils.shared.isSyntheticSmoothEvent(event),
                 scrollPhase: event.getDoubleValueField(.scrollWheelEventScrollPhase),
                 momentumPhase: event.getDoubleValueField(.scrollWheelEventMomentumPhase),
-                sender: event.getIntegerValueField(TrackpadEventField.sender)
+                sender: event.getIntegerValueField(TrackpadEventField.sender),
+                location: event.location
             ))
         }
 
-        // 模板 1: 携带非零 line delta (=3) 与明确 PID 1001
+        // 模板 1: 携带非零 line delta (=3)、明确 location 与 PID 1001
         let template1 = try XCTUnwrap(CGEvent(
             scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: 3, wheel2: 0, wheel3: 0
         ))
+        let loc1 = CGPoint(x: 111.0, y: 222.0)
+        template1.location = loc1
         template1.setIntegerValueField(.eventTargetUnixProcessID, value: 1001)
         let expectedFrame1Ref = try XCTUnwrap(template1.copy())
         expectedFrame1Ref.setDoubleValueField(.scrollWheelEventIsContinuous, value: 1.0)
@@ -1291,33 +1295,57 @@ final class ScrollPipelineRegressionTests: XCTestCase {
             third: nil
         )
 
-        // 帧 3: 同 templateRevision 切换到带 phase + trackpadSender
-        let fakeSender: Int64 = 0x4D4F53545044
+        // 帧 3: 同 templateRevision 仅切到有 phase (无 sender), 独立覆盖 workingEventHasPhase 隔离
         context.enqueueBatch(
             ctx1,
             first: ScrollDispatchContext.FrameRequest(
                 y: 5.0, x: 0.0, phaseValues: (scroll: 2.0, momentum: 0.0),
-                includesGestureCompanions: false, trackpadSender: fakeSender
-            ),
-            second: nil,
-            third: nil
-        )
-
-        // 帧 4: 同 templateRevision 切回无 phase / 无 sender, 验证 workingEvent 重新克隆不残留 phase/sender
-        context.enqueueBatch(
-            ctx1,
-            first: ScrollDispatchContext.FrameRequest(
-                y: 3.0, x: 0.0, phaseValues: nil,
                 includesGestureCompanions: false, trackpadSender: nil
             ),
             second: nil,
             third: nil
         )
 
-        // 帧 5: 切换新模板与新 PID 2002
+        // 帧 4: 切回无 phase (无 sender), 验证 scrollPhase 不残留
+        context.enqueueBatch(
+            ctx1,
+            first: ScrollDispatchContext.FrameRequest(
+                y: 4.0, x: 0.0, phaseValues: nil,
+                includesGestureCompanions: false, trackpadSender: nil
+            ),
+            second: nil,
+            third: nil
+        )
+
+        // 帧 5: 同 templateRevision 仅切到有 trackpadSender (无 phase), 独立覆盖 workingEventHasDevice 隔离
+        let fakeSender: Int64 = 0x4D4F53545044
+        context.enqueueBatch(
+            ctx1,
+            first: ScrollDispatchContext.FrameRequest(
+                y: 3.0, x: 0.0, phaseValues: nil,
+                includesGestureCompanions: false, trackpadSender: fakeSender
+            ),
+            second: nil,
+            third: nil
+        )
+
+        // 帧 6: 切回无 sender (无 phase), 验证 trackpadSender 不残留
+        context.enqueueBatch(
+            ctx1,
+            first: ScrollDispatchContext.FrameRequest(
+                y: 2.0, x: 0.0, phaseValues: nil,
+                includesGestureCompanions: false, trackpadSender: nil
+            ),
+            second: nil,
+            third: nil
+        )
+
+        // 帧 7: 切换新模板 (不同 location + 新 PID 2002), 验证 cachedTemplateRevision 失效并重新克隆模板
         let template2 = try XCTUnwrap(CGEvent(
             scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: -2, wheel2: 0, wheel3: 0
         ))
+        let loc2 = CGPoint(x: 777.0, y: 888.0)
+        template2.location = loc2
         template2.setIntegerValueField(.eventTargetUnixProcessID, value: 2002)
         let ctx2 = try XCTUnwrap(context.captureContext(event: template2, route: .process, targetPID: 2002))
         context.enqueueBatch(
@@ -1330,10 +1358,15 @@ final class ScrollPipelineRegressionTests: XCTestCase {
             third: nil
         )
 
-        XCTAssertEqual(rows.count, 5, "Expected all 5 frames to be delivered")
+        guard rows.count == 7 else {
+            XCTFail("Expected all 7 frames to be delivered, got \(rows.count)")
+            return
+        }
 
         // 帧 1 & 2: 普通 .process 路由契约 (isContinuous=1.0, 合成标记有效, 3 组 delta 与标准 CGEvent 语义一致)
         XCTAssertEqual(rows[0].pid, 1001)
+        XCTAssertEqual(rows[0].location.x, loc1.x, accuracy: 1e-3)
+        XCTAssertEqual(rows[0].location.y, loc1.y, accuracy: 1e-3)
         XCTAssertEqual(rows[0].pointY, 12.0, accuracy: 1e-6)
         XCTAssertEqual(rows[0].pointX, -4.0, accuracy: 1e-6)
         XCTAssertEqual(rows[0].isContinuous, 1.0, accuracy: 1e-6)
@@ -1350,21 +1383,27 @@ final class ScrollPipelineRegressionTests: XCTestCase {
         XCTAssertEqual(rows[1].pointX, 0.0, accuracy: 1e-6)
         XCTAssertTrue(rows[1].isSynthetic)
 
-        // 帧 3: phase + sender 生效
+        // 帧 3 -> 4: 仅 phase 开关切换, 验证 workingEventHasPhase 独立隔离
         XCTAssertEqual(rows[2].scrollPhase, 2.0, accuracy: 1e-6)
-        XCTAssertEqual(rows[2].sender, fakeSender)
-
-        // 帧 4: 切回普通模式后, workingEvent 不得残留上一帧的 scrollPhase 或 trackpadSender
-        XCTAssertEqual(rows[3].pointY, 3.0, accuracy: 1e-6)
+        XCTAssertEqual(rows[2].sender, 0)
+        XCTAssertEqual(rows[3].pointY, 4.0, accuracy: 1e-6)
         XCTAssertEqual(rows[3].scrollPhase, 0.0, accuracy: 1e-6, "Stale scrollPhase leaked into reused workingEvent")
         XCTAssertEqual(rows[3].momentumPhase, 0.0, accuracy: 1e-6, "Stale momentumPhase leaked into reused workingEvent")
-        XCTAssertEqual(rows[3].sender, 0, "Stale trackpad sender leaked into reused workingEvent")
         XCTAssertTrue(rows[3].isSynthetic)
 
-        // 帧 5: 新模板与新 PID 隔离
-        XCTAssertEqual(rows[4].pid, 2002)
-        XCTAssertEqual(rows[4].pointY, -9.0, accuracy: 1e-6)
-        XCTAssertTrue(rows[4].isSynthetic)
+        // 帧 5 -> 6: 仅 trackpadSender 开关切换, 验证 workingEventHasDevice 独立隔离
+        XCTAssertEqual(rows[4].sender, fakeSender)
+        XCTAssertEqual(rows[4].scrollPhase, 0.0, accuracy: 1e-6)
+        XCTAssertEqual(rows[5].pointY, 2.0, accuracy: 1e-6)
+        XCTAssertEqual(rows[5].sender, 0, "Stale trackpad sender leaked into reused workingEvent")
+        XCTAssertTrue(rows[5].isSynthetic)
+
+        // 帧 7: 新模板 (新 location + 新 PID) 强制重克隆隔离
+        XCTAssertEqual(rows[6].pid, 2002)
+        XCTAssertEqual(rows[6].location.x, loc2.x, accuracy: 1e-3, "Stale template location leaked across templateRevision switch")
+        XCTAssertEqual(rows[6].location.y, loc2.y, accuracy: 1e-3, "Stale template location leaked across templateRevision switch")
+        XCTAssertEqual(rows[6].pointY, -9.0, accuracy: 1e-6)
+        XCTAssertTrue(rows[6].isSynthetic)
         context.invalidateAll()
     }
 
@@ -1382,8 +1421,12 @@ final class ScrollPipelineRegressionTests: XCTestCase {
             expectNaturalStop: true
         )
         let metrics = try runScenario(spec)
-        // 老用户关闭 scrollNormalizeTiming 时保持既有 120Hz 非结转语义 (与浮点平滑总量存在截断差, 不应跳升至浮点总量)
+        // 老用户关闭 scrollNormalizeTiming 时保持既有 120Hz 非结转语义 (有效输出且与浮点总量存在历史截断差, 不得归零也不应跳升至浮点总量)
         XCTAssertTrue(metrics.naturalStop)
+        XCTAssertEqual(metrics.drops, 0)
+        XCTAssertGreaterThan(metrics.movementFrameCount, 0)
+        XCTAssertGreaterThan(metrics.totalDisplacementIntY, 15.0,
+                             "Legacy 120Hz non-normalized displacement collapsed unexpectedly (int=\(metrics.totalDisplacementIntY))")
         XCTAssertGreaterThan(metrics.totalDisplacementFloatY - metrics.totalDisplacementIntY, 5.0,
                              "Legacy non-normalized 120Hz path unexpectedly enabled fractional carry-over (int=\(metrics.totalDisplacementIntY), float=\(metrics.totalDisplacementFloatY))")
         XCTAssertEqual(metrics.idleCallbacksAfterStop, 0)

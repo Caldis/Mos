@@ -90,17 +90,17 @@ final class ScrollUtilsLaunchpadTests: XCTestCase {
         XCTAssertEqual(legacyWindowListCalls, 1)
         XCTAssertEqual(utils.launchpadLastDetectTime, 200.0, accuracy: 1e-9)
 
-        // Within 1s: cached true without re-probing
+        // Within 1s (and at exact 1.0s boundary): cached true without re-probing
         launchpadOpen = false
         XCTAssertTrue(
             utils.resolveLaunchpadActivity(
                 osTier: .legacyPre1015,
                 executablePath: nil,
-                now: 200.8,
+                now: 201.0,
                 legacyHasLaunchpadWindow: probe
             )
         )
-        XCTAssertEqual(legacyWindowListCalls, 1, "Positive Launchpad hit must be throttled for 1s on pre-10.15")
+        XCTAssertEqual(legacyWindowListCalls, 1, "Positive Launchpad hit must be throttled up to 1.0s on pre-10.15")
 
         // Past 1s: re-probes and updates cache to false
         XCTAssertFalse(
@@ -113,6 +113,29 @@ final class ScrollUtilsLaunchpadTests: XCTestCase {
         )
         XCTAssertEqual(legacyWindowListCalls, 2)
         XCTAssertEqual(utils.launchpadLastDetectTime, 201.1, accuracy: 1e-9)
+
+        // Negative cache reuse within 1s (even if Launchpad re-opens, throttle avoids IPC storm)
+        launchpadOpen = true
+        XCTAssertFalse(
+            utils.resolveLaunchpadActivity(
+                osTier: .legacyPre1015,
+                executablePath: nil,
+                now: 202.1,
+                legacyHasLaunchpadWindow: probe
+            )
+        )
+        XCTAssertEqual(legacyWindowListCalls, 2, "Negative Launchpad result must stay cached at exact 1.0s boundary")
+
+        // Past 1s after negative cache: detects reopened Launchpad
+        XCTAssertTrue(
+            utils.resolveLaunchpadActivity(
+                osTier: .legacyPre1015,
+                executablePath: nil,
+                now: 202.2,
+                legacyHasLaunchpadWindow: probe
+            )
+        )
+        XCTAssertEqual(legacyWindowListCalls, 3)
     }
 
     func testLegacyWindowListParsingHandlesNilMissingAndNonStringEntriesSafely() {
@@ -132,8 +155,10 @@ final class ScrollUtilsLaunchpadTests: XCTestCase {
         ]))
     }
 
-    func testNilRunningApplicationReturnsFalse() {
+    func testNilAndCurrentRunningApplicationEntryPoints() {
         let utils = ScrollUtils()
         XCTAssertFalse(utils.getLaunchpadActivity(withRunningApplication: nil))
+        // Test host process is never Dock/Launchpad; verifies real availability-gated entry point does not misclassify or crash
+        XCTAssertFalse(utils.getLaunchpadActivity(withRunningApplication: NSRunningApplication.current))
     }
 }

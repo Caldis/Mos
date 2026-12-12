@@ -119,11 +119,9 @@ def extract_slice_sources(destination, revision):
         else git("rev-parse", "--verify", revision + "^{commit}").decode().strip()
     )
 
-    scroll_utils_text = read_revision_file(revision, "Mos/ScrollCore/ScrollUtils.swift") or ""
-    has_modern_upstream = (
-        "func optionsDashKey" in scroll_utils_text
-        and read_revision_file(revision, "Mos/ScrollCore/ScrollEvent.swift") is not None
-        and read_revision_file(revision, "Mos/Utils/EnhanceArray.swift") is not None
+    has_modern_upstream = all(
+        read_revision_file(revision, rel) is not None
+        for rel in SLICE_UPSTREAM_FILES
     )
 
     files = []
@@ -192,7 +190,8 @@ def instrument_slice(source, curves, normalization=False, pacing=False):
     poster_text = poster.read_text()
     # Era 5: native compile-time #if DEBUG && MOS_SCROLL_BENCHMARK hooks (zero text patching!)
     if "MOS_SCROLL_BENCHMARK" in poster_text:
-        if "benchmarkProbePostQueueLatency" not in poster_text:
+        has_post_queue_probe = "benchmarkProbePostQueueLatency" in poster_text
+        if not has_post_queue_probe:
             append(
                 poster,
                 """#if DEBUG && MOS_SCROLL_BENCHMARK
@@ -201,7 +200,7 @@ extension ScrollPoster {
 }
 #endif""",
             )
-        return True, probe_dst
+        return True, has_post_queue_probe, probe_dst
 
     # Legacy Eras 1-4 (4.0.0 through 4.4.1)
     ensure_import_quartz(poster)
@@ -564,7 +563,7 @@ extension FrameClockFactory {
     }}
 }}""",
     )
-    return False, probe_dst
+    return False, False, probe_dst
 
 
 def check_disk_headroom(min_free_gb):
@@ -624,15 +623,21 @@ def build(label, revision, directory, _user_packages, options, curves=False, all
         commit, slice_files, has_modern_upstream = extract_slice_sources(build_root, revision)
         defaults = parse_scroll_defaults(revision)
         stubs_file = write_benchmark_stubs(build_root, defaults)
-        native_hooks, probe_file = instrument_slice(
+        native_hooks, has_post_queue_probe, probe_file = instrument_slice(
             build_root,
             curves,
             normalization=options.command in ("normalization", "starts"),
             pacing=bool(getattr(options, "targets", None)),
         )
+        if (is_worktree or native_hooks) and not has_modern_upstream:
+            raise HarnessBuildError(
+                f"Modern revision {commit} is missing required upstream slice files ({', '.join(SLICE_UPSTREAM_FILES)})"
+            )
 
         arch = platform.machine()
         defines = ["-DDEBUG", "-DMOS_SCROLL_BENCHMARK"] if native_hooks else ["-DDEBUG"]
+        if has_post_queue_probe:
+            defines.append("-DMOS_BENCH_HAS_POST_QUEUE_PROBE")
         if has_modern_upstream:
             defines.append("-DMOS_SLICE_HAS_UPSTREAM")
         command = [
