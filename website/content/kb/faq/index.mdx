@@ -8,13 +8,12 @@ description: Answers to common questions about Mos.
 Some applications scroll by whole pages or rows (PDF readers, paged applications, zoom in Photoshop). With smoothing enabled, a single wheel tick occasionally produces a large jump in such applications.
 
 Two remedies exist: add the application to the exceptions list and disable smooth scrolling for it (paged applications rely on discrete scrolling by nature), or switch the application's own scroll mode from paged to normal where the application offers that option.
-{/* Hidden until CLI ships in a public Mos release:
+
 Terminal command:
 
 ```bash
 mos app add "/Applications/Some App.app" scrollMode=custom scroll.smooth=false
 ```
-*/}
 
 ## Trackpad passthrough
 
@@ -30,7 +29,6 @@ Any mouse with a scroll wheel works with Mos. Logitech devices additionally rece
 2. Check the **exceptions list** entry for the application and its scrolling switch; if the app runs through a launcher stub or non-standard path, see [Adding applications](/kb/en/features/per-app-profiles/#adding-applications).
 3. With both checks clear, [open an issue](https://github.com/Caldis/Mos/issues).
 
-{/* Hidden until CLI ships in a public Mos release:
 ## Configuration backup and restore
 
 The CLI exports and re-imports the full configuration:
@@ -38,7 +36,6 @@ The CLI exports and re-imports the full configuration:
 ```bash
 mos config export --file mos-config.json
 ```
-*/}
 
 ## License and cost
 

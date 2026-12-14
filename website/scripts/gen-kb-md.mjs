@@ -169,16 +169,10 @@ function transform(body, lang) {
 
 // ---------- 生成 ----------
 
-// 正式版尚未发布 CLI 功能前, 与 website/lib/kb/source.ts 同步隐藏 CLI 相关文档 (保留源文件不删除)
-const HIDDEN_KB_PREFIXES = ["cli/", "tips/provisioning"];
-
 const pages = [];
 for (const file of walk(contentDir)) {
   if (file.endsWith("meta.json")) continue;
   const relative = file.slice(contentDir.length + 1);
-  if (HIDDEN_KB_PREFIXES.some((prefix) => relative === prefix || relative.startsWith(prefix))) {
-    continue;
-  }
   const lang = relative.endsWith(".zh.mdx") ? "zh" : "en";
   const stem = relative.replace(/\.zh\.mdx$/, "").replace(/\.mdx$/, "");
   const slugs = stem.split("/").filter((part) => part !== "index");

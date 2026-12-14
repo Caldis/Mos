@@ -8,13 +8,12 @@ description: Mos 常见问题的说明与处理方式。
 部分应用按整页或整行滚动(PDF 阅读器、翻页式应用、Photoshop 的缩放)。开启平滑后,此类应用中单次滚动偶尔会产生大幅跳转。
 
 处理方式有两种:在例外列表中加入该应用并禁用平滑滚动(按页滚动的应用本身依赖离散滚动);或在应用自身设置中改用普通滚动模式(以应用提供该选项为前提)。
-{/* 正式版尚未发布 CLI, 暂隐藏:
+
 终端命令:
 
 ```bash
 mos app add "/Applications/Some App.app" scrollMode=custom scroll.smooth=false
 ```
-*/}
 
 ## 触控板直通
 
@@ -30,7 +29,6 @@ Mos 仅改变鼠标滚轮;触控板的滚动与手势保持系统原生行为。
 2. 检查**例外列表**中该应用条目的滚动处理开关；若应用通过启动器代理或非标准路径运行，见 [添加应用](/kb/zh/features/per-app-profiles/#添加应用)。
 3. 以上两项排除后，[提交 issue](https://github.com/Caldis/Mos/issues) 反馈。
 
-{/* 正式版尚未发布 CLI, 暂隐藏:
 ## 配置的备份与恢复
 
 CLI 支持完整配置的导出与导入:
@@ -38,7 +36,6 @@ CLI 支持完整配置的导出与导入:
 ```bash
 mos config export --file mos-config.json
 ```
-*/}
 
 ## 许可与费用
 
