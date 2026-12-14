@@ -38,6 +38,7 @@ enum CLIHelp {
         ("config", "config export|import ...", "Export or import the full configuration as JSON"),
         ("schema", "schema [--json]", "Machine-readable registry dump (keys, types, ranges, defaults)"),
         ("skill", "skill install|print", "Install or print the companion agent skill"),
+        ("debug", "debug status|doctor|capture|off", "Collect opt-in sanitized diagnostics for troubleshooting and bug reports"),
     ]
 
     /// 每个命令的详细帮助
@@ -165,6 +166,34 @@ enum CLIHelp {
         a Mos update, run 'mos skill install' again (or re-read 'mos skill
         print' for a copy installed elsewhere). 'mos status' reports the
         default location's sync state as installedSkill.
+        """,
+        "debug": """
+        Usage: mos [--json] debug status
+               mos [--json] debug doctor [--file <path>]
+               mos [--json] debug capture [--seconds <1..30>] [--scope scroll|button|all] [--file <path>]
+               mos [--json] debug off
+
+        Collects privacy-sanitized diagnostics from the running Mos instance.
+        Diagnostic capture is OFF by default for zero runtime overhead and
+        cannot be turned on by the CLI: the user must explicitly enable
+        Diagnostic Capture in Mos Preferences -> General -> Agent Integration.
+        It automatically turns off after 15 minutes of inactivity or when Mos
+        quits, and 'mos debug off' turns it off immediately.
+
+          status   Check whether Diagnostic Capture is currently enabled
+          doctor   Snapshot sanitized system, displays, permissions, active
+                   taps, frame clock, config summary, Logi sessions, and
+                   known conflicting mouse tools (fixed allowlist only)
+          capture  Record a bounded live scroll/mouse-button trace (default 5s,
+                   scope scroll; never captures keyboard keystrokes, window
+                   titles, personal file paths, or raw PIDs)
+          off      Turn Diagnostic Capture off immediately (one-way safe)
+
+        Examples:
+          mos --json debug status
+          mos --json debug doctor
+          mos --json debug capture --seconds 8 --scope scroll
+          mos --json debug off
         """,
     ]
 

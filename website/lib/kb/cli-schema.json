@@ -44,6 +44,11 @@
       "name" : "skill",
       "summary" : "Install or print the companion agent skill",
       "usage" : "skill install|print"
+    },
+    {
+      "name" : "debug",
+      "summary" : "Collect opt-in sanitized diagnostics for troubleshooting and bug reports",
+      "usage" : "debug status|doctor|capture|off"
     }
   ],
   "protocolVersion" : 1,

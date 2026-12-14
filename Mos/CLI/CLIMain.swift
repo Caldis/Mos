@@ -27,7 +27,7 @@ enum CLIExitCode: Int32 {
 enum CLIMain {
 
     /// 已知子命令表 (分发白名单)
-    static let knownCommands: Set<String> = ["help", "version", "status", "get", "set", "app", "config", "schema", "skill"]
+    static let knownCommands: Set<String> = ["help", "version", "status", "get", "set", "app", "config", "schema", "skill", "debug"]
     /// 首位即可识别的全局 flag
     static let knownGlobalFlags: Set<String> = ["--json", "--live", "--help", "-h"]
 
@@ -121,6 +121,7 @@ enum CLIMain {
         case "config":  return CLICommands.config(arguments: arguments, env: env)
         case "schema":  return CLICommands.schema(env: env)
         case "skill":   return CLICommands.skill(arguments: arguments, env: env)
+        case "debug":   return CLICommands.debug(arguments: arguments, env: env)
         default:
             let suggestion = CLIHelp.didYouMean(command, in: Array(knownCommands))
             return env.output.fail(.argumentError, error: "unknown command '\(command)'\(suggestion); run 'mos help'")

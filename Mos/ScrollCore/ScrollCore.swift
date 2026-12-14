@@ -141,7 +141,8 @@ class ScrollCore: ScrollActionPort {
 
     /// 鼠标滚轮的翻转与平滑决策。返回 nil 表示原始事件已被平滑管线接管
     func handleScroll(_ event: CGEvent, route: ScrollRoute) -> Unmanaged<CGEvent>? {
-        if ScrollMonitorTrace.isRecording {
+        let isMonitoring = ScrollMonitorTrace.isRecording
+        if isMonitoring {
             ScrollMonitorTrace.shared.recordCapture(event, route: route)
         }
         // 滚动事件
@@ -157,10 +158,16 @@ class ScrollCore: ScrollActionPort {
         // 无法区分黑苹果, 因为黑苹果的触控板驱动直接模拟鼠标输入
         // 无法区分 Magic Mouse, 因为其滚动特征与内置的 Trackpad 一致
         if scrollEvent.isTrackpad() {
+            if isMonitoring {
+                recordScrollDecision(.passthroughTrackpad, event: event, targetApplication: nil, route: route)
+            }
             return Unmanaged.passUnretained(event)
         }
         // 当事件来自远程桌面，且其发送的事件 isContinuous=1.0，此时跳过本地平滑
         if ScrollUtils.shared.isRemoteSmoothedEvent(event) {
+            if isMonitoring {
+                recordScrollDecision(.passthroughRemoteSmoothed, event: event, targetApplication: nil, route: route)
+            }
             return Unmanaged.passUnretained(event)
         }
         // 当鼠标输入, 根据需要执行翻转方向/平滑滚动
@@ -214,7 +221,8 @@ class ScrollCore: ScrollActionPort {
             enableReverseHorizontal = allowReverse && Options.shared.scroll.reverseHorizontal
         }
         // Launchpad 激活则强制屏蔽平滑
-        if ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: targetRunningApplication) {
+        let isLaunchpadActive = ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: targetRunningApplication)
+        if isLaunchpadActive {
             enableSmooth = false
             enableSmoothVertical = false
             enableSmoothHorizontal = false
@@ -287,17 +295,62 @@ class ScrollCore: ScrollActionPort {
                 sink.preparePassthrough(event, reversedY: reversedVertical, reversedX: reversedHorizontal,
                                         clearedY: shouldSmoothVertical, clearedX: shouldSmoothHorizontal)
             }
+            if isMonitoring {
+                let decision: ScrollDiagnosticDecision
+                if shouldSmoothAny {
+                    decision = .smoothedPartialPassthrough
+                } else if isLaunchpadActive {
+                    decision = .passthroughLaunchpad
+                } else if reversedVertical || reversedHorizontal {
+                    decision = .passthroughReverseOnly
+                } else {
+                    decision = .passthroughDisabled
+                }
+                recordScrollDecision(decision, event: event, targetApplication: targetRunningApplication, route: route)
+            }
             return Unmanaged.passUnretained(event)
         }
 
         if shouldSmoothAny && activeScrollPoster.isAvailable {
+            if isMonitoring {
+                recordScrollDecision(.smoothed, event: event, targetApplication: targetRunningApplication, route: route)
+            }
             return nil
         }
         if let sink = adapterSink {
             sink.preparePassthrough(event, reversedY: reversedVertical, reversedX: reversedHorizontal,
                                     clearedY: false, clearedX: false)
         }
+        if isMonitoring {
+            let decision: ScrollDiagnosticDecision
+            if shouldSmoothAny {
+                decision = .passthroughPosterUnavailable
+            } else if isLaunchpadActive {
+                decision = .passthroughLaunchpad
+            } else if reversedVertical || reversedHorizontal {
+                decision = .passthroughReverseOnly
+            } else {
+                decision = .passthroughDisabled
+            }
+            recordScrollDecision(decision, event: event, targetApplication: targetRunningApplication, route: route)
+        }
         return Unmanaged.passUnretained(event)
+    }
+
+    private func recordScrollDecision(
+        _ decision: ScrollDiagnosticDecision,
+        event: CGEvent,
+        targetApplication: NSRunningApplication?,
+        route: ScrollRoute
+    ) {
+        let isAdapter: Bool
+        switch route {
+        case .standard: isAdapter = false
+        case .adapter: isAdapter = true
+        }
+        let pid = targetApplication?.processIdentifier
+            ?? pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
+        ScrollMonitorTrace.shared.recordScrollDecision(decision, targetPID: pid, isAdapterRoute: isAdapter)
     }
     
     private func syncTrackpadIdentity() {

@@ -81,3 +81,16 @@ mos --live set scroll.smooth=false
 ```
 
 Exit code 3 indicates the app is offline; start Mos and retry.
+
+## Collecting sanitized diagnostics
+
+Diagnostic capture is off by default for zero runtime overhead and must be enabled first in **Mos Preferences → General → Agent Integration** (**Allow Diagnostic Capture**):
+
+```bash
+mos --json debug status
+mos --json debug doctor
+mos --json debug capture --seconds 8 --scope scroll
+mos --json debug off
+```
+
+See [AI-Assisted Diagnostics & Bug Reports](/kb/en/troubleshooting/ai-diagnostics/) for the short prompt that lets your AI agent guide the process and draft a GitHub issue.

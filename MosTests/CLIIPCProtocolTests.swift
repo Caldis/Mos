@@ -25,6 +25,7 @@ final class CLIIPCProtocolTests: XCTestCase {
         let data = reply["data"] as! [String: Any]
         XCTAssertNotNil(data["appVersion"])
         XCTAssertNotNil(data["accessibility"])
+        XCTAssertNotNil(data["diagnosticCapture"])
     }
 
     func testMalformedFrameIsRejectedGracefully() {

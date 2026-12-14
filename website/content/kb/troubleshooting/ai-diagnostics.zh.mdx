@@ -1,0 +1,45 @@
+---
+title: AI 辅助排查与问题上报
+description: 通过本地 AI Agent 与 Mos CLI 采集去隐私诊断信息,快速定位问题并生成 GitHub Issue 报告。
+---
+
+遇到平滑滚动异常、失效或升级 macOS 后行为变化时,可以让本地 AI Agent 调用 Mos 内置的 skill,按步骤协助排查并整理结构化的 GitHub 故障报告。
+
+## 快速开始 Prompt
+
+将下面这段简短 prompt 粘贴到任意本地 AI Agent(如 Claude Code、Codex、Antigravity、Cursor、OpenCode):
+
+```text
+使用 mos-cli skill（如果尚未安装，先运行 `mos skill print` 读取）帮我排查一个 Mos 问题，并整理用于提交 GitHub Issue 的报告。
+```
+
+也可以在 Mos 偏好设置 → 基础 → 智能体集成 中直接点击「复制排查 Prompt」,获取与当前应用语言一致的文本。
+
+## Agent 会按以下流程执行
+
+完整排查规则内置在 Mos 的 `mos-cli` skill 中,随应用版本同步更新:
+
+1. 先询问遇到的具体现象、受影响应用、鼠标型号与连接方式以及复现步骤。
+2. 在采集任何系统或输入诊断数据前,先征得你的明确同意。
+3. 请你在 **Mos 偏好设置 → 基础 → 智能体集成** 中手动开启 **允许诊断采集**(CLI 无法自行开启该开关)。
+4. 执行 `mos debug doctor`,并在需要复现时运行一次短时 `mos debug capture`,完成后立即调用 `mos debug off` 关闭开关。
+5. 将完整的去隐私报告展示给你逐项确认,经你明确同意后再提交或复制到 [GitHub Issue](https://github.com/Caldis/Mos/issues/new?template=bug-report.yml)。
+
+## 性能与隐私说明
+
+- **默认关闭,零运行时开销**: 诊断采集在每次启动时默认关闭;关闭状态下不安装额外监听、不运行定时器、不分配采集缓冲,不影响正常滚动与按键性能。
+- **自动关闭机制**: 开启后若 15 分钟无操作、退出 Mos 或执行 `mos debug off`,开关都会自动恢复关闭。
+- **严格去隐私白名单**: 诊断数据仅包含 macOS 与 Mos 版本、显示器刷新率、权限与事件拦截器状态、帧时钟状态、脱敏后的 Mos 配置、Logi HID++ 会话元数据、固定白名单内已知冲突鼠标工具检测结果,以及短时滚轮或鼠标侧键轨迹统计。绝不采集键盘按键输入、窗口标题、个人文件路径、打开目标的路径与脚本内容、硬件序列号或无关运行应用列表。
+
+## 手动终端用法
+
+如果在偏好设置中开启「允许诊断采集」后希望自行在终端采集:
+
+```bash
+mos debug status
+mos debug doctor --file ~/Desktop/mos-doctor.json
+mos debug capture --seconds 8 --scope scroll --file ~/Desktop/mos-trace.json
+mos debug off
+```
+
+安装 `mos` 命令的方法见 [Mos CLI](/kb/zh/cli/index/)。

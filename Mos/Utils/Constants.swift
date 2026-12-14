@@ -255,4 +255,6 @@ extension Notification.Name {
     static let mosAccessibilityPermissionLost = Notification.Name("mosAccessibilityPermissionLost")
     /// 外部通道 (CLI/IPC) 修改了 Options, 可见的偏好面板应重新同步
     static let mosOptionsChangedExternally = Notification.Name("mosOptionsChangedExternally")
+    /// 诊断采集开关状态发生变化 (GUI 开关 / 自动超时 / CLI 关闭)
+    static let mosDiagnosticCaptureStateChanged = Notification.Name("mosDiagnosticCaptureStateChanged")
 }

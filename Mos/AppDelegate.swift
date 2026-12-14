@@ -218,6 +218,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ aNotification: Notification) {
         guard AppRuntime.shouldRunAppStartupSideEffects, !AppRuntime.isOnboardingPreview else { return }
         CLIRemoteServer.shared.stop()
+        DiagnosticCaptureController.shared.disable()
         DistributedNotificationCenter.default().removeObserver(self)
         CFNotificationCenterRemoveObserver(
             CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque(), tccChange, nil
@@ -271,6 +272,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func stopInputServices() {
         // Recorders also exist when both cores are inactive.
+        DiagnosticCaptureController.shared.cancelCapture()
         NotificationCenter.default.post(name: .mosAccessibilityPermissionLost, object: nil)
         ScrollCore.shared.disable()
         ButtonCore.shared.disable()

@@ -55,6 +55,10 @@ final class CLIArgumentParsingTests: XCTestCase {
         XCTAssertEqual(CLIMain.run(["app", "frobnicate"]), CLIExitCode.argumentError.rawValue)
         XCTAssertEqual(CLIMain.run(["config"]), CLIExitCode.argumentError.rawValue)
         XCTAssertEqual(CLIMain.run(["skill"]), CLIExitCode.argumentError.rawValue)
+        XCTAssertEqual(CLIMain.run(["debug"]), CLIExitCode.argumentError.rawValue)
+        XCTAssertEqual(CLIMain.run(["debug", "bogus"]), CLIExitCode.argumentError.rawValue)
+        XCTAssertEqual(CLIMain.run(["debug", "capture", "--seconds", "99"]), CLIExitCode.argumentError.rawValue)
+        XCTAssertEqual(CLIMain.run(["debug", "capture", "--scope", "keyboard"]), CLIExitCode.argumentError.rawValue)
         XCTAssertEqual(CLIMain.run(["help", "nonexistent-topic"]), CLIExitCode.argumentError.rawValue)
     }
 

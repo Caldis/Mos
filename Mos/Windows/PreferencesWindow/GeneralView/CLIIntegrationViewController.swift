@@ -30,9 +30,14 @@ class CLIIntegrationViewController: NSViewController {
     private let pathActionButton = NSButton(title: "", target: nil, action: nil)
     private let copyCommandButton = NSButton(title: "", target: nil, action: nil)
     private let copyPromptButton = NSButton(title: "", target: nil, action: nil)
+    private let diagnosticToggleCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let diagnosticStatusLabel = NSTextField(labelWithString: "")
+    private let copyDiagnosticPromptButton = NSButton(title: "", target: nil, action: nil)
     private var skillRows: [SkillRowControls] = []
     private var copyCommandResetTimer: Timer?
     private var copyPromptResetTimer: Timer?
+    private var copyDiagnosticPromptResetTimer: Timer?
+    private var diagnosticStateObserver: NSObjectProtocol?
 
     /// agent-facing prompt: 固定英文, 不本地化 (与 CLI 英文策略一致)
     private var agentPrompt: String {
@@ -42,9 +47,22 @@ class CLIIntegrationViewController: NSViewController {
             + "following your agent's conventions, then reply with the installed path."
     }
 
+    /// user-facing short troubleshooting prompt: localized in the user's current app language;
+    /// invokes the embedded English `mos-cli` skill rather than duplicating the long workflow inline.
+    private var diagnosticPrompt: String {
+        NSLocalizedString(
+            "Use the mos-cli skill (run `mos skill print` first if it is not installed) to help me troubleshoot a Mos issue and prepare a GitHub issue report.",
+            comment: "Short localized prompt invoking the built-in mos-cli skill for issue diagnostics and GitHub reporting"
+        )
+    }
+
     deinit {
         copyCommandResetTimer?.invalidate()
         copyPromptResetTimer?.invalidate()
+        copyDiagnosticPromptResetTimer?.invalidate()
+        if let observer = diagnosticStateObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     override func loadView() {
@@ -143,6 +161,59 @@ class CLIIntegrationViewController: NSViewController {
 
         let skillBox = sectionBox(views: skillCardViews, spacing: 6)
 
+        // MARK: 诊断采集开关卡片 (默认关闭, 零运行时性能开销, 仅用户主动开启)
+        let diagnosticsHeading = sectionHeading(
+            NSLocalizedString("Diagnostic Capture", comment: "Diagnostic capture section heading")
+        )
+        diagnosticsHeading.setContentHuggingPriority(.required, for: .horizontal)
+
+        diagnosticStatusLabel.font = NSFont.systemFont(ofSize: 11)
+        diagnosticStatusLabel.alignment = .right
+        diagnosticStatusLabel.setContentHuggingPriority(.required, for: .horizontal)
+        diagnosticStatusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let diagnosticsHeaderSpacer = NSView()
+        diagnosticsHeaderSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+
+        let diagnosticsHeaderRow = NSStackView(views: [diagnosticsHeading, diagnosticsHeaderSpacer, diagnosticStatusLabel])
+        diagnosticsHeaderRow.orientation = .horizontal
+        diagnosticsHeaderRow.alignment = .centerY
+        diagnosticsHeaderRow.spacing = 8
+
+        diagnosticToggleCheckbox.title = NSLocalizedString(
+            "Allow Diagnostic Capture",
+            comment: "Checkbox enabling opt-in diagnostic capture for AI agents"
+        )
+        diagnosticToggleCheckbox.font = NSFont.systemFont(ofSize: 12)
+        diagnosticToggleCheckbox.target = self
+        diagnosticToggleCheckbox.action = #selector(diagnosticToggleClick)
+        diagnosticToggleCheckbox.setContentHuggingPriority(.required, for: .horizontal)
+
+        let diagnosticsControlSpacer = NSView()
+        diagnosticsControlSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+
+        copyDiagnosticPromptButton.title = NSLocalizedString(
+            "Copy Report Prompt",
+            comment: "Copy short localized troubleshooting prompt button"
+        )
+        copyDiagnosticPromptButton.target = self
+        copyDiagnosticPromptButton.action = #selector(copyDiagnosticPromptClick)
+        copyDiagnosticPromptButton.bezelStyle = .rounded
+        copyDiagnosticPromptButton.controlSize = .small
+        copyDiagnosticPromptButton.font = NSFont.systemFont(ofSize: 11)
+        copyDiagnosticPromptButton.setContentHuggingPriority(.required, for: .horizontal)
+
+        let diagnosticsActionRow = NSStackView(views: [
+            diagnosticToggleCheckbox,
+            diagnosticsControlSpacer,
+            copyDiagnosticPromptButton,
+        ])
+        diagnosticsActionRow.orientation = .horizontal
+        diagnosticsActionRow.alignment = .centerY
+        diagnosticsActionRow.spacing = 8
+
+        let diagnosticsBox = sectionBox(views: [diagnosticsHeaderRow, diagnosticsActionRow], spacing: 6)
+
         // MARK: 底部 (左: 查看文档; 右: 完成)
         let doneButton = NSButton(title: NSLocalizedString("Done", comment: ""), target: self, action: #selector(doneClick))
         doneButton.bezelStyle = .rounded
@@ -159,7 +230,7 @@ class CLIIntegrationViewController: NSViewController {
         )
         docsButton.translatesAutoresizingMaskIntoConstraints = false
 
-        let stack = NSStackView(views: [title, intro, capabilitiesBox, pathBox, skillBox, doneButton])
+        let stack = NSStackView(views: [title, intro, capabilitiesBox, pathBox, skillBox, diagnosticsBox, doneButton])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -179,9 +250,17 @@ class CLIIntegrationViewController: NSViewController {
             capabilitiesBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
             pathBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
             skillBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            diagnosticsBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
             doneButton.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
         ])
         doneButton.setContentHuggingPriority(.required, for: .horizontal)
+        diagnosticStateObserver = NotificationCenter.default.addObserver(
+            forName: .mosDiagnosticCaptureStateChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshDiagnosticState()
+        }
         view = container
     }
 
@@ -195,6 +274,32 @@ class CLIIntegrationViewController: NSViewController {
     private func refresh() {
         refreshPathState()
         refreshSkillStates()
+        refreshDiagnosticState()
+    }
+
+    private func refreshDiagnosticState() {
+        let controller = DiagnosticCaptureController.shared
+        controller.expireIfNeeded()
+        diagnosticToggleCheckbox.state = controller.isEnabled ? .on : .off
+        if controller.isCapturing {
+            diagnosticStatusLabel.textColor = .systemOrange
+            diagnosticStatusLabel.stringValue = NSLocalizedString(
+                "Capturing…",
+                comment: "Diagnostic capture active recording status"
+            )
+        } else if controller.isEnabled {
+            diagnosticStatusLabel.textColor = .systemOrange
+            diagnosticStatusLabel.stringValue = NSLocalizedString(
+                "On · auto-off in 15 min or on quit",
+                comment: "Diagnostic capture enabled status"
+            )
+        } else {
+            diagnosticStatusLabel.textColor = .secondaryLabelColor
+            diagnosticStatusLabel.stringValue = NSLocalizedString(
+                "Off · zero overhead",
+                comment: "Diagnostic capture disabled status"
+            )
+        }
     }
 
     private func refreshPathState() {
@@ -305,6 +410,24 @@ class CLIIntegrationViewController: NSViewController {
         }
     }
 
+    @objc private func diagnosticToggleClick(_ sender: NSButton) {
+        DiagnosticCaptureController.shared.setEnabledFromUI(sender.state == .on)
+        refreshDiagnosticState()
+    }
+
+    @objc private func copyDiagnosticPromptClick(_ sender: NSButton) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(diagnosticPrompt, forType: .string)
+        copyDiagnosticPromptButton.title = NSLocalizedString("Copied", comment: "")
+        copyDiagnosticPromptResetTimer?.invalidate()
+        copyDiagnosticPromptResetTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+            self?.copyDiagnosticPromptButton.title = NSLocalizedString(
+                "Copy Report Prompt",
+                comment: "Copy short localized troubleshooting prompt button"
+            )
+        }
+    }
+
     @objc private func doneClick(_ sender: NSButton) {
         dismiss(self)
     }
@@ -346,8 +469,8 @@ class CLIIntegrationViewController: NSViewController {
                 symbol: "stethoscope",
                 fallbackGlyph: "◎",
                 title: NSLocalizedString("Inspect & Diagnose", comment: "Capability card title: inspect and diagnose"),
-                detail: NSLocalizedString("Check active rules and permission status", comment: "Capability card detail: inspect and diagnose"),
-                prompt: NSLocalizedString("Use mos to inspect Mos status, Accessibility permission, and active scrolling/app rules. If anything looks misconfigured or inactive, diagnose the cause and suggest a fix.", comment: "Recommended prompt: inspect and diagnose")
+                detail: NSLocalizedString("Diagnose issues and draft bug reports", comment: "Capability card detail: inspect and diagnose"),
+                prompt: diagnosticPrompt
             ),
         ]
 

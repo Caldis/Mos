@@ -1,0 +1,45 @@
+---
+title: AI-Assisted Diagnostics & Bug Reports
+description: Use your local AI agent and Mos CLI to collect privacy-sanitized diagnostics for troubleshooting and GitHub issues.
+---
+
+When scrolling feels off, stops responding, or behaves unexpectedly after a macOS update, your local AI agent can use Mos's built-in skill to guide troubleshooting and assemble a clean GitHub bug report.
+
+## Quick Start Prompt
+
+Paste this prompt into any local AI agent (such as Claude Code, Codex, Antigravity, Cursor, or OpenCode):
+
+```text
+Use the mos-cli skill (run `mos skill print` first if it is not installed) to help me troubleshoot a Mos issue and prepare a GitHub issue report.
+```
+
+You can also copy this prompt directly from Mos Preferences → General → Agent Integration (in your current app language).
+
+## What the Agent Will Do
+
+The detailed workflow ships inside Mos as part of the `mos-cli` skill and always stays paired with your installed Mos version:
+
+1. Ask what went wrong, which app is affected, your mouse model and connection type, and how to reproduce it.
+2. Ask your explicit permission before collecting any system or input diagnostics.
+3. Wait until you enable **Allow Diagnostic Capture** in **Mos Preferences → General → Agent Integration** (the CLI cannot turn it on).
+4. Run `mos debug doctor` and, when needed, a short `mos debug capture` window, then immediately turn capture off with `mos debug off`.
+5. Show you the complete, sanitized report for explicit confirmation before submitting or copying it to a [GitHub issue](https://github.com/Caldis/Mos/issues/new?template=bug-report.yml).
+
+## Performance & Privacy
+
+- **Zero overhead when off**: Diagnostic Capture is off by default on every launch. While off, Mos runs no diagnostic taps, timers, or trace buffers.
+- **Automatic shutoff**: Once enabled in Preferences, Diagnostic Capture turns itself off after 15 minutes of inactivity, when Mos quits, or as soon as `mos debug off` runs.
+- **Privacy-sanitized by design**: Reports include only macOS/Mos versions, display refresh rates, permission and event-tap health, frame clock state, sanitized Mos settings, Logitech HID++ session metadata, known conflicting mouse utilities from a fixed allowlist, and bounded scroll or mouse-button trace statistics. They never include keyboard keystrokes, window titles, personal file paths, custom open-target paths or scripts, hardware serials, or unrelated running apps.
+
+## Manual CLI Equivalent
+
+If you prefer running the diagnostic commands yourself after enabling **Allow Diagnostic Capture** in Preferences:
+
+```bash
+mos debug status
+mos debug doctor --file ~/Desktop/mos-doctor.json
+mos debug capture --seconds 8 --scope scroll --file ~/Desktop/mos-trace.json
+mos debug off
+```
+
+See [Mos CLI](/kb/en/cli/index/) for how to add `mos` to `PATH`.

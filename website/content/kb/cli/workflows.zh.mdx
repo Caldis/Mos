@@ -81,3 +81,16 @@ mos --live set scroll.smooth=false
 ```
 
 退出码 3 表示 Mos 处于未运行状态,启动应用后重试即可。
+
+## 采集去隐私诊断信息
+
+诊断采集默认关闭以保证零运行时开销,使用前需先在 **Mos 偏好设置 → 基础 → 智能体集成** 中开启 **允许诊断采集**:
+
+```bash
+mos --json debug status
+mos --json debug doctor
+mos --json debug capture --seconds 8 --scope scroll
+mos --json debug off
+```
+
+完整交互排查流程与简短 Prompt 见 [AI 辅助排查与问题上报](/kb/zh/troubleshooting/ai-diagnostics/)。

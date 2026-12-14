@@ -15,4 +15,13 @@ struct LogiDeviceSessionSnapshot {
         self.pairedDevices = session.debugReceiverPairedDevices
         self.discoveredControls = session.debugDiscoveredControls
     }
+
+    /// Zone-A safe string representation for sanitized diagnostics.
+    var diagnosticConnectionModeName: String {
+        switch connectionMode {
+        case .bleDirect: return "ble-direct"
+        case .receiver: return "usb-receiver"
+        case .unsupported: return "unsupported"
+        }
+    }
 }

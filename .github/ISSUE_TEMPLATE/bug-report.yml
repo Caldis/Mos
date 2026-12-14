@@ -6,7 +6,10 @@ body:
     attributes:
       value: |
         Please provide enough detail so maintainers can reproduce and diagnose the issue.
+        Tip: If you use a local AI agent, Mos includes an opt-in diagnostic workflow ([AI-Assisted Diagnostics](https://mos.caldis.me/kb/en/troubleshooting/ai-diagnostics/)).
+
         请尽可能提供完整信息，方便维护者复现与定位问题。
+        提示：如果你使用本地 AI Agent，可通过 Mos 内置的按需诊断流程采集去隐私信息（[AI 辅助排查指南](https://mos.caldis.me/kb/zh/troubleshooting/ai-diagnostics/)）。
 
   - type: checkboxes
     id: preflight

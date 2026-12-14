@@ -122,6 +122,25 @@ class ScrollPoster {
         if clock.isAvailable { return true }
         return !clockSessionActive && requestedClockKind != .displayLink
     }
+
+    struct RuntimeDiagnostics {
+        let clockKind: String
+        let requestedClockKind: String
+        let clockAvailable: Bool
+        let clockRunning: Bool
+        let posterAvailable: Bool
+    }
+
+    // Main-thread read-only diagnostics snapshot (cold path only).
+    var runtimeDiagnostics: RuntimeDiagnostics {
+        RuntimeDiagnostics(
+            clockKind: clock.kind.rawValue,
+            requestedClockKind: requestedClockKind.rawValue,
+            clockAvailable: clock.isAvailable,
+            clockRunning: clock.isRunning,
+            posterAvailable: isAvailable
+        )
+    }
 }
 
 // MARK: - 滚动数据更新控制

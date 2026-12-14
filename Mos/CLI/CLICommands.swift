@@ -106,6 +106,7 @@ enum CLICommands {
             data["appRunning"] = true
             data["appVersion"] = hello["appVersion"] ?? "unknown"
             data["accessibility"] = hello["accessibility"] ?? NSNull()
+            data["diagnosticCapture"] = hello["diagnosticCapture"] ?? false
             data["seeded"] = true
             if let remoteProtocol = hello["protocolVersion"] as? Int, remoteProtocol != CLIRemoteServer.protocolVersion {
                 env.output.note("warning: CLI protocol \(CLIRemoteServer.protocolVersion) != app protocol \(remoteProtocol); update the mos symlink or Mos itself")
@@ -115,6 +116,7 @@ enum CLICommands {
             data["mode"] = running ? "unreachable" : "offline"
             data["appRunning"] = running
             data["accessibility"] = NSNull()
+            data["diagnosticCapture"] = false
             data["seeded"] = CLIOfflineStore.resolve()?.isSeeded ?? false
         }
         // skill 与二进制一对一 (随 app 资源分发): 检查全部受支持智能体目录的同步状态
@@ -270,5 +272,9 @@ enum CLICommands {
 
     static func skill(arguments: [String], env: CLIEnvironment) -> Int32 {
         return CLISkillCommand.run(arguments: arguments, env: env)
+    }
+
+    static func debug(arguments: [String], env: CLIEnvironment) -> Int32 {
+        return CLIDebugCommands.run(arguments: arguments, env: env)
     }
 }

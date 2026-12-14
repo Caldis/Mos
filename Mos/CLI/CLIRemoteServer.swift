@@ -92,6 +92,7 @@ final class CLIRemoteServer {
                 "build": info?["CFBundleVersion"] as? String ?? "unknown",
                 "protocolVersion": CLIRemoteServer.protocolVersion,
                 "accessibility": AXIsProcessTrusted(),
+                "diagnosticCapture": DiagnosticCaptureController.shared.isEnabled,
             ])
         case "get":
             let requested = payload["keyPaths"] as? [String] ?? []
@@ -159,6 +160,54 @@ final class CLIRemoteServer {
             return ok(["document": CLIConfigDocument.build(from: store)])
         case "importConfig":
             return handleImportConfig(payload: payload)
+        case "debugStatus":
+            return ok(DiagnosticCaptureController.shared.statusPayload())
+        case "debugDoctor":
+            switch DiagnosticCaptureController.shared.buildDoctorSnapshot() {
+            case let .success(report):
+                return ok(["report": report])
+            case let .failure(error):
+                return failure(error.message)
+            }
+        case "debugCaptureStart":
+            let seconds: Int
+            if let rawSeconds = payload["seconds"] {
+                guard let number = rawSeconds as? NSNumber,
+                      CFGetTypeID(number) != CFBooleanGetTypeID(),
+                      number.doubleValue == number.doubleValue.rounded() else {
+                    return failure("debugCaptureStart: seconds must be an integer")
+                }
+                seconds = number.intValue
+            } else {
+                seconds = DiagnosticCaptureController.defaultCaptureSeconds
+            }
+            let rawScope = payload["scope"] as? String ?? DiagnosticCaptureScope.scroll.rawValue
+            guard let scope = DiagnosticCaptureScope(rawValue: rawScope) else {
+                return failure("debugCaptureStart: unknown scope '\(rawScope)'")
+            }
+            switch DiagnosticCaptureController.shared.startCapture(seconds: seconds, scope: scope) {
+            case let .success(data):
+                return ok(data)
+            case let .failure(error):
+                return failure(error.message)
+            }
+        case "debugCaptureFinish":
+            guard let sessionID = payload["sessionId"] as? String, !sessionID.isEmpty else {
+                return failure("debugCaptureFinish: missing sessionId")
+            }
+            switch DiagnosticCaptureController.shared.finishCapture(sessionID: sessionID) {
+            case let .success(report):
+                return ok(["report": report])
+            case let .failure(error):
+                return failure(error.message)
+            }
+        case "debugCaptureCancel":
+            let sessionID = payload["sessionId"] as? String
+            let cancelled = DiagnosticCaptureController.shared.cancelCapture(sessionID: sessionID)
+            return ok(["cancelled": cancelled])
+        case "debugOff":
+            DiagnosticCaptureController.shared.disable()
+            return ok(DiagnosticCaptureController.shared.statusPayload())
         default:
             return failure("unknown op '\(op)'")
         }
