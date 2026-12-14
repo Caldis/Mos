@@ -27,20 +27,23 @@ The reply echoes the effective values; a mismatch is immediately visible. With M
 
 ## Per-app profiles from the terminal
 
-The terminal configures per-app scrolling behavior directly:
+The terminal configures per-app scrolling and button policies directly:
 
 ```bash
-# Safari keeps native scrolling
+# Safari keeps native scrolling while inheriting global buttons
 mos app add /Applications/Safari.app scrollMode=custom scroll.smooth=false
+
+# Disable button remapping for Terminal without touching its scroll rule
+mos app add /System/Applications/Utilities/Terminal.app buttonMode=disabled
 
 # inspect and adjust later
 mos app list
-mos app get /Applications/Safari.app scrollMode scroll.smooth
+mos app get /Applications/Safari.app scrollMode scroll.smooth buttonMode
 mos app set /Applications/Safari.app scroll.speed=2
 mos app remove /Applications/Safari.app
 ```
 
-`scrollMode=custom` switches the entry to its own `scroll.*` values in place of the global settings.
+`scrollMode` and `buttonMode` are independent (`inherit`, `custom`, or `disabled`). Switching a mode away from `custom` preserves the app's saved draft.
 
 ## Clearing a hotkey
 

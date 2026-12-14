@@ -30,9 +30,12 @@ modifiers) intended for the binding.
 An application in the [exceptions list](/kb/en/features/per-app-profiles/)
 supports its own **Buttons** mode (**Inherit Global**, **Custom**, or
 **Disabled**), configured from the Buttons column of Preferences → Applications.
-In **Custom** mode, the application's binding list replaces the global list
-while that application is frontmost; in **Disabled** mode, buttons pass through
-directly to the application while keeping any saved draft intact.
+Per-app button rules always follow the **frontmost active application** (rather
+than the window under the pointer): in **Custom** mode, the application's
+binding list replaces the global list while it is active; in **Disabled** mode,
+buttons pass through directly to the application while keeping any saved draft
+intact. Holding a button across an app switch still releases the original press
+cleanly on button-up.
 
 ## Logitech devices
 

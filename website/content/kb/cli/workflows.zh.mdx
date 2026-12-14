@@ -27,20 +27,23 @@ mos set scroll.speed=3 scroll.duration=3.5
 
 ## 在终端配置例外应用
 
-终端可直接为单个应用配置独立的滚动行为:
+终端可直接为单个应用配置独立的滚动与按键策略:
 
 ```bash
-# 让 Safari 保持原生滚动
+# 让 Safari 保持原生滚动, 按键继续继承全局
 mos app add /Applications/Safari.app scrollMode=custom scroll.smooth=false
+
+# 为终端单独禁用按键映射, 不影响滚动规则
+mos app add /System/Applications/Utilities/Terminal.app buttonMode=disabled
 
 # 之后随时查看与调整
 mos app list
-mos app get /Applications/Safari.app scrollMode scroll.smooth
+mos app get /Applications/Safari.app scrollMode scroll.smooth buttonMode
 mos app set /Applications/Safari.app scroll.speed=2
 mos app remove /Applications/Safari.app
 ```
 
-`scrollMode=custom` 使该条目采用自身的 `scroll.*` 值,替代全局滚动设置。
+`scrollMode` 与 `buttonMode` 相互独立 (可选 `inherit`, `custom` 或 `disabled`), 切离 `custom` 时保留该应用已保存的草案。
 
 ## 清除热键
 

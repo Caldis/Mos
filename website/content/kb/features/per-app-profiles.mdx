@@ -1,15 +1,24 @@
 ---
 title: Per-app Profiles
-description: Independent scrolling behavior for individual applications, including full exclusion.
+description: Independent scrolling and button rules for individual applications, including how Mos matches each app.
 ---
 
 ## The exceptions list
 
 Preferences → Applications holds a list of applications with independent
-scrolling and button policies. Each entry exposes two separate controls —
-**Scrolling** and **Buttons** — and each domain can be set to **Inherit Global**,
-**Custom**, or **Disabled**. Switching away from Custom preserves the app's
-configured draft so returning to Custom restores it without re-entering rules.
+**Scrolling** and **Buttons** policies. Each application row exposes a
+Scrolling icon and a Buttons icon, and each domain can be switched separately
+between three modes:
+
+- **Inherit Global** — follows the global settings from Preferences → Scrolling
+  or Preferences → Buttons.
+- **Custom** — uses this application's own scrolling settings or button binding
+  list in place of the global configuration.
+- **Disabled** — turns off Mos scrolling or button remapping for this
+  application and passes input directly to the app.
+
+Switching away from **Custom** keeps the application's saved settings as a
+draft, so switching back to **Custom** restores them without re-entering rules.
 
 Typical uses:
 
@@ -18,13 +27,40 @@ Typical uses:
   in [Compatibility](/kb/en/faq/compatibility/).
 - An independent scroll speed for a game or design tool.
 - Direction reversal for a single application.
+- Application-specific side-button shortcuts, or disabling button remapping in
+  games and remote-desktop clients while keeping scrolling active.
+
+## How Mos matches applications
+
+Scrolling and button rules use different matching scopes because macOS delivers
+scroll events and keyboard shortcuts differently:
+
+- **Scrolling follows the window under the pointer.** Because macOS lets you
+  scroll background windows directly, moving the pointer over another window
+  immediately switches to that window's scrolling rule.
+- **Buttons follow the frontmost active application.** Even if the pointer
+  moves outside the active window, button bindings still follow the frontmost
+  application. This keeps keyboard shortcuts targeted at the app that actually
+  receives them and ensures consistent behavior across standard mouse buttons
+  and Logitech HID++ buttons.
+
+If you hold down a mapped button or virtual modifier and switch to another
+application before releasing it (even one with buttons disabled), Mos still
+releases the in-progress press cleanly on button-up; only new presses follow
+the newly active application.
+
+When matching an entry in the list, Mos checks the application's bundle path
+first, then its executable path, and falls back to the bundle identifier only
+when a single entry owns that identifier.
 
 ## Adding applications
 
 Click the add button and pick from **running applications**, or choose the
-application bundle from Finder. For apps launched through stub wrappers or
-non-standard directories, launch the app first and pick it from **running
-applications** so Mos binds to the real process rather than a launcher shim:
+application bundle from Finder. Selecting an application that is already in the
+list highlights the existing entry instead of overwriting its rules. For apps
+launched through stub wrappers or non-standard directories, launch the app
+first and pick it from **running applications** so Mos binds to the real
+process rather than a launcher shim:
 
 <Callout>
   **Notes for special applications:**
@@ -48,18 +84,23 @@ applications** so Mos binds to the real process rather than a launcher shim:
 
 ## Allowlist mode
 
-Mos applies to every application in the default mode; the configured entries
-act as exceptions. With the **allowlist** switch enabled, Mos applies to the
-listed applications only. Allowlist mode suits configurations where smoothing
-applies to a small set of programs.
+In the default mode, Mos applies scrolling to every application and the list
+acts as exceptions. With the **Allow list Mode** switch enabled, Mos applies
+scrolling only to listed applications.
+
+Allowlist mode affects **scrolling only**. Per-app button rules remain governed
+independently by each entry's Buttons mode (`Inherit Global`, `Custom`, or
+`Disabled`).
 
 ## Button overrides
 
 Click the **Buttons** icon on an application row to open its per-app button
-settings, reusing the same layout as Preferences → Buttons. Set the mode to
-**Inherit Global** to follow global bindings, **Custom** to edit an independent
-binding list for that app, or **Disabled** to pass all buttons directly to the
-application; see [Buttons & Bindings](/kb/en/features/buttons-and-bindings/).
+settings, reusing the same layout as Preferences → Buttons. In **Inherit
+Global** mode, global bindings are shown read-only; in **Custom** mode, the
+app's own binding list replaces the global list while that application is
+frontmost; in **Disabled** mode, buttons pass straight through to the app. See
+[Buttons & Bindings](/kb/en/features/buttons-and-bindings/) for binding types
+and recording details.
 
 {/* Hidden until CLI ships in a public Mos release:
 ## Scripting
