@@ -32,7 +32,8 @@ final class InputPermissionMonitor {
         }
     }
 
-    init(probeInterval: TimeInterval = 3, leaseDuration: TimeInterval = 4.25,
+    // Allow slow renewals and multiple recovery checks within the last successful grant.
+    init(probeInterval: TimeInterval = 5, leaseDuration: TimeInterval = 15,
          sample: @escaping () -> Bool = InputPermissionProbe.sample,
          notificationCenter: NotificationCenter = .default) {
         self.probeInterval = probeInterval
@@ -120,13 +121,16 @@ final class InputPermissionMonitor {
             run.nextCheck = started + probeInterval
         } else if !run.usedRetry && gate.state != .unavailable {
             run.usedRetry = true
-            run.nextCheck = now + min(0.2, probeInterval / 4)
-        } else if !gate.isAuthorized {
-            run.firstCheckDeadline = nil
-            update(.unavailable, at: now)
-            run.nextCheck = min(run.nextCheck, now + probeInterval)
+            run.nextCheck = min(run.nextCheck, now + min(0.2, probeInterval / 4))
+        } else {
+            if !gate.isAuthorized {
+                run.firstCheckDeadline = nil
+                update(.unavailable, at: now)
+            }
+            // Poll faster during failures and while paused. Only success renews the lease.
+            let recoveryInterval = min(2, probeInterval)
+            run.nextCheck = min(run.nextCheck, now + recoveryInterval)
         }
-        // After a failed renewal and retry only a new hint or lease expiry can start another check.
     }
 
     private func expireIfNeeded(_ run: Run, at now: TimeInterval) {

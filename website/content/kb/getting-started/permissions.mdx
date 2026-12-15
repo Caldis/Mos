@@ -19,9 +19,14 @@ processing.
 Mos detects the grant automatically and starts processing scrolling
 immediately; the app keeps running throughout.
 
-If you turn off Accessibility permission while Mos is running, Mos
-pauses smooth scrolling and button bindings and shows a brief warning.
-Turn the permission back on to resume without restarting Mos.
+Mos normally checks input access every five seconds. If a check fails,
+Mos retries after 0.2 seconds, then every two seconds until access returns.
+If about 15 seconds pass from the start of the last successful check
+without another success, Mos pauses smooth scrolling and button bindings
+and shows a brief warning.
+
+After you turn off Accessibility, Mos may continue processing input during
+this grace period. It resumes automatically when it confirms access again.
 
 ## Granted yet inactive
 

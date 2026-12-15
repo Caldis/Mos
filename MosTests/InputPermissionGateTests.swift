@@ -152,23 +152,43 @@ final class InputPermissionMonitorTests: XCTestCase {
         return changed
     }
 
-    func testDefaultCadenceAndLeaseAreIndependent() {
-        let second = expectation(description: "Fallback runs after three seconds without a hint")
-        var first: TimeInterval?
+    func testDefaultCadenceAndLeaseAreIndependent() throws {
+        let second = expectation(description: "Fallback runs after five seconds without a hint")
+        var calls = 0
+        var secondSample: TimeInterval?
         let monitor = InputPermissionMonitor(sample: {
-            let now = ProcessInfo.processInfo.systemUptime
-            if let first {
-                XCTAssertGreaterThanOrEqual(now - first, 2.98)
-                XCTAssertLessThan(now - first, 4.25)
+            calls += 1
+            if calls == 2 {
+                secondSample = ProcessInfo.processInfo.systemUptime
                 second.fulfill()
-            } else { first = now }
+            }
             return true
         }, notificationCenter: center)
-        XCTAssertEqual(monitor.gate.leaseDuration, 4.25)
+        XCTAssertEqual(monitor.gate.leaseDuration, 15)
         defer { monitor.stop() }
+        let grant = expectState(.available, in: monitor)
         monitor.start()
-        wait(for: [second], timeout: 6)
+        wait(for: [grant], timeout: 2)
+        // The scheduler sets the cadence before the first worker callback starts.
+        let firstStart = try XCTUnwrap(monitor.gate.expiresAt) - monitor.gate.leaseDuration
+        wait(for: [second], timeout: 8)
+        let elapsed = try XCTUnwrap(secondSample) - firstStart
+        XCTAssertGreaterThanOrEqual(elapsed, 5)
+        XCTAssertLessThan(elapsed, 7)
         XCTAssertTrue(monitor.isAuthorized)
+    }
+
+    func testDefaultLeaseSurvivesOldDeadlineAndReleasesAtFifteenSeconds() {
+        let gate = InputPermissionMonitor(sample: { true }, notificationCenter: center).gate
+        gate.update(.available, at: 0)
+        var releases = 0
+        XCTAssertNotNil(gate.register(activate: {}, release: { releases += 1 }))
+        XCTAssertFalse(gate.expire(at: 4.25))
+        XCTAssertFalse(gate.expire(at: 14.999))
+        XCTAssertEqual(releases, 0)
+        XCTAssertTrue(gate.expire(at: 15))
+        XCTAssertFalse(gate.isAuthorized)
+        XCTAssertEqual(releases, 1)
     }
 
     func testRepeatedTransientFailuresKeepTheOriginalResource() {
@@ -208,7 +228,6 @@ final class InputPermissionMonitorTests: XCTestCase {
         let deadline = try XCTUnwrap(monitor.gate.expiresAt)
         XCTAssertNotNil(monitor.gate.register(activate: {}, release: {
             XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime, deadline)
-            XCTAssertEqual(calls, 3)
             release.fulfill()
         }))
         wait(for: [retry], timeout: 2)
@@ -219,6 +238,29 @@ final class InputPermissionMonitorTests: XCTestCase {
         restored.leave()
         monitor.requestCheck()
         wait(for: [recovered], timeout: 2)
+    }
+
+    func testDefaultRetryAndRecoveryCadenceKeepTheOriginalResource() {
+        let recovered = expectation(description: "Recovery probe follows the quick retry")
+        let released = DispatchSemaphore(value: 0)
+        var times: [TimeInterval] = []
+        let monitor = InputPermissionMonitor(sample: {
+            times.append(ProcessInfo.processInfo.systemUptime)
+            if times.count == 4 { recovered.fulfill() }
+            return times.count == 1 || times.count >= 4
+        }, notificationCenter: center)
+        defer { monitor.stop() }
+        let grant = expectState(.available, in: monitor)
+        monitor.start()
+        wait(for: [grant], timeout: 2)
+        XCTAssertNotNil(monitor.gate.register(activate: {}, release: { released.signal() }))
+        monitor.requestCheck()
+        wait(for: [recovered], timeout: 6)
+        guard times.count == 4 else { return XCTFail("Expected four samples") }
+        XCTAssertEqual(times[2] - times[1], 0.2, accuracy: 0.15)
+        XCTAssertEqual(times[3] - times[2], 2, accuracy: 0.5)
+        XCTAssertEqual(released.wait(timeout: .now()), .timedOut)
+        XCTAssertTrue(monitor.isAuthorized)
     }
 
     func testPermissionChangeAfterFailedRetryCanRecoverBeforeExpiry() {
@@ -339,16 +381,18 @@ final class InputPermissionMonitorTests: XCTestCase {
     }
 
     func testColdFailureRetriesThenRecoversWithoutANotification() {
-        var samples = 0
-        let monitor = InputPermissionMonitor(probeInterval: 0.15, leaseDuration: 1, sample: {
-            samples += 1
-            return samples >= 3
+        var samples: [TimeInterval] = []
+        let monitor = InputPermissionMonitor(sample: {
+            samples.append(ProcessInfo.processInfo.systemUptime)
+            return samples.count >= 3
         }, notificationCenter: center)
         let missing = expectState(.unavailable, in: monitor)
         let grant = expectState(.available, in: monitor)
         defer { monitor.stop() }
         monitor.start()
-        wait(for: [missing, grant], timeout: 2, enforceOrder: true)
+        wait(for: [missing, grant], timeout: 5, enforceOrder: true)
+        guard samples.count == 3 else { return XCTFail("Expected three samples") }
+        XCTAssertEqual(samples[2] - samples[1], 2, accuracy: 0.5)
     }
 
     func testColdBlockedCheckCannotLeaveOnboardingWaitingIndefinitely() {
