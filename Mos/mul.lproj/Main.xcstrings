@@ -157,8 +157,8 @@
         },
         "tr" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "macOS bazen güncellenmiş uygulama izinlerini işleyemez.\nÖnce Mos'u listeden kaldırmayı deneyin, ardından yukarıdaki Mos simgesini erişilebilirlik listesine sürükleyerek yeniden yetkilendirin."
+            "state" : "translated",
+            "value" : "Güncellemeden sonra macOS bazen izni doğru veremiyor.\nÖnce Mos'u listeden kaldırın, ardından yetkilendirmek için Mos'u yeniden ekleyin. (Yukarıdaki simgeyi doğrudan listeye de sürükleyebilirsiniz)"
           }
         },
         "uk" : {
@@ -309,6 +309,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ปิดใช้งาน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devre dışı"
           }
         }
       }
@@ -1320,8 +1326,8 @@
         },
         "tr" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Katkı Sağlayıcılar"
+            "state" : "translated",
+            "value" : "Katkıda Bulunanlar"
           }
         },
         "uk" : {
@@ -3237,8 +3243,8 @@
         },
         "tr" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Yapılandırmayı değiştirmek için Mos'u yeniden çalıştırın"
+            "state" : "translated",
+            "value" : "Ayarları değiştirmek için Mos'u yeniden başlatmanız gerekir"
           }
         },
         "uk" : {
@@ -6759,6 +6765,12 @@
             "value" : "การเลื่อน"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydırma"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7074,6 +7086,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ปิดใช้งาน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devre dışı"
           }
         }
       }
@@ -8321,6 +8339,12 @@
             "state" : "translated",
             "value" : "รวมเวอร์ชันเบต้า"
           }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beta sürümleri dahil"
+          }
         }
       }
     },
@@ -9151,7 +9175,7 @@
         },
         "tr" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Etkisi yok mu?"
           }
         },
@@ -9791,6 +9815,12 @@
             "value" : "เลี้ยงกาแฟสักแก้ว"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bana bir kahve ısmarla"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10068,8 +10098,8 @@
         },
         "tr" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "10-100"
+            "state" : "translated",
+            "value" : "0.1-100"
           }
         },
         "uk" : {
@@ -11634,6 +11664,12 @@
             "state" : "translated",
             "value" : "ตรวจสอบเมื่อเปิดแอป"
           }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama açılırken kontrol et"
+          }
         }
       }
     },
@@ -12041,6 +12077,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ปิดใช้งาน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devre dışı"
           }
         }
       }
