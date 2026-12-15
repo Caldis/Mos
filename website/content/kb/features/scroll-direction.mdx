@@ -19,6 +19,18 @@ located in the reverse option's detail popover. For example, a configuration
 can flip vertical scrolling while the horizontal direction stays unchanged.
 This suits horizontally scrolled timelines and photo galleries.
 
+## Keep remote scrolling unchanged
+
+On the Mac being controlled, open the global **Reverse** details and turn on
+**Reverse local mouse only**. Local wheel events follow your axis and app
+settings. Mos keeps the incoming direction for events sent by apps such as
+UU Remote, even in the same window. This setting is off by default and
+does not change smoothing.
+
+Mos uses the source reported by macOS. A virtual device that looks like a
+local mouse can still be reversed. An unrecognized mouse driver that sends
+events through its own process may skip reversal.
+
 ## Per-app override
 
 Direction, like every scrolling parameter, supports per-application

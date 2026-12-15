@@ -167,43 +167,33 @@ class ScrollUtils {
     // MARK: - 远程桌面事件检测
     // 远程桌面事件检测缓存
     private var lastSourcePID: pid_t = 0
-    private var lastSourceIsRemoteControl: Bool = false
+    enum WheelSource {
+        case localMouse, remote, other
 
-    /// 检测事件来源是否为远程桌面应用
-    func isFromRemoteApplication(_ event: CGEvent) -> Bool {
+        static func classify(bundleID: String?, path: String?) -> WheelSource {
+            if bundleID == SPECIAL_EVENT_SOURCE_APPLICATION.logitechOptions || path?.hasSuffix("/WindowServer") == true {
+                return .localMouse
+            }
+            if let id = bundleID, REMOTE_CONTROL_APPLICATION.bundleIdentifiers.contains(id) { return .remote }
+            if let path = path, REMOTE_CONTROL_APPLICATION.executableKeywords.contains(where: { path.contains($0) }) {
+                return .remote
+            }
+            return .other
+        }
+    }
+    private var lastSource: WheelSource = .other
+
+    /// 触控板已在上游排除。系统滚轮通常没有发送进程；未知注入进程不当作本地鼠标。
+    func wheelSource(_ event: CGEvent) -> WheelSource {
         let sourcePID = pid_t(event.getIntegerValueField(.eventSourceUnixProcessID))
-        if sourcePID == 0 { return false }
+        if sourcePID == 0 { return .localMouse }
 
         if sourcePID != lastSourcePID {
             lastSourcePID = sourcePID
-            lastSourceIsRemoteControl = false
-
-            if let app = NSRunningApplication(processIdentifier: sourcePID) {
-                // 检查可执行文件路径（系统守护进程）
-                if let path = app.executableURL?.path {
-                    for keyword in REMOTE_CONTROL_APPLICATION.executableKeywords {
-                        if path.contains(keyword) {
-                            lastSourceIsRemoteControl = true
-                            break
-                        }
-                    }
-                }
-                // 检查 Bundle Identifier（第三方应用）
-                if !lastSourceIsRemoteControl, let bundleId = app.bundleIdentifier {
-                    lastSourceIsRemoteControl = REMOTE_CONTROL_APPLICATION.bundleIdentifiers.contains(bundleId)
-                }
-            }
+            let app = NSRunningApplication(processIdentifier: sourcePID)
+            lastSource = .classify(bundleID: app?.bundleIdentifier, path: app?.executableURL?.path)
         }
-        return lastSourceIsRemoteControl
-    }
-
-    /// 检测事件是否来自已被平滑的远程源
-    /// 返回 true 表示应跳过平滑处理
-    func isRemoteSmoothedEvent(_ event: CGEvent) -> Bool {
-        if !isFromRemoteApplication(event) { return false }
-        // 检查 isContinuous 字段判断是否为连续的
-        let isContinuous = event.getDoubleValueField(.scrollWheelEventIsContinuous)
-        return isContinuous == 1.0  // 1.0 表示主控端已平滑
+        return lastSource
     }
 
     // MARK: - 滚动参数: 热键

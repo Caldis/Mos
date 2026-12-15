@@ -82,6 +82,7 @@ enum CLIOptionRegistry {
     private static let metadata: [String: Meta] = [
         "general.autoLaunch": Meta(help: "Launch Mos at login (state lives in macOS login items)"),
         "general.hideStatusItem": Meta(help: "Hide the menu bar icon"),
+        "general.reverseLocalMouseOnly": Meta(help: "Restrict scroll reversal to local mouse input, including in per-app profiles"),
         "update.checkOnAppStart": Meta(help: "Check for updates when the app starts"),
         "update.includingBetaVersion": Meta(help: "Include beta versions when checking for updates"),
         "scroll.smooth": Meta(scope: .both, help: "Enable smooth scrolling"),

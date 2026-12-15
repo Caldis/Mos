@@ -160,7 +160,8 @@ class ScrollCore: ScrollActionPort {
             return Unmanaged.passUnretained(event)
         }
         // 当事件来自远程桌面，且其发送的事件 isContinuous=1.0，此时跳过本地平滑
-        if ScrollUtils.shared.isRemoteSmoothedEvent(event) {
+        let source = ScrollUtils.shared.wheelSource(event)
+        if source == .remote && event.getDoubleValueField(.scrollWheelEventIsContinuous) == 1.0 {
             return Unmanaged.passUnretained(event)
         }
         // 当鼠标输入, 根据需要执行翻转方向/平滑滚动
@@ -221,8 +222,9 @@ class ScrollCore: ScrollActionPort {
         }
         let willShiftVerticalToHorizontal = toggleScroll && hasVerticalDelta && !hasHorizontalDelta
         let verticalReversePreference = willShiftVerticalToHorizontal ? enableReverseHorizontal : enableReverseVertical
-        let reversedVertical = hasVerticalDelta && verticalReversePreference
-        let reversedHorizontal = hasHorizontalDelta && enableReverseHorizontal
+        let canReverse = source == .localMouse || !Options.shared.general.reverseLocalMouseOnly
+        let reversedVertical = canReverse && hasVerticalDelta && verticalReversePreference
+        let reversedHorizontal = canReverse && hasHorizontalDelta && enableReverseHorizontal
         if reversedVertical {
             ScrollEvent.reverseY(scrollEvent)
         }

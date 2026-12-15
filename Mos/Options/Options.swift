@@ -14,6 +14,7 @@ struct OptionItem {
         static let OptionsExist = "optionsExist"
         static let SchemaVersion = "optionsSchemaVersion"
         static let HideStatusItem = "hideStatusItem"
+        static let ReverseLocalMouseOnly = "reverseLocalMouseOnly"
     }
 
     struct Update {

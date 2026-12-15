@@ -10,6 +10,7 @@ final class CLIConfigPortabilityTests: XCTestCase {
 
     private static let touchedKeys: [String] = [
         OptionItem.General.OptionsExist, OptionItem.General.SchemaVersion, OptionItem.General.HideStatusItem,
+        OptionItem.General.ReverseLocalMouseOnly,
         OptionItem.Update.CheckOnAppStart, OptionItem.Update.IncludingBetaVersion,
         OptionItem.Scroll.Smooth, OptionItem.Scroll.Reverse,
         OptionItem.Scroll.ReverseVertical, OptionItem.Scroll.ReverseHorizontal,

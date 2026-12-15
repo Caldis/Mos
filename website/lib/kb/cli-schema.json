@@ -66,6 +66,14 @@
     },
     {
       "default" : false,
+      "help" : "Restrict scroll reversal to local mouse input, including in per-app profiles",
+      "keyPath" : "general.reverseLocalMouseOnly",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "global"
+    },
+    {
+      "default" : false,
       "help" : "Check for updates when the app starts",
       "keyPath" : "update.checkOnAppStart",
       "kind" : "bool",

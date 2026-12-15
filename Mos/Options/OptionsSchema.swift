@@ -39,6 +39,7 @@ enum OptionsSchema {
         // 常规
         Entry(group: .general, name: "autoLaunch", storage: .loginItem(path: \Options.general.autoLaunch)),
         Entry(group: .general, name: "hideStatusItem", storage: .bool(key: OptionItem.General.HideStatusItem, whenMissing: false, path: \Options.general.hideStatusItem)),
+        Entry(group: .general, name: "reverseLocalMouseOnly", storage: .bool(key: OptionItem.General.ReverseLocalMouseOnly, whenMissing: false, path: \Options.general.reverseLocalMouseOnly)),
         // 更新
         Entry(group: .update, name: "checkOnAppStart", storage: .bool(key: OptionItem.Update.CheckOnAppStart, whenMissing: false, path: \Options.update.checkOnAppStart)),
         Entry(group: .update, name: "includingBetaVersion", storage: .bool(key: OptionItem.Update.IncludingBetaVersion, whenMissing: false, path: \Options.update.includingBetaVersion)),

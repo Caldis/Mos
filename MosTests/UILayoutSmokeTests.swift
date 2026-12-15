@@ -107,6 +107,20 @@ final class UILayoutSmokeTests: XCTestCase {
         try writePNG(view, window: window, name: "cli-sheet")
     }
 
+    func testReversePopoverLayout() throws {
+        let storyboard = NSStoryboard(name: "Main", bundle: Bundle(for: CLIIntegrationViewController.self))
+        let controller = try XCTUnwrap(storyboard.instantiateController(withIdentifier: "reverseDetails") as? ScrollReverseDetailSettingsPopoverViewController)
+        let view = controller.view
+        controller.viewWillAppear()
+        let window = layoutInWindow(view, width: controller.preferredContentSize.width)
+        defer { window.orderOut(nil) }
+        XCTAssertEqual(view.subviews.compactMap { $0 as? NSButton }.count, 3)
+        XCTAssert((85...160).contains(view.fittingSize.height))
+        assertNoAmbiguity(in: view)
+        assertNoCollapsedText(in: view)
+        try writePNG(view, window: window, name: "reverse-details")
+    }
+
     func testGeneralTabLayout() throws {
         let storyboard = NSStoryboard(name: "Main", bundle: Bundle(for: CLIIntegrationViewController.self))
         guard let controller = storyboard.instantiateController(withIdentifier: "general") as? NSViewController else {

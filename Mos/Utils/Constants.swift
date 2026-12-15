@@ -81,6 +81,10 @@ struct REMOTE_CONTROL_APPLICATION {
 // 纯数据容器: 系统副作用 (登录项/状态栏图标) 由 GeneralOptionsEffects 订阅 .general 组对账执行,
 // 保证非 GUI 进程 (如 CLI 模式) 可安全实例化与赋值
 class OPTIONS_GENERAL_DEFAULT {
+    // 输入来源策略是全局设置，不随应用例外切换。
+    var reverseLocalMouseOnly = false {
+        didSet { Options.shared.markChanged(.general) }
+    }
     // 自启 (不持久化到 UserDefaults, 状态源是系统登录项)
     var autoLaunch = false {
         didSet {Options.shared.markChanged(.general)}
