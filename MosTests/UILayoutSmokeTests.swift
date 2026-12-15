@@ -121,4 +121,31 @@ final class UILayoutSmokeTests: XCTestCase {
         assertNoCollapsedText(in: view)
         try writePNG(view, window: window, name: "general-tab")
     }
+    func testApplicationsTabSearchLayout() throws {
+        let previous = Options.shared.application.applications
+        let example = Application(path: "/System/Applications/Calendar.app")
+        Options.shared.application.applications = EnhanceArray(withArray: [example], matchKey: "path")
+        defer { Options.shared.application.applications = previous }
+
+        let storyboard = NSStoryboard(name: "Main", bundle: Bundle(for: PreferencesApplicationViewController.self))
+        let controller = try XCTUnwrap(storyboard.instantiateController(withIdentifier: "application") as? PreferencesApplicationViewController)
+        let view = controller.view
+        let window = layoutInWindow(view, width: 450)
+        defer { window.orderOut(nil) }
+
+        let search = try XCTUnwrap(controller.searchField)
+        let header = try XCTUnwrap(search.superview)
+        let labels = header.subviews.compactMap { $0 as? NSTextField }.filter { $0 !== search }
+        XCTAssertEqual(labels.count, 2)
+        XCTAssertEqual(search.frame.midX, header.bounds.midX, accuracy: 0.5)
+        XCTAssertEqual(search.frame.height, 28, accuracy: 1)
+        for label in labels {
+            XCTAssertEqual(label.frame.midY, search.frame.midY, accuracy: 0.5)
+            XCTAssertFalse(label.frame.intersects(search.frame))
+        }
+        assertNoAmbiguity(in: header)
+        assertNoCollapsedText(in: view)
+        try writePNG(view, window: window, name: "applications-tab")
+    }
+
 }
