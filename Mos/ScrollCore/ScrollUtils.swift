@@ -32,7 +32,27 @@ class ScrollUtils {
     }
 
     func isSyntheticSmoothEvent(_ event: CGEvent) -> Bool {
-        return event.getIntegerValueField(.eventSourceUserData) == syntheticSmoothEventMarker
+        let marker = event.getIntegerValueField(.eventSourceUserData)
+        return marker == syntheticSmoothEventMarker || marker == syntheticSessionEventMarker
+    }
+
+    // 经 session 层投递的适配器合成帧 (SessionScrollSink)
+    // session 投递按光标重新命中窗口, 目标窗口关闭后 (如按 Esc 关闭 Dock 文件夹) 剩余惯性帧会落到下层应用
+    private let syntheticSessionEventMarker: Int64 = 0x4D4F5353455353
+    /// session 合成帧的预期接收进程, 由适配器在主线程设置; 0 表示不限制
+    var sessionOutputTargetPID: pid_t = 0
+
+    func markSyntheticSessionEvent(_ event: CGEvent) {
+        event.setIntegerValueField(.eventSourceUserData, value: syntheticSessionEventMarker)
+    }
+
+    /// 仅对 session 合成帧生效: Annotated Session 层已标注目标 pid, 不再是预期接收进程时丢弃
+    func shouldDropSyntheticSessionEvent(_ event: CGEvent) -> Bool {
+        guard event.getIntegerValueField(.eventSourceUserData) == syntheticSessionEventMarker else {
+            return false
+        }
+        let expected = sessionOutputTargetPID
+        return expected != 0 && pid_t(event.getIntegerValueField(.eventTargetUnixProcessID)) != expected
     }
     
     // 从 CGEvent 中携带的 PID 获取应用信息
