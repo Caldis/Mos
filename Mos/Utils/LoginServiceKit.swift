@@ -68,6 +68,11 @@ public final class LoginServiceKit: NSObject {
         guard isExistLoginItems(at: path) == false else {
             return false
         }
+        // An entry left behind after the app was moved (or migrated to a new Mac) no longer
+        // resolves, so isExistLoginItems misses it. The system de-duplicates login items per
+        // app, so inserting the new URL while that entry exists reports success but keeps the
+        // dead path, and the app never launches at login. Drop such entries first.
+        removeStaleLoginItems(at: path)
         guard let (list, items) = snapshot else {
             return false
         }
@@ -88,6 +93,34 @@ public final class LoginServiceKit: NSObject {
         ).allSatisfy {
             LSSharedFileListItemRemove(list, $0) == noErr
         }
+    }
+
+    /// Removes this app's login items whose target no longer resolves (stale after a move).
+    @discardableResult
+    static func removeStaleLoginItems(at path: String) -> Int {
+        guard let (list, items) = snapshot else {
+            return 0
+        }
+        var removed = 0
+        for item in items {
+            let displayName = LSSharedFileListItemCopyDisplayName(item).takeRetainedValue() as String
+            let resolvedPath = (LSSharedFileListItemCopyResolvedURL(item, 0, nil)?.takeRetainedValue() as URL?)?.path
+            if isStaleEntry(displayName: displayName, resolvedPath: resolvedPath, appPath: path),
+               LSSharedFileListItemRemove(list, item) == noErr {
+                removed += 1
+            }
+        }
+        return removed
+    }
+
+    /// An entry is stale when it carries this app's name but its target cannot be resolved.
+    /// Entries that still resolve (e.g. another live copy of the app) are left untouched.
+    static func isStaleEntry(displayName: String, resolvedPath: String?, appPath: String) -> Bool {
+        guard resolvedPath == nil else {
+            return false
+        }
+        let appName = URL(fileURLWithPath: appPath).deletingPathExtension().lastPathComponent
+        return displayName == appName || displayName == appName + ".app"
     }
 
     private static func loginItem(at path: String) -> LSSharedFileListItem? {
