@@ -47,6 +47,7 @@ final class ScrollCoreHandleScrollTests: XCTestCase {
 
     private var savedScroll: OPTIONS_SCROLL_DEFAULT!
     private var savedNormalize = false
+    private var savedLocalOnly = false
     private var savedApplication: OPTIONS_APPLICATION_DEFAULT!
     private var savedTrackpadCount = 2
     private var savedTrackpadCache = true
@@ -55,6 +56,7 @@ final class ScrollCoreHandleScrollTests: XCTestCase {
         super.setUp()
         savedScroll = Options.shared.scroll
         savedNormalize = Options.shared.scrollNormalizeTiming
+        savedLocalOnly = Options.shared.general.reverseLocalMouseOnly
         savedApplication = Options.shared.application
         savedTrackpadCount = ScrollEvent.isTrackpadCallCount
         savedTrackpadCache = ScrollEvent.isTrackpadCallCache
@@ -64,6 +66,7 @@ final class ScrollCoreHandleScrollTests: XCTestCase {
             let freshApps = OPTIONS_APPLICATION_DEFAULT()
             freshApps.allowlist = false
             Options.shared.application = freshApps
+            Options.shared.general.reverseLocalMouseOnly = false
             Options.shared.scroll.smooth = true
             Options.shared.scroll.smoothVertical = true
             Options.shared.scroll.smoothHorizontal = true
@@ -81,6 +84,7 @@ final class ScrollCoreHandleScrollTests: XCTestCase {
         Options.shared.withReadingLockForTests {
             Options.shared.scroll = savedScroll
             Options.shared.scrollNormalizeTiming = savedNormalize
+            Options.shared.general.reverseLocalMouseOnly = savedLocalOnly
             Options.shared.application = savedApplication
         }
         ScrollEvent.isTrackpadCallCount = savedTrackpadCount
@@ -206,6 +210,30 @@ final class ScrollCoreHandleScrollTests: XCTestCase {
     }
 
     // MARK: - 4. Reverse-only (smooth OFF) reverses raw event in place and passes through
+
+    func testLocalOnlyKeepsInjectedWheelDirectionOnBothAxes() {
+        Options.shared.withReadingLockForTests {
+            Options.shared.scroll.smooth = false
+            Options.shared.scroll.reverse = true
+            Options.shared.general.reverseLocalMouseOnly = true
+        }
+        let h = makeHarness()
+        for pid in [getpid(), 0, getpid()] {
+            let event = makeMouseWheelEvent(y: 4, x: -2)
+            event.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(pid))
+            XCTAssertNotNil(h.core.handleScroll(event, route: .standard))
+            XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventDeltaAxis1), pid == 0 ? -4 : 4)
+            XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventDeltaAxis2), pid == 0 ? 2 : -2)
+        }
+    }
+
+    func testWheelSourceClassification() {
+        typealias Source = ScrollUtils.WheelSource
+        XCTAssertEqual(Source.classify(bundleID: "com.netease.uuremote", path: nil), .remote)
+        XCTAssertEqual(Source.classify(bundleID: nil, path: "/usr/libexec/screensharingd"), .remote)
+        XCTAssertEqual(Source.classify(bundleID: nil, path: nil), .other)
+        XCTAssertEqual(Source.classify(bundleID: SPECIAL_EVENT_SOURCE_APPLICATION.logitechOptions, path: nil), .localMouse)
+    }
 
     func testReverseWithoutSmoothPassesThroughReversedEvent() {
         Options.shared.withReadingLockForTests {
