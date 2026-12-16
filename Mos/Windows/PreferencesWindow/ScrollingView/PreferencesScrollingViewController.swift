@@ -38,12 +38,15 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
     // KeyRecorder for custom hotkey recording
     private let keyRecorder = KeyRecorder()
     private weak var currentRecordingPopup: NSButton?
+    private var lastResetButtonVisible: Bool?
 
     override func viewDidLoad() {
-        // 禁止自动 Focus
-        scrollStepInput.refusesFirstResponder = true
-        scrollSpeedInput.refusesFirstResponder = true
-        scrollDurationInput.refusesFirstResponder = true
+        // 禁止自动 Focus, 等宽数字避免拖动时文本抖动
+        for input in [scrollStepInput, scrollSpeedInput, scrollDurationInput] {
+            input?.refusesFirstResponder = true
+            let pointSize = input?.font?.pointSize ?? NSFont.systemFontSize(for: .mini)
+            input?.font = NSFont.monospacedDigitSystemFont(ofSize: pointSize, weight: .regular)
+        }
         // 创建高度约束
         resetButtonHeightConstraint = resetToDefaultsButton.heightAnchor.constraint(equalToConstant: 24)
         resetButtonHeightConstraint?.isActive = true
@@ -131,8 +134,19 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
         setScrollStep(value: sender.doubleValue)
     }
     func setScrollStep(value: Double) {
-        getTargetApplicationScrollOptions().step = value
-        syncViewWithOptions()
+        let sanitized = sanitizeScrollValue(value, min: scrollStepSlider.minValue, max: scrollStepSlider.maxValue)
+        let scrollOptions = getTargetApplicationScrollOptions()
+        if scrollOptions.step != sanitized {
+            scrollOptions.step = sanitized
+        }
+        syncNumericControls(
+            slider: scrollStepSlider,
+            stepper: scrollStepStepper,
+            input: scrollStepInput,
+            value: sanitized,
+            enabled: !isTargetApplicationInheritOptions()
+        )
+        updateResetButtonState()
     }
     
     // 速度
@@ -146,8 +160,19 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
         setScrollSpeed(value: sender.doubleValue)
     }
     func setScrollSpeed(value: Double) {
-        getTargetApplicationScrollOptions().speed = value
-        syncViewWithOptions()
+        let sanitized = sanitizeScrollValue(value, min: scrollSpeedSlider.minValue, max: scrollSpeedSlider.maxValue)
+        let scrollOptions = getTargetApplicationScrollOptions()
+        if scrollOptions.speed != sanitized {
+            scrollOptions.speed = sanitized
+        }
+        syncNumericControls(
+            slider: scrollSpeedSlider,
+            stepper: scrollSpeedStepper,
+            input: scrollSpeedInput,
+            value: sanitized,
+            enabled: !isTargetApplicationInheritOptions()
+        )
+        updateResetButtonState()
     }
     
     // 过渡
@@ -161,9 +186,19 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
         setScrollDuration(value: sender.doubleValue)
     }
     func setScrollDuration(value: Double) {
+        let sanitized = sanitizeScrollValue(value, min: scrollDurationSlider.minValue, max: scrollDurationSlider.maxValue)
         let scrollOptions = getTargetApplicationScrollOptions()
-        scrollOptions.duration = value
-        syncViewWithOptions()
+        if scrollOptions.duration != sanitized {
+            scrollOptions.duration = sanitized
+        }
+        syncNumericControls(
+            slider: scrollDurationSlider,
+            stepper: scrollDurationStepper,
+            input: scrollDurationInput,
+            value: sanitized,
+            enabled: !isTargetApplicationInheritOptions()
+        )
+        updateResetButtonState()
     }
     
     // 重置
@@ -201,36 +236,54 @@ extension PreferencesScrollingViewController {
         // 禁用键
         updateHotkeyButton(disableKeyBindButton, delButton: disableKeyDelButton, hotkey: scroll.block, enabled: isNotInherit)
         // 步长
-        let step = scroll.step
-        scrollStepSlider.doubleValue = step
-        scrollStepSlider.isEnabled = isNotInherit
-        scrollStepStepper.doubleValue = step
-        scrollStepStepper.isEnabled = isNotInherit
-        scrollStepInput.stringValue = String(format: "%.2f", step)
-        scrollStepInput.isEnabled = isNotInherit
+        syncNumericControls(slider: scrollStepSlider, stepper: scrollStepStepper, input: scrollStepInput, value: scroll.step, enabled: isNotInherit)
         // 速度
-        let speed = scroll.speed
-        scrollSpeedSlider.doubleValue = speed
-        scrollSpeedSlider.isEnabled = isNotInherit
-        scrollSpeedStepper.doubleValue = speed
-        scrollSpeedStepper.isEnabled = isNotInherit
-        scrollSpeedInput.stringValue = String(format: "%.2f", speed)
-        scrollSpeedInput.isEnabled = isNotInherit
+        syncNumericControls(slider: scrollSpeedSlider, stepper: scrollSpeedStepper, input: scrollSpeedInput, value: scroll.speed, enabled: isNotInherit)
         // 过渡
-        scrollDurationSlider.doubleValue = scroll.duration
-        scrollDurationSlider.isEnabled = isNotInherit
-        scrollDurationStepper.doubleValue = scroll.duration
-        scrollDurationStepper.isEnabled = isNotInherit
-        scrollDurationInput.stringValue = String(format: "%.2f", scroll.duration)
-        scrollDurationInput.isEnabled = isNotInherit
+        syncNumericControls(slider: scrollDurationSlider, stepper: scrollDurationStepper, input: scrollDurationInput, value: scroll.duration, enabled: isNotInherit)
         // 更新重置按钮状态
         updateResetButtonState()
     }
+
+    private func sanitizeScrollValue(_ raw: Double, min minValue: Double, max maxValue: Double) -> Double {
+        guard raw.isFinite else { return minValue }
+        let clamped = Swift.min(Swift.max(raw, minValue), maxValue)
+        return (clamped * 100.0).rounded() / 100.0
+    }
+
+    private func syncNumericControls(
+        slider: NSSlider,
+        stepper: NSStepper,
+        input: NSTextField,
+        value: Double,
+        enabled: Bool
+    ) {
+        slider.doubleValue = value
+        slider.isEnabled = enabled
+        stepper.doubleValue = value
+        stepper.isEnabled = enabled
+        input.stringValue = String(format: "%.2f", value)
+        input.isEnabled = enabled
+    }
+
     // 更新重置按钮状态与显示
     func updateResetButtonState() {
         let isNotInherit = !isTargetApplicationInheritOptions()
         let scroll = getTargetApplicationScrollOptions()
         let shouldShowResetButton = isNotInherit && scroll != DefaultConfigForCompare
+        // 状态未变时跳过动画与窗口重算 (连续拖动热路径)
+        guard lastResetButtonVisible != shouldShowResetButton else { return }
+        let isInitialSync = (lastResetButtonVisible == nil)
+        lastResetButtonVisible = shouldShowResetButton
+
+        if isInitialSync {
+            resetToDefaultsButton.isEnabled = shouldShowResetButton
+            resetToDefaultsButton.alphaValue = shouldShowResetButton ? 1.0 : 0.0
+            resetButtonHeightConstraint?.constant = shouldShowResetButton ? 24 : 0
+            (self.parent as? PreferencesTabViewController)?.updateWindowSize(for: self, animated: false)
+            return
+        }
+
         // 动画过渡
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = ANIMATION.duration
