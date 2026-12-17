@@ -13,7 +13,7 @@ Paste this prompt into any local AI agent (such as Claude Code, Codex, Antigravi
 Use the mos-cli skill (run `mos skill print` first if it is not installed) to help me troubleshoot a Mos issue and prepare a GitHub issue report.
 ```
 
-You can also copy this prompt directly from Mos Preferences → General → Agent Integration (in your current app language).
+You can also copy this prompt directly from Mos Preferences → General → Agent Integration → **Show Me How…** (in your current app language).
 
 ## What the Agent Will Do
 
@@ -21,14 +21,14 @@ The detailed workflow ships inside Mos as part of the `mos-cli` skill and always
 
 1. Ask what went wrong, which app is affected, your mouse model and connection type, and how to reproduce it.
 2. Ask your explicit permission before collecting any system or input diagnostics.
-3. Wait until you enable **Allow Diagnostic Capture** in **Mos Preferences → General → Agent Integration** (the CLI cannot turn it on).
+3. Wait until you enable **Allow Diagnostic Capture** in **Mos Preferences → General → Agent Integration → Show Me How…** (the CLI cannot turn it on).
 4. Run `mos debug doctor` and, when needed, a short `mos debug capture` window, then immediately turn capture off with `mos debug off`.
 5. Show you the complete, sanitized report for explicit confirmation before submitting or copying it to a [GitHub issue](https://github.com/Caldis/Mos/issues/new?template=bug-report.yml).
 
 ## Performance & Privacy
 
 - **Zero overhead when off**: Diagnostic Capture is off by default on every launch. While off, Mos runs no diagnostic taps, timers, or trace buffers.
-- **Automatic shutoff**: Once enabled in Preferences, Diagnostic Capture turns itself off after 15 minutes of inactivity, when Mos quits, or as soon as `mos debug off` runs.
+- **Automatic shutoff**: Once enabled in Preferences, Diagnostic Capture turns itself off after 15 minutes of inactivity, on system sleep or user switch, when Mos quits, or as soon as `mos debug off` runs.
 - **Privacy-sanitized by design**: Reports include only macOS/Mos versions, display refresh rates, permission and event-tap health, frame clock state, sanitized Mos settings, Logitech HID++ session metadata, known conflicting mouse utilities from a fixed allowlist, and bounded scroll or mouse-button trace statistics. They never include keyboard keystrokes, window titles, personal file paths, custom open-target paths or scripts, hardware serials, or unrelated running apps.
 
 ## Manual CLI Equivalent
