@@ -56,11 +56,13 @@ struct SPECIAL_EVENT_SOURCE_APPLICATION {
 
 // 远程桌面应用标识列表（用于检测 VNC 等远程滚动事件）
 struct REMOTE_CONTROL_APPLICATION {
-    // 可执行文件路径关键字（用于系统守护进程）
+    // 可执行文件路径关键字（用于系统守护进程及无 BundleID 的远程控制辅助进程）
     static let executableKeywords = [
         "screensharingd",          // macOS 屏幕共享守护进程
         "ScreensharingAgent",     // macOS 屏幕共享用户会话代理
         "ARDAgent",                // Apple Remote Desktop
+        "UURemote.app/",           // UU 远程桌面（含辅助与守护进程）
+        "UURemoteServer",          // UU 远程桌面事件注入服务进程
     ]
     // Bundle Identifier（用于第三方应用）
     static let bundleIdentifiers = [
