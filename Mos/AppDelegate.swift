@@ -266,6 +266,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func sessionDidResign(notification: NSNotification) {
         sessionIsActive = false
+        DiagnosticCaptureController.shared.disable()
         InputPermissionMonitor.shared.stop()
         stopInputServices()
     }

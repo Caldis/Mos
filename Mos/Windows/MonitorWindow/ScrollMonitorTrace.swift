@@ -44,12 +44,17 @@ final class ScrollMonitorTrace {
         setSharedRecording(enabled, for: .monitorWindow)
     }
 
-    static func setSharedRecording(_ enabled: Bool, for consumer: RecordingConsumer) {
-        shared.setRecording(enabled, for: consumer)
+    static func setSharedRecording(
+        _ enabled: Bool,
+        for consumer: RecordingConsumer,
+        diagnosticScope: DiagnosticCaptureScope? = nil
+    ) {
+        shared.setRecording(enabled, for: consumer, diagnosticScope: diagnosticScope)
     }
 
     private var lock = os_unfair_lock_s()
     private var activeConsumers: RecordingConsumer = []
+    private var diagnosticScope: DiagnosticCaptureScope = .scroll
     private var recording = false
     private var nextID: UInt64 = 0
     private var pending: [MonitorEvent] = []
@@ -70,12 +75,22 @@ final class ScrollMonitorTrace {
         setRecording(enabled, for: .monitorWindow)
     }
 
-    func setRecording(_ enabled: Bool, for consumer: RecordingConsumer) {
+    func setRecording(
+        _ enabled: Bool,
+        for consumer: RecordingConsumer,
+        diagnosticScope: DiagnosticCaptureScope? = nil
+    ) {
         os_unfair_lock_lock(&lock)
         if enabled {
             activeConsumers.insert(consumer)
+            if consumer.contains(.diagnosticCapture), let diagnosticScope {
+                self.diagnosticScope = diagnosticScope
+            }
         } else {
             activeConsumers.remove(consumer)
+            if consumer.contains(.diagnosticCapture) {
+                self.diagnosticScope = .scroll
+            }
         }
         let anyActive = !activeConsumers.isEmpty
         recording = anyActive
@@ -85,17 +100,31 @@ final class ScrollMonitorTrace {
         os_unfair_lock_unlock(&lock)
     }
 
-    func recordCapture(_ event: CGEvent, route: ScrollRoute) {
+    /// Records a captured scroll event and returns whether diagnostic decision
+    /// tracking is active (computed under the same lock so GUI-only Event Monitor
+    /// sessions avoid an extra lock on scroll exit).
+    @discardableResult
+    func recordCapture(_ event: CGEvent, route: ScrollRoute) -> Bool {
         let tap: CGEventTapLocation
+        let overrideTargetPID: pid_t?
         switch route {
-        case .standard: tap = .cgAnnotatedSessionEventTap
-        case .adapter: tap = .cgSessionEventTap
+        case .standard:
+            tap = .cgAnnotatedSessionEventTap
+            overrideTargetPID = nil
+        case .adapter(let adapterRoute):
+            tap = .cgSessionEventTap
+            overrideTargetPID = adapterRoute.application.processIdentifier
         }
-        recordScroll(event, stage: .captured, captureTap: tap)
+        return recordScroll(
+            event,
+            stage: .captured,
+            captureTap: tap,
+            overrideTargetPID: overrideTargetPID
+        )
     }
 
     func recordPosted(_ event: CGEvent, to target: MonitorDeliveryTarget) {
-        recordScroll(event, stage: .posted, deliveryTarget: target)
+        _ = recordScroll(event, stage: .posted, deliveryTarget: target)
     }
 
     func recordScrollDecision(
@@ -105,7 +134,7 @@ final class ScrollMonitorTrace {
     ) {
         os_unfair_lock_lock(&lock)
         defer { os_unfair_lock_unlock(&lock) }
-        guard activeConsumers.contains(.diagnosticCapture) else { return }
+        guard activeConsumers.contains(.diagnosticCapture), diagnosticScope != .button else { return }
         guard diagnosticDecisions.count < diagnosticDecisionLimit else {
             diagnosticDecisionsMissed += 1
             return
@@ -118,37 +147,61 @@ final class ScrollMonitorTrace {
         ))
     }
 
+    @discardableResult
     private func recordScroll(
         _ event: CGEvent, stage: ScrollMonitorStage,
-        captureTap: CGEventTapLocation? = nil, deliveryTarget: MonitorDeliveryTarget? = nil
-    ) {
-        append {
+        captureTap: CGEventTapLocation? = nil,
+        deliveryTarget: MonitorDeliveryTarget? = nil,
+        overrideTargetPID: pid_t? = nil
+    ) -> Bool {
+        return append(isScroll: true, target: nil) {
             let delta = MonitorDelta(
                 x: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2),
                 y: event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1)
             )
             return .scroll(MonitorEvent.ScrollSample(
-                stage: stage, delta: delta, fields: .init(event),
-                captureTap: captureTap, deliveryTarget: deliveryTarget
+                stage: stage,
+                delta: delta,
+                fields: .init(event),
+                captureTap: captureTap,
+                deliveryTarget: deliveryTarget,
+                overrideTargetPID: overrideTargetPID
             ))
         }
     }
 
     func recordFrame(y: Double, x: Double) {
-        append { .scroll(MonitorEvent.ScrollSample(stage: .frame, delta: MonitorDelta(x: x, y: y))) }
+        _ = append(isScroll: true, target: nil) {
+            .scroll(MonitorEvent.ScrollSample(stage: .frame, delta: MonitorDelta(x: x, y: y)))
+        }
     }
 
-    func recordButton(_ event: CGEvent, tap: CGEventTapLocation) {
-        append { MonitorEvent.ButtonSnapshot(event).map { .button($0, tap: tap) } }
+    func recordButton(_ event: CGEvent, tap: CGEventTapLocation, target: RecordingConsumer? = nil) {
+        _ = append(isScroll: false, target: target) {
+            MonitorEvent.ButtonSnapshot(event).map { .button($0, tap: tap) }
+        }
     }
 
-    private func append(_ payload: () -> MonitorEvent.Payload?) {
+    @discardableResult
+    private func append(
+        isScroll: Bool,
+        target: RecordingConsumer?,
+        _ payload: () -> MonitorEvent.Payload?
+    ) -> Bool {
         os_unfair_lock_lock(&lock)
         defer { os_unfair_lock_unlock(&lock) }
-        guard recording else { return }
+        let diagnosticWantsScroll = activeConsumers.contains(.diagnosticCapture) && diagnosticScope != .button
+        guard recording else { return false }
 
-        let wantsMonitor = activeConsumers.contains(.monitorWindow)
+        let targetMask = target ?? [.monitorWindow, .diagnosticCapture]
+        let wantsMonitor = activeConsumers.contains(.monitorWindow) && targetMask.contains(.monitorWindow)
+        let diagnosticAcceptsEvent = isScroll
+            ? (diagnosticScope != .button)
+            : (diagnosticScope != .scroll)
         let wantsDiagnostic = activeConsumers.contains(.diagnosticCapture)
+            && targetMask.contains(.diagnosticCapture)
+            && diagnosticAcceptsEvent
+
         let monitorHasRoom = wantsMonitor && pending.count < pendingLimit
         let diagnosticHasRoom = wantsDiagnostic && diagnosticPending.count < pendingLimit
 
@@ -158,11 +211,11 @@ final class ScrollMonitorTrace {
         if wantsDiagnostic && !diagnosticHasRoom {
             diagnosticMissed += 1
         }
-        guard monitorHasRoom || diagnosticHasRoom else { return }
+        guard monitorHasRoom || diagnosticHasRoom else { return diagnosticWantsScroll }
 
         let time = CACurrentMediaTime()
         let recordedAt = Date()
-        guard let value = payload() else { return }
+        guard let value = payload() else { return diagnosticWantsScroll }
         nextID &+= 1
         let sample = MonitorEvent(id: nextID, time: time, recordedAt: recordedAt, payload: value)
         if monitorHasRoom {
@@ -180,6 +233,7 @@ final class ScrollMonitorTrace {
                 }
             }
         }
+        return diagnosticWantsScroll
     }
 
     @discardableResult

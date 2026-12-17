@@ -176,9 +176,10 @@ enum CLIHelp {
         Collects privacy-sanitized diagnostics from the running Mos instance.
         Diagnostic capture is OFF by default for zero runtime overhead and
         cannot be turned on by the CLI: the user must explicitly enable
-        Diagnostic Capture in Mos Preferences -> General -> Agent Integration.
-        It automatically turns off after 15 minutes of inactivity or when Mos
-        quits, and 'mos debug off' turns it off immediately.
+        Allow Diagnostic Capture in Mos Preferences -> General -> Agent
+        Integration (click "Show Me How…"). It automatically turns off after
+        15 minutes of inactivity, on sleep/user switch, or when Mos quits,
+        and 'mos debug off' turns it off immediately.
 
           status   Check whether Diagnostic Capture is currently enabled
           doctor   Snapshot sanitized system, displays, permissions, active

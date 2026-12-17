@@ -24,7 +24,7 @@ final class DiagnosticCaptureController {
     static let defaultCaptureSeconds = 5
 
     static let disabledGuidanceMessage =
-        "Diagnostic capture is off. Ask the user to enable Diagnostic Capture in Mos Preferences -> General -> Agent Integration, then retry."
+        "Diagnostic capture is off. Ask the user to enable Allow Diagnostic Capture in Mos Preferences -> General -> Agent Integration (click \"Show Me How…\"), then retry."
 
     private static let mouseOnlyButtonMask: CGEventMask =
         (CGEventMask(1) << CGEventType.otherMouseDown.rawValue) |
@@ -35,13 +35,17 @@ final class DiagnosticCaptureController {
         let scope: DiagnosticCaptureScope
         let requestedSeconds: Int
         let origin: CFTimeInterval
+        var endedAt: CFTimeInterval?
+        var isFinalized = false
+        var mouseButtonTapActive = false
         var events: [MonitorEvent] = []
         var decisions: [ScrollDiagnosticDecisionSample] = []
         var missedEvents = 0
         var missedDecisions = 0
         var buttonTap: Interceptor?
         var drainTimer: Timer?
-        var safetyStopTimer: Timer?
+        var captureEndTimer: Timer?
+        var cleanupTimer: Timer?
 
         init(id: String, scope: DiagnosticCaptureScope, requestedSeconds: Int, origin: CFTimeInterval) {
             self.id = id
@@ -65,7 +69,10 @@ final class DiagnosticCaptureController {
     private var scratchEvents: [MonitorEvent] = []
     private var scratchDecisions: [ScrollDiagnosticDecisionSample] = []
 
-    var isCapturing: Bool { activeSession != nil }
+    var isCapturing: Bool {
+        guard let session = activeSession else { return false }
+        return !session.isFinalized
+    }
 
     init(
         trace: ScrollMonitorTrace = .shared,
@@ -179,30 +186,38 @@ final class DiagnosticCaptureController {
         var mouseTapActive = false
         if installMouseTap && (scope == .button || scope == .all) {
             // Privacy invariant: observe ONLY non-primary mouse buttons (otherMouseDown/Up),
-            // NEVER keyDown/keyUp/flagsChanged.
+            // NEVER keyDown/keyUp/flagsChanged, and ignore Mos's own synthetic mouse events.
             let mask = Self.mouseOnlyButtonMask
             let traceRef = trace
-            if let tap = try? Interceptor(
-                event: mask,
-                handleBy: { _, type, event, _ in
-                    if (type == .otherMouseDown || type == .otherMouseUp), ScrollMonitorTrace.isRecording {
-                        traceRef.recordButton(event, tap: .cgSessionEventTap)
-                    }
-                    return Unmanaged.passUnretained(event)
-                },
-                listenOn: .cgSessionEventTap,
-                placeAt: .headInsertEventTap,
-                for: .listenOnly
-            ) {
+            do {
+                let tap = try Interceptor(
+                    event: mask,
+                    handleBy: { _, type, event, _ in
+                        if (type == .otherMouseDown || type == .otherMouseUp),
+                           event.getIntegerValueField(.eventSourceUserData) != MosEventMarker.syntheticCustom,
+                           ScrollMonitorTrace.isRecording {
+                            traceRef.recordButton(event, tap: .cgSessionEventTap, target: .diagnosticCapture)
+                        }
+                        return Unmanaged.passUnretained(event)
+                    },
+                    listenOn: .cgSessionEventTap,
+                    placeAt: .headInsertEventTap,
+                    for: .listenOnly
+                )
                 session.buttonTap = tap
                 mouseTapActive = true
+            } catch {
+                if scope == .button {
+                    return .failure("debug capture: failed to start mouse button listener (verify Accessibility permission and retry)")
+                }
             }
         }
+        session.mouseButtonTapActive = mouseTapActive
 
         if trace === ScrollMonitorTrace.shared {
-            ScrollMonitorTrace.setSharedRecording(true, for: .diagnosticCapture)
+            ScrollMonitorTrace.setSharedRecording(true, for: .diagnosticCapture, diagnosticScope: scope)
         } else {
-            trace.setRecording(true, for: .diagnosticCapture)
+            trace.setRecording(true, for: .diagnosticCapture, diagnosticScope: scope)
         }
 
         let drainTimer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
@@ -212,15 +227,24 @@ final class DiagnosticCaptureController {
         RunLoop.main.add(drainTimer, forMode: .common)
         session.drainTimer = drainTimer
 
-        // Safety deadline so a killed/abandoned CLI client never leaves tracing on.
-        let safetyDelay = TimeInterval(seconds) + 5.0
-        let safetyTimer = Timer(timeInterval: safetyDelay, repeats: false) { [weak self] _ in
+        // Stop producers strictly at the requested capture window, then retain the finalized
+        // buffer for 5 seconds so finishCapture collects the exact window without over-recording.
+        let endTimer = Timer(timeInterval: TimeInterval(seconds), repeats: false) { [weak self] _ in
+            guard let self, let current = self.activeSession, current.id == sessionID else { return }
+            self.finalizeSessionProducers(current)
+            self.postStateChanged()
+        }
+        RunLoop.main.add(endTimer, forMode: .common)
+        session.captureEndTimer = endTimer
+
+        let cleanupDelay = TimeInterval(seconds) + 5.0
+        let cleanupTimer = Timer(timeInterval: cleanupDelay, repeats: false) { [weak self] _ in
             guard let self, self.activeSession?.id == sessionID else { return }
             self.teardownActiveSession()
             self.postStateChanged()
         }
-        RunLoop.main.add(safetyTimer, forMode: .common)
-        session.safetyStopTimer = safetyTimer
+        RunLoop.main.add(cleanupTimer, forMode: .common)
+        session.cleanupTimer = cleanupTimer
 
         activeSession = session
         scheduleAutoDisable()
@@ -246,10 +270,10 @@ final class DiagnosticCaptureController {
             return .failure("debug capture: session ID mismatch")
         }
 
-        let endTime = CACurrentMediaTime()
-        // Stop producers first, then perform one final drain so no trailing frames are lost.
-        stopSessionProducers(session)
-        drainInto(session)
+        finalizeSessionProducers(session)
+        session.cleanupTimer?.invalidate()
+        session.cleanupTimer = nil
+        let endTime = session.endedAt ?? CACurrentMediaTime()
         activeSession = nil
         if isEnabled {
             scheduleAutoDisable()
@@ -265,6 +289,7 @@ final class DiagnosticCaptureController {
             origin: session.origin,
             missedEvents: session.missedEvents,
             missedDecisions: session.missedDecisions,
+            mouseButtonTapActive: (session.scope == .button || session.scope == .all) ? session.mouseButtonTapActive : nil,
             pidToBundleID: pidToBundleID
         )
         return .success(report)
@@ -322,11 +347,19 @@ final class DiagnosticCaptureController {
         scratchDecisions.removeAll(keepingCapacity: true)
     }
 
+    private func finalizeSessionProducers(_ session: ActiveCaptureSession) {
+        guard !session.isFinalized else { return }
+        session.isFinalized = true
+        session.endedAt = CACurrentMediaTime()
+        stopSessionProducers(session)
+        drainInto(session)
+    }
+
     private func stopSessionProducers(_ session: ActiveCaptureSession) {
         session.drainTimer?.invalidate()
         session.drainTimer = nil
-        session.safetyStopTimer?.invalidate()
-        session.safetyStopTimer = nil
+        session.captureEndTimer?.invalidate()
+        session.captureEndTimer = nil
         session.buttonTap?.stop()
         session.buttonTap = nil
         if trace === ScrollMonitorTrace.shared {
@@ -338,6 +371,8 @@ final class DiagnosticCaptureController {
 
     private func teardownActiveSession() {
         guard let session = activeSession else { return }
+        session.cleanupTimer?.invalidate()
+        session.cleanupTimer = nil
         stopSessionProducers(session)
         _ = trace.clearDiagnostic()
         activeSession = nil

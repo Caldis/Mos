@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import QuartzCore
 
 enum CLIDebugCommands {
 
@@ -299,14 +300,14 @@ enum CLIDebugCommands {
             signal(SIGTERM, previousTerm)
         }
 
-        let deadline = Date().addingTimeInterval(TimeInterval(seconds))
-        while Date() < deadline {
+        let deadline = CACurrentMediaTime() + TimeInterval(seconds)
+        while CACurrentMediaTime() < deadline {
             lock.lock()
             let stopped = interrupted
             lock.unlock()
             if stopped { return true }
-            let nextTick = min(deadline, Date().addingTimeInterval(0.05))
-            RunLoop.current.run(mode: .default, before: nextTick)
+            let remaining = max(0, deadline - CACurrentMediaTime())
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: min(0.05, remaining)))
         }
         lock.lock()
         let stopped = interrupted

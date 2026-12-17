@@ -24,7 +24,7 @@ final class DiagnosticsPrivacyTests: XCTestCase {
             XCTFail("doctor must fail while diagnostic capture is off")
         }
         if case let .failure(error) = controller.startCapture(seconds: 5, scope: .scroll, installMouseTap: false) {
-            XCTAssertTrue(error.message.contains("Mos Preferences -> General -> Agent Integration"))
+            XCTAssertTrue(error.message.contains("Show Me How"))
         } else {
             XCTFail("capture must fail while diagnostic capture is off")
         }
@@ -90,9 +90,9 @@ final class DiagnosticsPrivacyTests: XCTestCase {
             wheel3: 0
         ))
 
-        // 1. Only Monitor window active -> diagnostic buffer stays empty.
+        // 1. Only Monitor window active -> diagnostic buffer stays empty, recordCapture returns false.
         trace.setRecording(true, for: .monitorWindow)
-        trace.recordCapture(scrollEvent, route: .standard)
+        XCTAssertFalse(trace.recordCapture(scrollEvent, route: .standard))
         var diagEvents: [MonitorEvent] = []
         var diagDecisions: [ScrollDiagnosticDecisionSample] = []
         _ = trace.drainDiagnostic(into: &diagEvents, decisions: &diagDecisions)
@@ -103,8 +103,8 @@ final class DiagnosticsPrivacyTests: XCTestCase {
         XCTAssertEqual(monitorEvents.count, 1)
 
         // 2. Both active -> both receive independently without stealing each other's events.
-        trace.setRecording(true, for: .diagnosticCapture)
-        trace.recordCapture(scrollEvent, route: .standard)
+        trace.setRecording(true, for: .diagnosticCapture, diagnosticScope: .scroll)
+        XCTAssertTrue(trace.recordCapture(scrollEvent, route: .standard))
         trace.recordScrollDecision(.smoothed, targetPID: 1234, isAdapterRoute: false)
 
         _ = trace.drain(into: &monitorEvents)
@@ -207,7 +207,7 @@ final class DiagnosticsPrivacyTests: XCTestCase {
 
     func testKeyboardKeystrokesNeverEnterDiagnosticBufferOrCaptureReport() throws {
         let trace = ScrollMonitorTrace()
-        trace.setRecording(true, for: .diagnosticCapture)
+        trace.setRecording(true, for: .diagnosticCapture, diagnosticScope: .all)
 
         let keyDown = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x00, keyDown: true))
         let mouseDown = try XCTUnwrap(CGEvent(
@@ -398,5 +398,193 @@ final class DiagnosticsPrivacyTests: XCTestCase {
         XCTAssertEqual(offReply["ok"] as? Bool, true)
         XCTAssertFalse(DiagnosticCaptureController.shared.isEnabled)
         XCTAssertEqual(call("debugDoctor")["ok"] as? Bool, false)
+    }
+
+    // MARK: - Codex Review Regression Coverage
+
+    func testSanitizerClassifiesLegacyMouseCustomBinding() {
+        let legacyCustomMouse = ButtonBinding(
+            triggerEvent: RecordedEvent(type: .mouse, code: 3, modifiers: 0, deviceFilter: nil),
+            systemShortcutName: "custom::1006:0",
+            isEnabled: true
+        )
+        XCTAssertEqual(
+            DiagnosticSanitizer.sanitizeButtonBinding(legacyCustomMouse)["actionKind"] as? String,
+            "customMouse"
+        )
+    }
+
+    func testNegativeMouseButtonNumberDoesNotCrashButtonSnapshot() throws {
+        let mouseEvent = try XCTUnwrap(CGEvent(
+            mouseEventSource: nil,
+            mouseType: .otherMouseDown,
+            mouseCursorPosition: .zero,
+            mouseButton: .center
+        ))
+        mouseEvent.setIntegerValueField(.mouseEventButtonNumber, value: -18)
+        XCTAssertNil(MonitorEvent.ButtonSnapshot(mouseEvent))
+    }
+
+    func testTargetedButtonRecordingPreventsDuplicationAcrossConsumers() throws {
+        let trace = ScrollMonitorTrace()
+        trace.setRecording(true, for: .monitorWindow)
+        trace.setRecording(true, for: .diagnosticCapture, diagnosticScope: .all)
+
+        let mouseDown = try XCTUnwrap(CGEvent(
+            mouseEventSource: nil,
+            mouseType: .otherMouseDown,
+            mouseCursorPosition: .zero,
+            mouseButton: .center
+        ))
+        mouseDown.setIntegerValueField(.mouseEventButtonNumber, value: 3)
+
+        trace.recordButton(mouseDown, tap: .cgSessionEventTap, target: .monitorWindow)
+        trace.recordButton(mouseDown, tap: .cgSessionEventTap, target: .diagnosticCapture)
+
+        var monitorEvents: [MonitorEvent] = []
+        var diagEvents: [MonitorEvent] = []
+        var diagDecisions: [ScrollDiagnosticDecisionSample] = []
+        _ = trace.drain(into: &monitorEvents)
+        _ = trace.drainDiagnostic(into: &diagEvents, decisions: &diagDecisions)
+        XCTAssertEqual(monitorEvents.count, 1)
+        XCTAssertEqual(diagEvents.count, 1)
+    }
+
+    func testButtonScopeFiltersOutScrollEventsBeforeEvictingMouseButtons() throws {
+        let trace = ScrollMonitorTrace(pendingLimit: 4)
+        trace.setRecording(true, for: .diagnosticCapture, diagnosticScope: .button)
+
+        let scrollEvent = try XCTUnwrap(CGEvent(
+            scrollWheelEvent2Source: nil,
+            units: .pixel,
+            wheelCount: 1,
+            wheel1: -10,
+            wheel2: 0,
+            wheel3: 0
+        ))
+        for _ in 0..<10 {
+            XCTAssertFalse(trace.recordCapture(scrollEvent, route: .standard))
+            trace.recordFrame(y: -5, x: 0)
+            trace.recordScrollDecision(.smoothed, targetPID: 100, isAdapterRoute: false)
+        }
+
+        let mouseDown = try XCTUnwrap(CGEvent(
+            mouseEventSource: nil,
+            mouseType: .otherMouseDown,
+            mouseCursorPosition: .zero,
+            mouseButton: .center
+        ))
+        mouseDown.setIntegerValueField(.mouseEventButtonNumber, value: 4)
+        trace.recordButton(mouseDown, tap: .cgSessionEventTap, target: .diagnosticCapture)
+
+        var diagEvents: [MonitorEvent] = []
+        var diagDecisions: [ScrollDiagnosticDecisionSample] = []
+        let missed = trace.drainDiagnostic(into: &diagEvents, decisions: &diagDecisions)
+        XCTAssertEqual(missed.missedEvents, 0)
+        XCTAssertEqual(diagDecisions.count, 0)
+        XCTAssertEqual(diagEvents.count, 1)
+    }
+
+    func testEffectiveDeltaSignChangesScrollCountAndAdapterOverrideTargetPID() throws {
+        let origin: CFTimeInterval = 10.0
+        let foregroundPID: pid_t = 1111
+        let adapterPID: pid_t = 2222
+
+        func makeSubPointScroll(fixedY: Double, count: Int64) throws -> CGEvent {
+            let ev = try XCTUnwrap(CGEvent(
+                scrollWheelEvent2Source: nil,
+                units: .pixel,
+                wheelCount: 1,
+                wheel1: 0,
+                wheel2: 0,
+                wheel3: 0
+            ))
+            ev.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: 0.0)
+            ev.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: fixedY)
+            ev.setIntegerValueField(.scrollWheelEventScrollCount, value: count)
+            ev.setIntegerValueField(MonitorEvent.ScrollSnapshot.invertedField, value: 1)
+            ev.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(foregroundPID))
+            return ev
+        }
+
+        let e1 = try makeSubPointScroll(fixedY: 0.3, count: 2)
+        let e2 = try makeSubPointScroll(fixedY: -0.3, count: 0)
+
+        let s1 = MonitorEvent.ScrollSample(
+            stage: .captured,
+            delta: MonitorDelta(x: 0, y: 0),
+            fields: .init(e1),
+            captureTap: .cgSessionEventTap,
+            overrideTargetPID: adapterPID
+        )
+        let s2 = MonitorEvent.ScrollSample(
+            stage: .captured,
+            delta: MonitorDelta(x: 0, y: 0),
+            fields: .init(e2),
+            captureTap: .cgSessionEventTap,
+            overrideTargetPID: adapterPID
+        )
+
+        let report = DiagnosticSanitizer.buildCaptureReport(
+            events: [
+                MonitorEvent(id: 1, time: origin, recordedAt: Date(), payload: .scroll(s1)),
+                MonitorEvent(id: 2, time: origin + 0.02, recordedAt: Date(), payload: .scroll(s2)),
+            ],
+            decisions: [],
+            scope: .scroll,
+            requestedSeconds: 5,
+            actualDurationSeconds: 1.0,
+            origin: origin,
+            missedEvents: 0,
+            missedDecisions: 0,
+            pidToBundleID: { pid in
+                if pid == foregroundPID { return "com.private.ForegroundApp" }
+                if pid == adapterPID { return "com.apple.ScreenContinuity" }
+                return nil
+            }
+        )
+
+        let scroll = try XCTUnwrap(report["scroll"] as? [String: Any])
+        let captured = try XCTUnwrap(scroll["captured"] as? [String: Any])
+        XCTAssertEqual(captured["signChangesY"] as? Int, 1, "Fixed-point sign reversal must be detected when pointDelta is 0")
+        XCTAssertEqual(captured["nonZeroScrollCount"] as? Int, 1)
+        XCTAssertEqual(captured["invertedTrueCount"] as? Int, 2)
+        XCTAssertEqual(captured["targetAppBundleIDs"] as? [String], ["com.apple.ScreenContinuity"])
+
+        let json = String(data: try JSONSerialization.data(withJSONObject: report), encoding: .utf8)!
+        XCTAssertFalse(json.contains("ForegroundApp"), "Adapter capture must never leak unrelated foreground app")
+    }
+
+    func testCaptureWindowStopsProducersStrictlyAtRequestedDuration() throws {
+        let trace = ScrollMonitorTrace()
+        let controller = DiagnosticCaptureController(trace: trace, autoDisableInterval: 60)
+        controller.setEnabledFromUI(true)
+
+        guard case let .success(start) = controller.startCapture(seconds: 1, scope: .scroll, installMouseTap: false),
+              let sessionID = start["sessionId"] as? String else {
+            return XCTFail("Expected capture start to succeed")
+        }
+
+        let inWindow = try XCTUnwrap(CGEvent(
+            scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -10, wheel2: 0, wheel3: 0
+        ))
+        trace.recordCapture(inWindow, route: .standard)
+
+        // Let the 1s captureEndTimer fire on the main RunLoop.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.15))
+        XCTAssertFalse(controller.isCapturing, "Producers must stop right at requested duration")
+
+        // Post-window scroll event must NOT enter the finalized capture report.
+        let postWindow = try XCTUnwrap(CGEvent(
+            scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -20, wheel2: 0, wheel3: 0
+        ))
+        trace.recordCapture(postWindow, route: .standard)
+
+        guard case let .success(report) = controller.finishCapture(sessionID: sessionID),
+              let scroll = report["scroll"] as? [String: Any],
+              let captured = scroll["captured"] as? [String: Any] else {
+            return XCTFail("Expected finishCapture to return finalized report within grace period")
+        }
+        XCTAssertEqual(captured["count"] as? Int, 1, "Post-window event must not enter finalized report")
     }
 }

@@ -142,9 +142,7 @@ class ScrollCore: ScrollActionPort {
     /// 鼠标滚轮的翻转与平滑决策。返回 nil 表示原始事件已被平滑管线接管
     func handleScroll(_ event: CGEvent, route: ScrollRoute) -> Unmanaged<CGEvent>? {
         let isMonitoring = ScrollMonitorTrace.isRecording
-        if isMonitoring {
-            ScrollMonitorTrace.shared.recordCapture(event, route: route)
-        }
+            && ScrollMonitorTrace.shared.recordCapture(event, route: route)
         // 滚动事件
         let scrollEvent = ScrollEvent(with: event)
         let hasVerticalDelta = scrollEvent.Y.valid && scrollEvent.Y.usableValue != 0.0
@@ -344,12 +342,17 @@ class ScrollCore: ScrollActionPort {
         route: ScrollRoute
     ) {
         let isAdapter: Bool
+        let pid: pid_t
         switch route {
-        case .standard: isAdapter = false
-        case .adapter: isAdapter = true
+        case .standard:
+            isAdapter = false
+            pid = targetApplication?.processIdentifier
+                ?? pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
+        case .adapter(let adapterRoute):
+            // Session-tap targetPID belongs to the foreground app, not the background adapter window.
+            isAdapter = true
+            pid = adapterRoute.application.processIdentifier
         }
-        let pid = targetApplication?.processIdentifier
-            ?? pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
         ScrollMonitorTrace.shared.recordScrollDecision(decision, targetPID: pid, isAdapterRoute: isAdapter)
     }
     

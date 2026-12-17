@@ -59,6 +59,8 @@ struct MonitorEvent {
         var fields: ScrollSnapshot?
         var captureTap: CGEventTapLocation?
         var deliveryTarget: MonitorDeliveryTarget?
+        /// Authoritative target PID for adapter-routed captures (avoids foreground PID leakage on session tap).
+        var overrideTargetPID: pid_t?
     }
 
     /// A value snapshot taken at the tap or sender. CGEvent stays on the
@@ -139,10 +141,16 @@ struct MonitorEvent {
 
         init?(_ event: CGEvent) {
             if event.isKeyboardEvent || event.type == .flagsChanged {
-                input = .key(event.keyCode)
+                guard let keyCode = UInt16(exactly: event.getIntegerValueField(.keyboardEventKeycode)) else {
+                    return nil
+                }
+                input = .key(keyCode)
             } else if event.isMouseButtonEvent {
+                guard let buttonNumber = UInt16(exactly: event.getIntegerValueField(.mouseEventButtonNumber)) else {
+                    return nil
+                }
                 input = .mouse(
-                    number: event.mouseCode,
+                    number: buttonNumber,
                     eventNumber: event.getIntegerValueField(.mouseEventNumber),
                     clickCount: event.getIntegerValueField(.mouseEventClickState),
                     deltaX: event.getIntegerValueField(.mouseEventDeltaX),

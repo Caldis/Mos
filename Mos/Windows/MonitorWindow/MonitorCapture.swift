@@ -79,7 +79,7 @@ final class MonitorCapture {
                 event: Self.observedButtons,
                 handleBy: { _, type, event, _ in
                     if Self.observedButtons.containsEvent(type), ScrollMonitorTrace.isRecording {
-                        ScrollMonitorTrace.shared.recordButton(event, tap: Self.buttonTap)
+                        ScrollMonitorTrace.shared.recordButton(event, tap: Self.buttonTap, target: .monitorWindow)
                     }
                     return Unmanaged.passUnretained(event)
                 },

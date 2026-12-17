@@ -85,16 +85,19 @@ enum DiagnosticSanitizer {
 
     /// Sanitizes a ButtonBinding by dropping openTarget paths, scripts, URLs, and arguments.
     static func sanitizeButtonBinding(_ binding: ButtonBinding) -> [String: Any] {
+        let name = binding.systemShortcutName
         let actionKind: String
-        if binding.systemShortcutName == ButtonBinding.openTargetSentinel {
+        if name == ButtonBinding.openTargetSentinel {
             let targetKind = binding.openTarget?.kind.rawValue ?? "unknown"
             actionKind = "openTarget:\(targetKind)"
-        } else if binding.systemShortcutName.hasPrefix("custom::mouse:") {
-            actionKind = "customMouse"
-        } else if binding.systemShortcutName.hasPrefix("custom::") {
-            actionKind = "customKeyboard"
+        } else if name.hasPrefix("custom::") {
+            if let descriptor = ButtonBinding.normalizedCustomBindingDescriptor(from: name) {
+                actionKind = descriptor.type == .mouse ? "customMouse" : "customKeyboard"
+            } else {
+                actionKind = name.hasPrefix("custom::mouse:") ? "customMouse" : "customKeyboard"
+            }
         } else {
-            actionKind = binding.systemShortcutName
+            actionKind = name
         }
 
         return [
@@ -268,7 +271,8 @@ enum DiagnosticSanitizer {
                 "hotkeyTapRunning": ScrollCore.shared.hotkeyEventInterceptor?.isRunning() ?? false,
                 "mouseTapRunning": ScrollCore.shared.mouseEventInterceptor?.isRunning() ?? false,
                 "buttonCoreActive": ButtonCore.shared.isActive,
-                "buttonTapRunning": ButtonCore.shared.isTapRunning,
+                "buttonTapInstalled": ButtonCore.shared.isTapRunning,
+                "buttonTapRunning": ButtonCore.shared.dispatchInterceptor?.isRunning() ?? false,
                 "scrollAdapterStarted": ScrollAdapterCenter.shared.isStarted,
                 "scrollAdapterArmed": ScrollAdapterCenter.shared.isArmed,
                 "scrollAdapterGateOpen": ScrollAdapterCenter.shared.isGateOpen,
@@ -310,6 +314,7 @@ enum DiagnosticSanitizer {
         origin: CFTimeInterval,
         missedEvents: Int,
         missedDecisions: Int,
+        mouseButtonTapActive: Bool? = nil,
         pidToBundleID: (pid_t) -> String? = defaultBundleIDResolver
     ) -> [String: Any] {
         var pidCache: [pid_t: String] = [:]
@@ -333,6 +338,9 @@ enum DiagnosticSanitizer {
             "missedDecisions": missedDecisions,
             "privacyNotice": "Sanitized capture: relative timestamps, app bundle IDs only, no keystrokes, no window titles, no raw PIDs.",
         ]
+        if let mouseButtonTapActive, includeButton {
+            report["mouseButtonTapActive"] = mouseButtonTapActive
+        }
 
         if includeScroll {
             report["scroll"] = summarizeScroll(
@@ -360,13 +368,19 @@ enum DiagnosticSanitizer {
         var capturedSamples: [(time: CFTimeInterval, sample: MonitorEvent.ScrollSample)] = []
         var frameSamples: [(time: CFTimeInterval, sample: MonitorEvent.ScrollSample)] = []
         var postedSamples: [(time: CFTimeInterval, sample: MonitorEvent.ScrollSample)] = []
+        var timelineCandidates: [(time: CFTimeInterval, sample: MonitorEvent.ScrollSample)] = []
 
         for event in events {
             guard case let .scroll(sample) = event.payload else { continue }
             switch sample.stage {
-            case .captured: capturedSamples.append((event.time, sample))
-            case .frame: frameSamples.append((event.time, sample))
-            case .posted: postedSamples.append((event.time, sample))
+            case .captured:
+                capturedSamples.append((event.time, sample))
+                timelineCandidates.append((event.time, sample))
+            case .frame:
+                frameSamples.append((event.time, sample))
+            case .posted:
+                postedSamples.append((event.time, sample))
+                timelineCandidates.append((event.time, sample))
             }
         }
 
@@ -376,11 +390,13 @@ enum DiagnosticSanitizer {
             decisionCounts[item.decision.rawValue, default: 0] += 1
         }
 
-        // Captured stats
+        // Captured stats (use ScrollEvent's point -> fixed -> line fallback for effective sign/delta stats)
         var capContTrue = 0
         var capContFalse = 0
         var capNonZeroPhase = 0
         var capNonZeroMomentum = 0
+        var capNonZeroScrollCount = 0
+        var capInvertedTrue = 0
         var capPhaseCounts: [String: Int] = [:]
         var capMomentumCounts: [String: Int] = [:]
         var capTotalY = 0.0
@@ -390,6 +406,10 @@ enum DiagnosticSanitizer {
         var capMinLineY: Int64?
         var capMaxLineY: Int64?
         var capApps: Set<String> = []
+        var capEffectiveYs: [Double] = []
+        var capEffectiveXs: [Double] = []
+        capEffectiveYs.reserveCapacity(capturedSamples.count)
+        capEffectiveXs.reserveCapacity(capturedSamples.count)
 
         for (_, sample) in capturedSamples {
             capTotalY += sample.delta.y
@@ -397,15 +417,23 @@ enum DiagnosticSanitizer {
             capMinY = capMinY.map { min($0, sample.delta.y) } ?? sample.delta.y
             capMaxY = capMaxY.map { max($0, sample.delta.y) } ?? sample.delta.y
             if let fields = sample.fields {
+                capEffectiveYs.append(effectiveScrollDelta(point: sample.delta.y, fixed: fields.fixed.y, line: fields.lineY))
+                capEffectiveXs.append(effectiveScrollDelta(point: sample.delta.x, fixed: fields.fixed.x, line: fields.lineX))
                 if fields.continuous != 0 { capContTrue += 1 } else { capContFalse += 1 }
                 if fields.phase != 0 { capNonZeroPhase += 1 }
                 if fields.momentum != 0 { capNonZeroMomentum += 1 }
+                if fields.count != 0 { capNonZeroScrollCount += 1 }
+                if fields.inverted != 0 { capInvertedTrue += 1 }
                 capPhaseCounts[scrollPhaseName(fields.phase), default: 0] += 1
                 capMomentumCounts[momentumPhaseName(fields.momentum), default: 0] += 1
                 capMinLineY = capMinLineY.map { min($0, fields.lineY) } ?? fields.lineY
                 capMaxLineY = capMaxLineY.map { max($0, fields.lineY) } ?? fields.lineY
-                let appID = resolveApp(pid_t(fields.quartz.targetPID))
+                let targetPID = sample.overrideTargetPID ?? pid_t(fields.quartz.targetPID)
+                let appID = resolveApp(targetPID)
                 if appID != "<none>" { capApps.insert(appID) }
+            } else {
+                capEffectiveYs.append(sample.delta.y)
+                capEffectiveXs.append(sample.delta.x)
             }
         }
 
@@ -443,11 +471,19 @@ enum DiagnosticSanitizer {
             }
         }
 
-        // Compact bounded timeline (captured + posted; frames already summarized above)
-        var allTimeline: [[String: Any]] = []
-        for event in events {
-            guard case let .scroll(sample) = event.payload, sample.stage != .frame else { continue }
-            let tMs = round2(max(0, (event.time - origin) * 1000.0))
+        // Slice BEFORE constructing dictionaries to avoid O(N) main-thread allocation spikes.
+        let maxTimelineItems = 120
+        let timelineTotalCount = timelineCandidates.count
+        let timelineTruncated = timelineTotalCount > maxTimelineItems
+        let selectedTimeline: [(time: CFTimeInterval, sample: MonitorEvent.ScrollSample)]
+        if timelineTruncated {
+            selectedTimeline = Array(timelineCandidates.prefix(60)) + Array(timelineCandidates.suffix(60))
+        } else {
+            selectedTimeline = timelineCandidates
+        }
+
+        let boundedTimeline: [[String: Any]] = selectedTimeline.map { (time, sample) in
+            let tMs = round2(max(0, (time - origin) * 1000.0))
             var item: [String: Any] = [
                 "tMs": tMs,
                 "stage": sample.stage == .captured ? "captured" : "posted",
@@ -461,8 +497,11 @@ enum DiagnosticSanitizer {
                 item["continuous"] = fields.continuous != 0
                 item["phase"] = scrollPhaseName(fields.phase)
                 item["momentum"] = momentumPhaseName(fields.momentum)
+                item["scrollCount"] = fields.count
+                item["inverted"] = fields.inverted != 0
                 if sample.stage == .captured {
-                    item["app"] = resolveApp(pid_t(fields.quartz.targetPID))
+                    let targetPID = sample.overrideTargetPID ?? pid_t(fields.quartz.targetPID)
+                    item["app"] = resolveApp(targetPID)
                 }
             }
             if sample.stage == .posted, let target = sample.deliveryTarget {
@@ -471,21 +510,13 @@ enum DiagnosticSanitizer {
                 case .tap: item["targetKind"] = "tap"
                 }
             }
-            allTimeline.append(item)
+            return item
         }
 
-        let maxTimelineItems = 120
-        let boundedTimeline: [[String: Any]]
-        let timelineTruncated: Bool
-        if allTimeline.count > maxTimelineItems {
-            boundedTimeline = Array(allTimeline.prefix(60)) + Array(allTimeline.suffix(60))
-            timelineTruncated = true
-        } else {
-            boundedTimeline = allTimeline
-            timelineTruncated = false
-        }
-
-        let decisionTimelineAll: [[String: Any]] = decisions.map { item in
+        let selectedDecisions: [ScrollDiagnosticDecisionSample] = decisions.count > maxTimelineItems
+            ? Array(decisions.prefix(60)) + Array(decisions.suffix(60))
+            : decisions
+        let boundedDecisions: [[String: Any]] = selectedDecisions.map { item in
             [
                 "tMs": round2(max(0, (item.time - origin) * 1000.0)),
                 "decision": item.decision.rawValue,
@@ -493,9 +524,6 @@ enum DiagnosticSanitizer {
                 "app": resolveApp(item.targetPID),
             ]
         }
-        let boundedDecisions: [[String: Any]] = decisionTimelineAll.count > 120
-            ? Array(decisionTimelineAll.prefix(60)) + Array(decisionTimelineAll.suffix(60))
-            : decisionTimelineAll
 
         var capturedSummary: [String: Any] = [
             "count": capturedSamples.count,
@@ -503,10 +531,12 @@ enum DiagnosticSanitizer {
             "continuousFalseCount": capContFalse,
             "nonZeroPhaseCount": capNonZeroPhase,
             "nonZeroMomentumCount": capNonZeroMomentum,
+            "nonZeroScrollCount": capNonZeroScrollCount,
+            "invertedTrueCount": capInvertedTrue,
             "phaseCounts": capPhaseCounts,
             "momentumCounts": capMomentumCounts,
-            "signChangesY": countSignChanges(capturedSamples.map { $0.sample.delta.y }),
-            "signChangesX": countSignChanges(capturedSamples.map { $0.sample.delta.x }),
+            "signChangesY": countSignChanges(capEffectiveYs),
+            "signChangesX": countSignChanges(capEffectiveXs),
             "totalDeltaY": round2(capTotalY),
             "totalDeltaX": round2(capTotalX),
             "targetAppBundleIDs": Array(capApps.sorted().prefix(16)),
@@ -559,7 +589,7 @@ enum DiagnosticSanitizer {
             "posted": postedSummary,
             "decisionCounts": decisionCounts,
             "decisions": boundedDecisions,
-            "timelineTotalCount": allTimeline.count,
+            "timelineTotalCount": timelineTotalCount,
             "timelineTruncated": timelineTruncated,
             "timeline": boundedTimeline,
         ]
@@ -650,6 +680,13 @@ enum DiagnosticSanitizer {
         let clamped = max(0, min(1, q))
         let index = Int((Double(sorted.count - 1) * clamped).rounded())
         return sorted[index]
+    }
+
+    static func effectiveScrollDelta(point: Double, fixed: Double, line: Int64) -> Double {
+        if point != 0.0 { return point }
+        if fixed != 0.0 { return fixed }
+        if line != 0 { return Double(line) }
+        return 0.0
     }
 
     static func countSignChanges(_ values: [Double]) -> Int {
