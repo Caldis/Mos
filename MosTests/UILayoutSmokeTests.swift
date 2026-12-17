@@ -47,10 +47,15 @@ final class UILayoutSmokeTests: XCTestCase {
         }
     }
 
-    private func writePNG(_ view: NSView, window: NSWindow, name: String) throws {
+    private func writePNG(
+        _ view: NSView,
+        window: NSWindow,
+        name: String,
+        lightOnly: Bool = false
+    ) throws {
         try FileManager.default.createDirectory(at: renderDirectory, withIntermediateDirectories: true)
         var appearances: [(String, NSAppearance.Name)] = [("light", .aqua)]
-        if #available(macOS 10.14, *) {
+        if !lightOnly, #available(macOS 10.14, *) {
             appearances.insert(("dark", .darkAqua), at: 0)
         }
         for (suffix, appearanceName) in appearances {
@@ -107,6 +112,49 @@ final class UILayoutSmokeTests: XCTestCase {
         assertNoAmbiguity(in: view)
         assertNoCollapsedText(in: view)
         try writePNG(view, window: window, name: "cli-sheet")
+    }
+
+    func testCopyPreviewSheetsLayout() throws {
+        let savedProvider = CLIInstaller.executablePathProvider
+        defer { CLIInstaller.executablePathProvider = savedProvider }
+
+        let parent = CLIIntegrationViewController()
+
+        CLIInstaller.executablePathProvider = { "/Applications/Mos.app/Contents/MacOS/Mos" }
+        let commandSheet = parent.makeManualInstallCommandPreviewController()
+        XCTAssertEqual(commandSheet.contentText, CLIInstaller.manualInstallCommand)
+        let commandView = commandSheet.view
+        let commandWindow = layoutInWindow(commandView, width: 440)
+        defer { commandWindow.orderOut(nil) }
+        let commandHeight = commandView.fittingSize.height
+        XCTAssert((140...320).contains(commandHeight), "command preview sheet height \(commandHeight) out of sane range")
+        assertNoAmbiguity(in: commandView)
+        assertNoCollapsedText(in: commandView)
+        try writePNG(commandView, window: commandWindow, name: "cli-copy-command-sheet")
+
+        CLIInstaller.executablePathProvider = {
+            "/Users/example/Library/Developer/Xcode/DerivedData/Mos-abcdefghijklmnop/Build/Products/Debug/Mos Debug.app/Contents/MacOS/Mos Debug"
+        }
+        let longCommandSheet = parent.makeManualInstallCommandPreviewController()
+        let longCommandView = longCommandSheet.view
+        let longCommandWindow = layoutInWindow(longCommandView, width: 440)
+        defer { longCommandWindow.orderOut(nil) }
+        let longCommandHeight = longCommandView.fittingSize.height
+        XCTAssert((150...380).contains(longCommandHeight), "long command preview sheet height \(longCommandHeight) out of sane range")
+        assertNoAmbiguity(in: longCommandView)
+        assertNoCollapsedText(in: longCommandView)
+        try writePNG(longCommandView, window: longCommandWindow, name: "cli-copy-command-long-sheet")
+
+        let diagnosticSheet = parent.makeDiagnosticPromptPreviewController()
+        XCTAssertTrue(diagnosticSheet.contentText.contains("mos-cli"))
+        let diagnosticView = diagnosticSheet.view
+        let diagnosticWindow = layoutInWindow(diagnosticView, width: 440)
+        defer { diagnosticWindow.orderOut(nil) }
+        let diagnosticHeight = diagnosticView.fittingSize.height
+        XCTAssert((140...320).contains(diagnosticHeight), "diagnostic preview sheet height \(diagnosticHeight) out of sane range")
+        assertNoAmbiguity(in: diagnosticView)
+        assertNoCollapsedText(in: diagnosticView)
+        try writePNG(diagnosticView, window: diagnosticWindow, name: "cli-copy-diagnostic-sheet")
     }
 
     func testGeneralTabLayout() throws {
@@ -181,6 +229,128 @@ final class UILayoutSmokeTests: XCTestCase {
         assertNoAmbiguity(in: view)
         assertNoCollapsedText(in: view)
         try writePNG(view, window: window, name: "application-tab")
+    }
+
+    func testApplicationTabAllLocalesAlignmentAndRender() throws {
+        let savedApps = Options.shared.application.applications.allElements
+        defer {
+            Options.shared.withReadingLockForTests {
+                Options.shared.application.applications = EnhanceArray<Application>(
+                    withArray: savedApps,
+                    matchKey: "path",
+                    keyExtractor: { $0.path },
+                    uniqueKey: true,
+                    forObserver: { Options.shared.markChanged(.application) }
+                )
+            }
+        }
+
+        let app1 = Application(path: "/System/Applications/Calculator.app", scrollMode: .inherit, buttonMode: .inherit)
+        app1.displayName = "Calculator"
+        let app2 = Application(
+            path: "/Applications/Xcode.app",
+            scrollMode: .custom,
+            buttons: OPTIONS_BUTTONS_DEFAULT(binding: [
+                ButtonBinding(
+                    triggerEvent: RecordedEvent(type: .mouse, code: 3, modifiers: 0, deviceFilter: nil),
+                    systemShortcutName: "copy",
+                    isEnabled: true
+                ),
+            ]),
+            buttonMode: .custom
+        )
+        app2.displayName = "Xcode"
+        let app3 = Application(path: "/System/Applications/Utilities/Terminal.app", scrollMode: .disabled, buttonMode: .disabled)
+        app3.displayName = "Terminal"
+
+        Options.shared.withReadingLockForTests {
+            Options.shared.application.applications = EnhanceArray<Application>(
+                withArray: [app1, app2, app3],
+                matchKey: "path",
+                keyExtractor: { $0.path },
+                uniqueKey: true,
+                forObserver: { Options.shared.markChanged(.application) }
+            )
+        }
+
+        let appBundle = Bundle(for: PreferencesApplicationViewController.self)
+        let locales = appBundle.localizations.filter { $0 != "Base" }.sorted()
+        XCTAssertGreaterThanOrEqual(locales.count, 15, "expected all 15 compiled locales, got \(locales)")
+
+        let storyboard = NSStoryboard(name: "Main", bundle: appBundle)
+        guard let controller = storyboard.instantiateController(withIdentifier: PANEL_IDENTIFIER.application) as? PreferencesApplicationViewController else {
+            return XCTFail("cannot instantiate application scene")
+        }
+        let view = controller.view
+        controller.viewWillAppear()
+        let window = layoutInWindow(view, width: 450)
+        defer { window.orderOut(nil) }
+
+        for locale in locales {
+            guard let lprojPath = appBundle.path(forResource: locale, ofType: "lproj"),
+                  let localeBundle = Bundle(path: lprojPath) else {
+                XCTFail("missing lproj bundle for \(locale)")
+                continue
+            }
+            let appTitle = localeBundle.localizedString(forKey: "89F-B4-NIY.title", value: "Application", table: "Main")
+            let allowlistTitle = localeBundle.localizedString(forKey: "Ksp-g1-48g.title", value: "Allow list Mode", table: "Main")
+            let scrollTitle = localeBundle.localizedString(forKey: "app_column_scrolling", value: "Scrolling", table: "Localizable")
+            let buttonsTitle = localeBundle.localizedString(forKey: "app_column_buttons", value: "Buttons", table: "Localizable")
+
+            controller.allowlistModeCheckBox.title = allowlistTitle
+            controller.applyLocalizedHeaderTitlesForTests(
+                application: appTitle,
+                scrolling: scrollTitle,
+                buttons: buttonsTitle
+            )
+            controller.tableView.reloadData()
+            view.layoutSubtreeIfNeeded()
+            controller.viewDidLayout()
+            view.layoutSubtreeIfNeeded()
+
+            assertNoAmbiguity(in: view)
+            assertNoCollapsedText(in: view)
+
+            let labels = controller.headerLabelsForTests
+            guard let appLabel = labels.application,
+                  let scrollLabel = labels.scrolling,
+                  let buttonsLabel = labels.buttons,
+                  let scrollCell = controller.tableView.view(atColumn: 1, row: 0, makeIfNecessary: true) as? NSTableCellView,
+                  let buttonsCell = controller.tableView.view(atColumn: 2, row: 0, makeIfNecessary: true) as? NSTableCellView,
+                  let scrollButton = scrollCell.subviews.first(where: { $0 is NSButton }),
+                  let buttonsButton = buttonsCell.subviews.first(where: { $0 is NSButton }) else {
+                XCTFail("missing header labels or row buttons for \(locale)")
+                continue
+            }
+
+            let appFrame = appLabel.convert(appLabel.bounds, to: nil)
+            let scrollHeaderFrame = scrollLabel.convert(scrollLabel.bounds, to: nil)
+            let buttonsHeaderFrame = buttonsLabel.convert(buttonsLabel.bounds, to: nil)
+            let scrollIconFrame = scrollButton.convert(scrollButton.bounds, to: nil)
+            let buttonsIconFrame = buttonsButton.convert(buttonsButton.bounds, to: nil)
+
+            let scrollDelta = scrollHeaderFrame.midX - scrollIconFrame.midX
+            let buttonsDelta = buttonsHeaderFrame.midX - buttonsIconFrame.midX
+            let headerGap = buttonsHeaderFrame.minX - scrollHeaderFrame.maxX
+            let leftGap = scrollHeaderFrame.minX - appFrame.maxX
+            let rightMargin = 450.0 - buttonsHeaderFrame.maxX
+            let colW = controller.tableView.tableColumns[1].width
+
+            print(String(
+                format: "[AppColumnsI18n] locale=%@ colW=%.0f scroll='%@'(%.0f) btn='%@'(%.0f) scrollDelta=%.2f btnDelta=%.2f gap=%.1f leftGap=%.1f rightMargin=%.1f",
+                locale, colW, scrollTitle, scrollHeaderFrame.width, buttonsTitle, buttonsHeaderFrame.width,
+                scrollDelta, buttonsDelta, headerGap, leftGap, rightMargin
+            ))
+
+            XCTAssertLessThanOrEqual(abs(scrollDelta), 1.0, "\(locale): scrolling header center (\(scrollHeaderFrame.midX)) misaligned with icon center (\(scrollIconFrame.midX))")
+            XCTAssertLessThanOrEqual(abs(buttonsDelta), 1.0, "\(locale): buttons header center (\(buttonsHeaderFrame.midX)) misaligned with icon center (\(buttonsIconFrame.midX))")
+            XCTAssertLessThanOrEqual(buttonsIconFrame.maxX, 450.0, "\(locale): buttons icon clipped outside 450pt viewport (\(buttonsIconFrame.maxX))")
+            XCTAssertGreaterThanOrEqual(headerGap, 5.5, "\(locale): headers too close (gap=\(headerGap))")
+            XCTAssertGreaterThanOrEqual(leftGap, 8.0, "\(locale): scrolling header too close to application header (leftGap=\(leftGap))")
+            XCTAssertGreaterThanOrEqual(rightMargin, 7.0, "\(locale): buttons header too close to right edge (rightMargin=\(rightMargin))")
+
+            try writePNG(view, window: window, name: "application-tab-locale-\(locale)", lightOnly: true)
+        }
     }
 
     func testPerAppButtonsPopoversLayout() throws {

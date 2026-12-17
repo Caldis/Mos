@@ -34,9 +34,7 @@ class CLIIntegrationViewController: NSViewController {
     private let diagnosticStatusLabel = NSTextField(labelWithString: "")
     private let copyDiagnosticPromptButton = NSButton(title: "", target: nil, action: nil)
     private var skillRows: [SkillRowControls] = []
-    private var copyCommandResetTimer: Timer?
     private var copyPromptResetTimer: Timer?
-    private var copyDiagnosticPromptResetTimer: Timer?
     private var diagnosticStateObserver: NSObjectProtocol?
 
     /// agent-facing prompt: 固定英文, 不本地化 (与 CLI 英文策略一致)
@@ -56,10 +54,18 @@ class CLIIntegrationViewController: NSViewController {
         )
     }
 
+    private var diagnoseCapabilityItem: CapabilityItem {
+        CapabilityItem(
+            symbol: "stethoscope",
+            fallbackGlyph: "◎",
+            title: NSLocalizedString("Inspect & Diagnose", comment: "Capability card title: inspect and diagnose"),
+            detail: NSLocalizedString("Diagnose issues and draft bug reports", comment: "Capability card detail: inspect and diagnose"),
+            prompt: diagnosticPrompt
+        )
+    }
+
     deinit {
-        copyCommandResetTimer?.invalidate()
         copyPromptResetTimer?.invalidate()
-        copyDiagnosticPromptResetTimer?.invalidate()
         if let observer = diagnosticStateObserver {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -391,13 +397,7 @@ class CLIIntegrationViewController: NSViewController {
     }
 
     @objc private func copyCommandClick(_ sender: NSButton) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(CLIInstaller.manualInstallCommand, forType: .string)
-        copyCommandButton.title = NSLocalizedString("Copied", comment: "")
-        copyCommandResetTimer?.invalidate()
-        copyCommandResetTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
-            self?.copyCommandButton.title = NSLocalizedString("Copy Manual Install Command", comment: "Copy manual CLI install command button")
-        }
+        presentAsSheet(makeManualInstallCommandPreviewController())
     }
 
     @objc private func copyPromptClick(_ sender: NSButton) {
@@ -416,16 +416,7 @@ class CLIIntegrationViewController: NSViewController {
     }
 
     @objc private func copyDiagnosticPromptClick(_ sender: NSButton) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(diagnosticPrompt, forType: .string)
-        copyDiagnosticPromptButton.title = NSLocalizedString("Copied", comment: "")
-        copyDiagnosticPromptResetTimer?.invalidate()
-        copyDiagnosticPromptResetTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
-            self?.copyDiagnosticPromptButton.title = NSLocalizedString(
-                "Copy Report Prompt",
-                comment: "Copy short localized troubleshooting prompt button"
-            )
-        }
+        presentAsSheet(makeDiagnosticPromptPreviewController())
     }
 
     @objc private func doneClick(_ sender: NSButton) {
@@ -465,13 +456,7 @@ class CLIIntegrationViewController: NSViewController {
                 detail: NSLocalizedString("Export or import full settings across Macs", comment: "Capability card detail: sync and backup"),
                 prompt: NSLocalizedString("Use mos to export my full Mos configuration (global settings and per-app exceptions) to a JSON file on my Desktop, and tell me how to import it on another Mac.", comment: "Recommended prompt: sync and backup")
             ),
-            CapabilityItem(
-                symbol: "stethoscope",
-                fallbackGlyph: "◎",
-                title: NSLocalizedString("Inspect & Diagnose", comment: "Capability card title: inspect and diagnose"),
-                detail: NSLocalizedString("Diagnose issues and draft bug reports", comment: "Capability card detail: inspect and diagnose"),
-                prompt: diagnosticPrompt
-            ),
+            diagnoseCapabilityItem,
         ]
 
         let tileViews = items.map { makeCapabilityTile($0) }
@@ -549,14 +534,36 @@ class CLIIntegrationViewController: NSViewController {
         return tile
     }
 
-    private func presentCapabilityPrompt(_ item: CapabilityItem) {
-        let controller = CapabilityPromptSheetController(
+    func makeManualInstallCommandPreviewController() -> CopyPreviewSheetController {
+        CopyPreviewSheetController(
+            symbol: "terminal",
+            fallbackGlyph: ">_",
+            title: NSLocalizedString("Manual Install Command", comment: "Manual CLI install command preview sheet title"),
+            subtitle: NSLocalizedString(
+                "Copy this command and run it in Terminal",
+                comment: "Manual CLI install command preview sheet subtitle"
+            ),
+            content: CLIInstaller.manualInstallCommand,
+            copyButtonTitle: NSLocalizedString("Copy Command", comment: "Copy shell command button in preview sheet"),
+            isMonospace: true
+        )
+    }
+
+    func makeDiagnosticPromptPreviewController() -> CopyPreviewSheetController {
+        makeCapabilityPreviewController(for: diagnoseCapabilityItem)
+    }
+
+    private func makeCapabilityPreviewController(for item: CapabilityItem) -> CopyPreviewSheetController {
+        CopyPreviewSheetController(
             symbol: item.symbol,
             fallbackGlyph: item.fallbackGlyph,
-            capabilityTitle: item.title,
-            prompt: item.prompt
+            title: item.title,
+            content: item.prompt
         )
-        presentAsSheet(controller)
+    }
+
+    private func presentCapabilityPrompt(_ item: CapabilityItem) {
+        presentAsSheet(makeCapabilityPreviewController(for: item))
     }
 
     private func makeSkillRow(for target: CLISkillCommand.AgentTarget, tag: Int) -> (NSView, SkillRowControls) {
@@ -702,21 +709,38 @@ private final class CapabilityTileView: NSView {
     }
 }
 
-// MARK: - 用例推荐 Prompt 弹窗
+// MARK: - 指令 / 命令预览复制弹窗
 
-private final class CapabilityPromptSheetController: NSViewController {
+final class CopyPreviewSheetController: NSViewController {
     private let symbol: String
     private let fallbackGlyph: String
-    private let capabilityTitle: String
-    private let prompt: String
+    let sheetTitle: String
+    let subtitleText: String
+    let contentText: String
+    let copyButtonTitle: String
+    private let isMonospace: Bool
     private let copyButton = NSButton(title: "", target: nil, action: nil)
     private var copyResetTimer: Timer?
 
-    init(symbol: String, fallbackGlyph: String, capabilityTitle: String, prompt: String) {
+    init(
+        symbol: String,
+        fallbackGlyph: String,
+        title: String,
+        subtitle: String = NSLocalizedString(
+            "Copy this prompt and send it to your AI agent",
+            comment: "Capability prompt sheet subtitle"
+        ),
+        content: String,
+        copyButtonTitle: String = NSLocalizedString("Copy Prompt", comment: ""),
+        isMonospace: Bool = false
+    ) {
         self.symbol = symbol
         self.fallbackGlyph = fallbackGlyph
-        self.capabilityTitle = capabilityTitle
-        self.prompt = prompt
+        self.sheetTitle = title
+        self.subtitleText = subtitle
+        self.contentText = content
+        self.copyButtonTitle = copyButtonTitle
+        self.isMonospace = isMonospace
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -746,45 +770,54 @@ private final class CapabilityPromptSheetController: NSViewController {
             let glyph = NSTextField(labelWithString: fallbackGlyph)
             glyph.font = NSFont.systemFont(ofSize: 15, weight: .medium)
             glyph.textColor = .systemBlue
+            glyph.setContentHuggingPriority(.required, for: .horizontal)
             iconView = glyph
         }
 
-        let titleLabel = NSTextField(labelWithString: capabilityTitle)
+        let titleLabel = NSTextField(labelWithString: sheetTitle)
         titleLabel.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentHuggingPriority(.init(1), for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let headerRow = NSStackView(views: [iconView, titleLabel])
         headerRow.orientation = .horizontal
         headerRow.alignment = .centerY
         headerRow.spacing = 8
 
-        let subtitle = NSTextField(wrappingLabelWithString: NSLocalizedString(
-            "Copy this prompt and send it to your AI agent",
-            comment: "Capability prompt sheet subtitle"
-        ))
+        let subtitle = NSTextField(wrappingLabelWithString: subtitleText)
         subtitle.font = NSFont.systemFont(ofSize: 12)
         subtitle.textColor = .secondaryLabelColor
         subtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let promptLabel = NSTextField(wrappingLabelWithString: prompt)
-        promptLabel.font = NSFont.systemFont(ofSize: 12)
-        promptLabel.textColor = .labelColor
-        promptLabel.isSelectable = true
-        promptLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        promptLabel.translatesAutoresizingMaskIntoConstraints = false
+        let contentLabel = NSTextField(wrappingLabelWithString: contentText)
+        if isMonospace {
+            if #available(macOS 10.15, *) {
+                contentLabel.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+            } else {
+                contentLabel.font = NSFont.userFixedPitchFont(ofSize: 12) ?? NSFont.systemFont(ofSize: 12)
+            }
+        } else {
+            contentLabel.font = NSFont.systemFont(ofSize: 12)
+        }
+        contentLabel.textColor = .labelColor
+        contentLabel.isSelectable = true
+        contentLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        contentLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let promptBox = NSBox()
-        promptBox.titlePosition = .noTitle
-        promptBox.contentViewMargins = .zero
-        let host = promptBox.contentView ?? promptBox
-        host.addSubview(promptLabel)
+        let contentBox = NSBox()
+        contentBox.titlePosition = .noTitle
+        contentBox.contentViewMargins = .zero
+        let host = contentBox.contentView ?? contentBox
+        host.addSubview(contentLabel)
         NSLayoutConstraint.activate([
-            promptLabel.topAnchor.constraint(equalTo: host.topAnchor, constant: 12),
-            promptLabel.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 14),
-            promptLabel.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -14),
-            promptLabel.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -12),
+            contentLabel.topAnchor.constraint(equalTo: host.topAnchor, constant: 12),
+            contentLabel.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 14),
+            contentLabel.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -14),
+            contentLabel.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -12),
         ])
 
-        copyButton.title = NSLocalizedString("Copy Prompt", comment: "")
+        copyButton.title = copyButtonTitle
         copyButton.target = self
         copyButton.action = #selector(copyClick)
         copyButton.bezelStyle = .rounded
@@ -806,7 +839,7 @@ private final class CapabilityPromptSheetController: NSViewController {
         footerRow.alignment = .centerY
         footerRow.spacing = 8
 
-        let stack = NSStackView(views: [headerRow, subtitle, promptBox, footerRow])
+        let stack = NSStackView(views: [headerRow, subtitle, contentBox, footerRow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -819,8 +852,9 @@ private final class CapabilityPromptSheetController: NSViewController {
             stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
             stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -18),
             container.widthAnchor.constraint(equalToConstant: 440),
+            headerRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             subtitle.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            promptBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            contentBox.widthAnchor.constraint(equalTo: stack.widthAnchor),
             footerRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
         view = container
@@ -828,11 +862,12 @@ private final class CapabilityPromptSheetController: NSViewController {
 
     @objc private func copyClick(_ sender: NSButton) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(prompt, forType: .string)
+        NSPasteboard.general.setString(contentText, forType: .string)
         copyButton.title = NSLocalizedString("Copied", comment: "")
         copyResetTimer?.invalidate()
         copyResetTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
-            self?.copyButton.title = NSLocalizedString("Copy Prompt", comment: "")
+            guard let self = self else { return }
+            self.copyButton.title = self.copyButtonTitle
         }
     }
 

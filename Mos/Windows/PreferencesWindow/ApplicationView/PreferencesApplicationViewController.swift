@@ -27,6 +27,13 @@ class PreferencesApplicationViewController: NSViewController {
     @IBOutlet weak var runningAndInstalledManuItem: NSMenuItem!
     private var runningAndInstalledMenuChildrenContainer: NSMenu!
     @IBOutlet weak var manuallySelectFromFinderMenuItem: NSMenuItem!
+    // 表头动态列对齐引用
+    private weak var headerInnerView: NSView?
+    private weak var applicationHeaderLabel: NSTextField?
+    private weak var scrollingHeaderLabel: NSTextField?
+    private weak var buttonsHeaderLabel: NSTextField?
+    private var scrollingHeaderCenterXConstraint: NSLayoutConstraint?
+    private var buttonsHeaderCenterXConstraint: NSLayoutConstraint?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -69,8 +76,9 @@ class PreferencesApplicationViewController: NSViewController {
     }
     override func viewDidLayout() {
         super.viewDidLayout()
-        // 重新计算表格尺寸
+        // 重新计算表格尺寸并同步表头与列图标中心对齐
         tableView.tile()
+        syncHeaderLabelPositions()
     }
     
     // 主添加按钮
@@ -145,18 +153,29 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
         static let buttonsCell = "buttonsCell"
     }
 
+    private static let baseActionColumnWidth: CGFloat = 56
+    private static let minActionColumnHeaderGap: CGFloat = 6
+    private static let minActionColumnTrailingMargin: CGFloat = 8
+
+    static func computeActionColumnWidth(
+        scrollingTitleWidth: CGFloat,
+        buttonsTitleWidth: CGFloat,
+        insetMargin: CGFloat
+    ) -> CGFloat {
+        let minForGap = ceil((scrollingTitleWidth + buttonsTitleWidth) / 2.0 + minActionColumnHeaderGap)
+        let minForRightEdge = ceil(buttonsTitleWidth - 2.0 * (insetMargin - minActionColumnTrailingMargin))
+        return max(baseActionColumnWidth, minForGap, minForRightEdge)
+    }
+
     private func configureButtonsColumnAndHeader() {
         let buttonsIdentifier = NSUserInterfaceItemIdentifier(CellIdentifiers.buttonsCell)
+        if let scrollCol = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(CellIdentifiers.scrollingCell)) {
+            scrollCol.minWidth = 44
+        }
         if tableView.tableColumn(withIdentifier: buttonsIdentifier) == nil {
-            if let appCol = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(CellIdentifiers.applicationCell)) {
-                appCol.width = 258
-            }
-            if let scrollCol = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(CellIdentifiers.scrollingCell)) {
-                scrollCol.width = 80
-            }
             let buttonsCol = NSTableColumn(identifier: buttonsIdentifier)
-            buttonsCol.width = 80
-            buttonsCol.minWidth = 60
+            buttonsCol.width = Self.baseActionColumnWidth
+            buttonsCol.minWidth = 44
             buttonsCol.maxWidth = 120
             buttonsCol.resizingMask = []
             buttonsCol.title = NSLocalizedString("app_column_buttons", comment: "Application table column header: Buttons")
@@ -170,14 +189,17 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
         let headerLabels = innerHeader.subviews.compactMap { $0 as? NSTextField }
         guard headerLabels.count == 2 else { return }
         let sortedLabels = headerLabels.sorted { $0.frame.minX < $1.frame.minX }
+        let applicationLabel = sortedLabels[0]
         let scrollingLabel = sortedLabels[1]
+        scrollingLabel.stringValue = NSLocalizedString("app_column_scrolling", comment: "Application table column header: Scrolling")
+        scrollingLabel.alignment = .center
 
-        // 调整 Scrolling 标签的 centerX 偏移至列 2 中心 (274 + 40 - 225 = 89)
         for constraint in innerHeader.constraints {
             if (constraint.firstItem as? NSView) === scrollingLabel,
                constraint.firstAttribute == .centerX,
                constraint.secondAttribute == .centerX {
-                constraint.constant = 89
+                scrollingHeaderCenterXConstraint = constraint
+                break
             }
         }
 
@@ -190,15 +212,113 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
         buttonsLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         innerHeader.addSubview(buttonsLabel)
 
-        let buttonsCenterX = buttonsLabel.centerXAnchor.constraint(equalTo: innerHeader.centerXAnchor, constant: 169)
+        let buttonsCenterX = buttonsLabel.centerXAnchor.constraint(equalTo: innerHeader.centerXAnchor, constant: 181)
         buttonsCenterX.priority = .defaultHigh
+        buttonsHeaderCenterXConstraint = buttonsCenterX
         NSLayoutConstraint.activate([
             buttonsLabel.centerYAnchor.constraint(equalTo: innerHeader.centerYAnchor),
             buttonsCenterX,
-            buttonsLabel.leadingAnchor.constraint(greaterThanOrEqualTo: scrollingLabel.trailingAnchor, constant: 8),
-            buttonsLabel.trailingAnchor.constraint(lessThanOrEqualTo: innerHeader.trailingAnchor, constant: -8),
+            buttonsLabel.leadingAnchor.constraint(greaterThanOrEqualTo: scrollingLabel.trailingAnchor, constant: Self.minActionColumnHeaderGap),
+            buttonsLabel.trailingAnchor.constraint(lessThanOrEqualTo: innerHeader.trailingAnchor, constant: -Self.minActionColumnTrailingMargin),
         ])
+
+        headerInnerView = innerHeader
+        applicationHeaderLabel = applicationLabel
+        scrollingHeaderLabel = scrollingLabel
+        buttonsHeaderLabel = buttonsLabel
+
+        applyActionColumnLayout()
     }
+
+    private func applyActionColumnLayout() {
+        guard let scrollingLabel = scrollingHeaderLabel,
+              let buttonsLabel = buttonsHeaderLabel else {
+            return
+        }
+        let insetMargin: CGFloat
+        if #available(macOS 11.0, *) {
+            insetMargin = 16
+        } else {
+            insetMargin = 0
+        }
+        let actionColWidth = Self.computeActionColumnWidth(
+            scrollingTitleWidth: ceil(scrollingLabel.fittingSize.width),
+            buttonsTitleWidth: ceil(buttonsLabel.fittingSize.width),
+            insetMargin: insetMargin
+        )
+        let viewportWidth: CGFloat
+        if let clipWidth = tableView.enclosingScrollView?.contentView.bounds.width, clipWidth > 0 {
+            viewportWidth = clipWidth
+        } else if let headerWidth = headerInnerView?.bounds.width, headerWidth > 0 {
+            viewportWidth = headerWidth
+        } else {
+            viewportWidth = 450
+        }
+        let totalColumnsWidth = viewportWidth - insetMargin * 2
+        if let appCol = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(CellIdentifiers.applicationCell)) {
+            appCol.width = max(120, totalColumnsWidth - actionColWidth * 2)
+        }
+        if let scrollCol = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(CellIdentifiers.scrollingCell)) {
+            scrollCol.width = actionColWidth
+        }
+        if let buttonsCol = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(CellIdentifiers.buttonsCell)) {
+            buttonsCol.width = actionColWidth
+        }
+        tableView.tile()
+        syncHeaderLabelPositions()
+    }
+
+    private func columnCellCenterX(at columnIndex: Int) -> CGFloat? {
+        guard columnIndex >= 0, columnIndex < tableView.numberOfColumns else { return nil }
+        if tableView.numberOfRows > 0 {
+            let cellRect = tableView.frameOfCell(atColumn: columnIndex, row: 0)
+            if cellRect.width > 0 {
+                return cellRect.midX
+            }
+        }
+        let colRect = tableView.rect(ofColumn: columnIndex)
+        guard colRect.width > 0 else { return nil }
+        let colWidth = tableView.tableColumns[columnIndex].width
+        // On macOS 11+ inset tables, rect(ofColumn:) on the last column includes
+        // trailing inset padding outside the cell view frame.
+        if columnIndex == tableView.numberOfColumns - 1, colRect.width > colWidth {
+            return colRect.minX + colWidth / 2.0
+        }
+        return colRect.midX
+    }
+
+    private func syncHeaderLabelPositions() {
+        guard let innerHeader = headerInnerView,
+              let scrollCenterX = columnCellCenterX(at: 1),
+              let buttonsCenterX = columnCellCenterX(at: 2) else {
+            return
+        }
+        let headerMidX = innerHeader.bounds.width > 0 ? innerHeader.bounds.midX : 225
+        let scrollCenterXInHeader: CGFloat
+        let buttonsCenterXInHeader: CGFloat
+        if tableView.window != nil, innerHeader.window != nil {
+            scrollCenterXInHeader = innerHeader.convert(NSPoint(x: scrollCenterX, y: 0), from: tableView).x
+            buttonsCenterXInHeader = innerHeader.convert(NSPoint(x: buttonsCenterX, y: 0), from: tableView).x
+        } else {
+            scrollCenterXInHeader = scrollCenterX
+            buttonsCenterXInHeader = buttonsCenterX
+        }
+        scrollingHeaderCenterXConstraint?.constant = scrollCenterXInHeader - headerMidX
+        buttonsHeaderCenterXConstraint?.constant = buttonsCenterXInHeader - headerMidX
+    }
+
+    #if DEBUG
+    func applyLocalizedHeaderTitlesForTests(application: String, scrolling: String, buttons: String) {
+        applicationHeaderLabel?.stringValue = application
+        scrollingHeaderLabel?.stringValue = scrolling
+        buttonsHeaderLabel?.stringValue = buttons
+        applyActionColumnLayout()
+    }
+
+    var headerLabelsForTests: (application: NSTextField?, scrolling: NSTextField?, buttons: NSTextField?) {
+        (applicationHeaderLabel, scrollingHeaderLabel, buttonsHeaderLabel)
+    }
+    #endif
 
     // 切换无数据显示
     func toggleNoDataHint() {
@@ -297,7 +417,8 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
         if let existing = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView {
             return existing
         }
-        let cell = NSTableCellView(frame: NSRect(x: 0, y: 0, width: 80, height: 30))
+        let initialWidth = tableView.tableColumn(withIdentifier: identifier)?.width ?? Self.baseActionColumnWidth
+        let cell = NSTableCellView(frame: NSRect(x: 0, y: 0, width: initialWidth, height: 30))
         cell.identifier = identifier
         let button = NSButton(frame: .zero)
         button.translatesAutoresizingMaskIntoConstraints = false
