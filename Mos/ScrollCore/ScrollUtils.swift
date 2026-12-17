@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import Darwin
 import QuartzCore
 
 class ScrollUtils {
@@ -168,31 +169,59 @@ class ScrollUtils {
     // 远程桌面事件检测缓存
     private var lastSourcePID: pid_t = 0
     private var lastSourceIsRemoteControl: Bool = false
+#if DEBUG
+    var remoteSourceResolverForTests: ((pid_t) -> Bool)?
+
+    func resetRemoteSourceCacheForTests() {
+        lastSourcePID = 0
+        lastSourceIsRemoteControl = false
+    }
+#endif
+
+    static func isRemoteControlProcess(bundleIdentifier: String?, executablePath: String?) -> Bool {
+        if let path = executablePath {
+            for keyword in REMOTE_CONTROL_APPLICATION.executableKeywords {
+                if path.contains(keyword) {
+                    return true
+                }
+            }
+        }
+        if let bundleId = bundleIdentifier {
+            return REMOTE_CONTROL_APPLICATION.bundleIdentifiers.contains(bundleId)
+        }
+        return false
+    }
+
+    private static func resolveExecutablePath(for pid: pid_t, runningApp: NSRunningApplication?) -> String? {
+        if let path = runningApp?.executableURL?.path, !path.isEmpty {
+            return path
+        }
+        // 非 GUI 辅助进程/守护进程（如 UURemoteServer、UURemoteService、screensharingd）可能无 NSRunningApplication 或 executableURL
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        return String(cString: buffer)
+    }
 
     /// 检测事件来源是否为远程桌面应用
     func isFromRemoteApplication(_ event: CGEvent) -> Bool {
         let sourcePID = pid_t(event.getIntegerValueField(.eventSourceUnixProcessID))
         if sourcePID == 0 { return false }
 
+#if DEBUG
+        if let resolver = remoteSourceResolverForTests {
+            return resolver(sourcePID)
+        }
+#endif
+
         if sourcePID != lastSourcePID {
             lastSourcePID = sourcePID
-            lastSourceIsRemoteControl = false
-
-            if let app = NSRunningApplication(processIdentifier: sourcePID) {
-                // 检查可执行文件路径（系统守护进程）
-                if let path = app.executableURL?.path {
-                    for keyword in REMOTE_CONTROL_APPLICATION.executableKeywords {
-                        if path.contains(keyword) {
-                            lastSourceIsRemoteControl = true
-                            break
-                        }
-                    }
-                }
-                // 检查 Bundle Identifier（第三方应用）
-                if !lastSourceIsRemoteControl, let bundleId = app.bundleIdentifier {
-                    lastSourceIsRemoteControl = REMOTE_CONTROL_APPLICATION.bundleIdentifiers.contains(bundleId)
-                }
-            }
+            let app = NSRunningApplication(processIdentifier: sourcePID)
+            let path = Self.resolveExecutablePath(for: sourcePID, runningApp: app)
+            lastSourceIsRemoteControl = Self.isRemoteControlProcess(
+                bundleIdentifier: app?.bundleIdentifier,
+                executablePath: path
+            )
         }
         return lastSourceIsRemoteControl
     }
