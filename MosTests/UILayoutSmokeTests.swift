@@ -108,10 +108,124 @@ final class UILayoutSmokeTests: XCTestCase {
         let window = layoutInWindow(view, width: 520)
         defer { window.orderOut(nil) }
         let height = view.fittingSize.height
-        XCTAssert((320...900).contains(height), "sheet height \(height) out of sane range")
+        XCTAssert((320...560).contains(height), "compact CLI integration sheet height \(height) out of sane range")
+        if #available(macOS 11.0, *) {
+            for copyButton in controller.copyButtonsForTests {
+                XCTAssertNotNil(copyButton.image, "copy button '\(copyButton.title)' should display an SF Symbol icon on macOS 11+")
+            }
+        }
         assertNoAmbiguity(in: view)
         assertNoCollapsedText(in: view)
         try writePNG(view, window: window, name: "cli-sheet")
+    }
+
+    func testAgentSkillsSheetLayoutAndSummary() throws {
+        let savedHome = CLISkillCommand.homeDirectoryProvider
+        let savedApps = CLISkillCommand.applicationsDirectoryProvider
+        let savedBins = CLISkillCommand.binarySearchDirectoriesProvider
+        let tempRoot = FileManager.default.temporaryDirectory.appendingPathComponent("mos-skills-ui-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer {
+            CLISkillCommand.homeDirectoryProvider = savedHome
+            CLISkillCommand.applicationsDirectoryProvider = savedApps
+            CLISkillCommand.binarySearchDirectoriesProvider = savedBins
+            try? FileManager.default.removeItem(at: tempRoot)
+        }
+
+        let fakeHome = tempRoot.appendingPathComponent("home", isDirectory: true)
+        let fakeApps = tempRoot.appendingPathComponent("apps", isDirectory: true)
+        let fakeBins = tempRoot.appendingPathComponent("bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: fakeHome, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: fakeApps, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: fakeBins, withIntermediateDirectories: true)
+
+        CLISkillCommand.homeDirectoryProvider = { fakeHome }
+        CLISkillCommand.applicationsDirectoryProvider = { fakeApps }
+        CLISkillCommand.binarySearchDirectoriesProvider = { [fakeBins] }
+
+        let parent = CLIIntegrationViewController()
+        _ = parent.view
+
+        // 0 detected agents
+        parent.refreshSkillSummary()
+        XCTAssertFalse(parent.manageSkillsButtonEnabledForTests)
+        XCTAssertEqual(
+            parent.skillSummaryTextForTests,
+            NSLocalizedString("No installed agents detected", comment: "")
+        )
+
+        // 2 detected agents, 0 installed
+        try FileManager.default.createDirectory(at: fakeHome.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: fakeHome.appendingPathComponent(".codex"), withIntermediateDirectories: true)
+        parent.refreshSkillSummary()
+        XCTAssertTrue(parent.manageSkillsButtonEnabledForTests)
+        XCTAssertEqual(
+            parent.skillSummaryTextForTests,
+            String(format: NSLocalizedString("%d / %d installed", comment: ""), 0, 2)
+        )
+
+        // 1 in-sync installed
+        let installResult = CLISkillCommand.install(for: .claudeCode)
+        if case let .failure(err) = installResult {
+            XCTFail("expected skill install to succeed: \(err)")
+        }
+        parent.refreshSkillSummary()
+        XCTAssertEqual(
+            parent.skillSummaryTextForTests,
+            String(format: NSLocalizedString("%d / %d installed", comment: ""), 1, 2)
+        )
+
+        // 1 out-of-sync update available
+        let codexSkillFile = CLISkillCommand.AgentTarget.codex.skillFileURL(homeDirectory: fakeHome)
+        try FileManager.default.createDirectory(at: codexSkillFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "stale skill content".write(to: codexSkillFile, atomically: true, encoding: .utf8)
+        parent.refreshSkillSummary()
+        XCTAssertEqual(
+            parent.skillSummaryTextForTests,
+            String(format: NSLocalizedString("%d / %d installed · %d update", comment: ""), 2, 2, 1)
+        )
+
+        // Compact secondary sheet (3 agents -> no scroll view)
+        let compactSheet = parent.makeAgentSkillsSheetController(targets: [.claudeCode, .codex, .antigravity])
+        let compactView = compactSheet.view
+        compactSheet.viewWillAppear()
+        let compactWindow = layoutInWindow(compactView, width: 440)
+        defer { compactWindow.orderOut(nil) }
+        XCTAssertEqual(compactSheet.rowCountForTests, 3)
+        XCTAssertFalse(compactSheet.usesScrollViewForTests)
+        let compactHeight = compactView.fittingSize.height
+        XCTAssert((180...320).contains(compactHeight), "compact skills sheet height \(compactHeight) out of sane range")
+        assertNoAmbiguity(in: compactView)
+        assertNoCollapsedText(in: compactView)
+        try writePNG(compactView, window: compactWindow, name: "cli-skills-sheet-compact")
+
+        // Full secondary sheet (all 9 current agents fit cleanly without clipping)
+        let fullSheet = parent.makeAgentSkillsSheetController(targets: CLISkillCommand.AgentTarget.allCases)
+        let fullView = fullSheet.view
+        fullSheet.viewWillAppear()
+        let fullWindow = layoutInWindow(fullView, width: 440)
+        defer { fullWindow.orderOut(nil) }
+        XCTAssertEqual(fullSheet.rowCountForTests, CLISkillCommand.AgentTarget.allCases.count)
+        XCTAssertFalse(fullSheet.usesScrollViewForTests)
+        let fullHeight = fullView.fittingSize.height
+        XCTAssert((360...480).contains(fullHeight), "9-agent skills sheet height \(fullHeight) out of sane range")
+        assertNoAmbiguity(in: fullView)
+        assertNoCollapsedText(in: fullView)
+        try writePNG(fullView, window: fullWindow, name: "cli-skills-sheet-9agents")
+
+        // Overflow secondary sheet (>10 agents -> capped OverlayScrollView)
+        let overflowTargets = CLISkillCommand.AgentTarget.allCases + [.claudeCode, .codex]
+        let overflowSheet = parent.makeAgentSkillsSheetController(targets: overflowTargets)
+        let overflowView = overflowSheet.view
+        overflowSheet.viewWillAppear()
+        let overflowWindow = layoutInWindow(overflowView, width: 440)
+        defer { overflowWindow.orderOut(nil) }
+        XCTAssertEqual(overflowSheet.rowCountForTests, overflowTargets.count)
+        XCTAssertTrue(overflowSheet.usesScrollViewForTests)
+        let overflowHeight = overflowView.fittingSize.height
+        XCTAssert((400...500).contains(overflowHeight), "overflow skills sheet height \(overflowHeight) out of sane range")
+        assertNoAmbiguity(in: overflowView)
+        assertNoCollapsedText(in: overflowView)
     }
 
     func testCopyPreviewSheetsLayout() throws {
@@ -155,6 +269,18 @@ final class UILayoutSmokeTests: XCTestCase {
         assertNoAmbiguity(in: diagnosticView)
         assertNoCollapsedText(in: diagnosticView)
         try writePNG(diagnosticView, window: diagnosticWindow, name: "cli-copy-diagnostic-sheet")
+
+        let manualSkillSheet = parent.makeManualSkillPromptPreviewController()
+        XCTAssertTrue(manualSkillSheet.contentText.contains("mos skill print"))
+        XCTAssertTrue(manualSkillSheet.contentText.contains("Mos Debug.app/Contents/MacOS/Mos Debug"))
+        let manualSkillView = manualSkillSheet.view
+        let manualSkillWindow = layoutInWindow(manualSkillView, width: 440)
+        defer { manualSkillWindow.orderOut(nil) }
+        let manualSkillHeight = manualSkillView.fittingSize.height
+        XCTAssert((140...320).contains(manualSkillHeight), "manual skill prompt preview sheet height \(manualSkillHeight) out of sane range")
+        assertNoAmbiguity(in: manualSkillView)
+        assertNoCollapsedText(in: manualSkillView)
+        try writePNG(manualSkillView, window: manualSkillWindow, name: "cli-copy-skill-prompt-sheet")
     }
 
     func testGeneralTabLayout() throws {
@@ -555,5 +681,188 @@ final class UILayoutSmokeTests: XCTestCase {
         assertNoAmbiguity(in: view)
         assertNoCollapsedText(in: view)
         try writePNG(view, window: window, name: "app-scrolling-popover")
+    }
+
+    func testApplicationTableRowContextMenu() throws {
+        let savedApps = Options.shared.application.applications.allElements
+        defer {
+            Options.shared.withReadingLockForTests {
+                Options.shared.application.applications = EnhanceArray<Application>(
+                    withArray: savedApps,
+                    matchKey: "path",
+                    keyExtractor: { $0.path },
+                    uniqueKey: true,
+                    forObserver: { Options.shared.markChanged(.application) }
+                )
+            }
+        }
+
+        let appA = Application(path: "/Applications/Safari.app", scrollMode: .custom, buttonMode: .inherit)
+        appA.displayName = "Safari"
+        let appB = Application(path: "/Applications/Xcode.app", scrollMode: .inherit, buttonMode: .custom)
+        appB.displayName = "Xcode"
+        Options.shared.withReadingLockForTests {
+            Options.shared.application.applications = EnhanceArray<Application>(
+                withArray: [appA, appB],
+                matchKey: "path",
+                keyExtractor: { $0.path },
+                uniqueKey: true,
+                forObserver: { Options.shared.markChanged(.application) }
+            )
+        }
+
+        let storyboard = NSStoryboard(name: "Main", bundle: Bundle(for: PreferencesApplicationViewController.self))
+        guard let controller = storyboard.instantiateController(withIdentifier: PANEL_IDENTIFIER.application) as? PreferencesApplicationViewController else {
+            return XCTFail("cannot instantiate PreferencesApplicationViewController")
+        }
+        let view = controller.view
+        let window = layoutInWindow(view, width: 450)
+        defer { window.orderOut(nil) }
+        controller.tableView.reloadData()
+        view.layoutSubtreeIfNeeded()
+        controller.tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+
+        let menu = try XCTUnwrap(controller.tableView.menu, "Application table must attach a row context menu")
+        XCTAssertTrue(menu.delegate === controller)
+
+        // Empty-area or out-of-bounds right-click produces no menu items.
+        controller.populateRowContextMenu(menu, forRow: -1)
+        XCTAssertTrue(menu.items.isEmpty)
+        controller.populateRowContextMenu(menu, forRow: 2)
+        XCTAssertTrue(menu.items.isEmpty)
+
+        // Unrelated add-source menu is untouched by menuNeedsUpdate.
+        let sourceItemCount = controller.applicationSourceMenuControl.items.count
+        controller.menuNeedsUpdate(controller.applicationSourceMenuControl)
+        XCTAssertEqual(controller.applicationSourceMenuControl.items.count, sourceItemCount)
+
+        // Right-clicking unselected row 1 exposes Scrolling, Buttons, separator, Remove.
+        controller.populateRowContextMenu(menu, forRow: 1)
+        XCTAssertEqual(menu.items.count, 4)
+        XCTAssertEqual(menu.items[0].title, NSLocalizedString("app_column_scrolling", comment: ""))
+        XCTAssertEqual(menu.items[1].title, NSLocalizedString("app_column_buttons", comment: ""))
+        XCTAssertTrue(menu.items[2].isSeparatorItem)
+        XCTAssertEqual(menu.items[3].title, NSLocalizedString("Remove", comment: ""))
+        if #available(macOS 11.0, *) {
+            XCTAssertNotNil(menu.items[3].image)
+        }
+
+        let expectedScrollCell = try XCTUnwrap(controller.tableView.view(atColumn: 1, row: 1, makeIfNecessary: true) as? NSTableCellView)
+        let expectedScrollButton = try XCTUnwrap(expectedScrollCell.subviews.first(where: { $0 is NSButton }) as? NSButton)
+        let expectedButtonsCell = try XCTUnwrap(controller.tableView.view(atColumn: 2, row: 1, makeIfNecessary: true) as? NSTableCellView)
+        let expectedButtonsButton = try XCTUnwrap(expectedButtonsCell.subviews.first(where: { $0 is NSButton }) as? NSButton)
+
+        // Clicking Scrolling from context menu pops up from row 1's Scrolling icon button.
+        var presented: (vc: NSViewController, anchor: NSButton, row: Int)?
+        controller.popoverPresentationObserverForTests = { vc, anchor, row in
+            presented = (vc, anchor, row)
+        }
+        menu.performActionForItem(at: 0)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        XCTAssertTrue(presented?.vc is PreferencesScrollingWithApplicationViewController)
+        XCTAssertEqual(presented?.row, 1)
+        XCTAssertTrue(presented?.anchor === expectedScrollButton, "Scrolling context menu must anchor popover to row's Scrolling icon button")
+        if let vc = presented?.vc {
+            controller.dismiss(vc)
+        }
+
+        // Clicking Buttons from context menu pops up from row 1's Buttons icon button.
+        presented = nil
+        menu.performActionForItem(at: 1)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        XCTAssertTrue(presented?.vc is PreferencesButtonsWithApplicationViewController)
+        XCTAssertEqual(presented?.row, 1)
+        XCTAssertTrue(presented?.anchor === expectedButtonsButton, "Buttons context menu must anchor popover to row's Buttons icon button")
+        if let vc = presented?.vc {
+            controller.dismiss(vc)
+        }
+        controller.popoverPresentationObserverForTests = nil
+
+        // Clicking Remove removes row 1 while keeping row 0.
+        menu.performActionForItem(at: 3)
+
+        XCTAssertEqual(Options.shared.application.applications.allElements.map(\.path), ["/Applications/Safari.app"])
+        XCTAssertEqual(controller.tableView.numberOfRows, 1)
+
+        // Removing the last remaining app disables delete button and reveals empty state.
+        controller.populateRowContextMenu(menu, forRow: 0)
+        XCTAssertEqual(menu.items.count, 4)
+        menu.performActionForItem(at: 3)
+        XCTAssertEqual(Options.shared.application.applications.count, 0)
+        XCTAssertFalse(controller.delButton.isEnabled)
+        XCTAssertFalse(controller.tableEmpty.isHidden)
+    }
+
+    func testButtonsTableRowContextMenu() throws {
+        let savedGlobal = Options.shared.buttons.binding
+        defer {
+            Options.shared.withReadingLockForTests {
+                Options.shared.buttons.binding = savedGlobal
+            }
+        }
+
+        let bindingA = ButtonBinding(
+            triggerEvent: RecordedEvent(type: .mouse, code: 3, modifiers: 0, deviceFilter: nil),
+            systemShortcutName: "missionControl",
+            isEnabled: true
+        )
+        let bindingB = ButtonBinding(
+            triggerEvent: RecordedEvent(type: .mouse, code: 4, modifiers: 0, deviceFilter: nil),
+            systemShortcutName: "moveSpaceLeft",
+            isEnabled: true
+        )
+        Options.shared.withReadingLockForTests {
+            Options.shared.buttons.binding = [bindingA, bindingB]
+        }
+
+        let storyboard = NSStoryboard(name: "Main", bundle: Bundle(for: PreferencesButtonsViewController.self))
+        guard let controller = storyboard.instantiateController(withIdentifier: PANEL_IDENTIFIER.buttons) as? PreferencesButtonsViewController else {
+            return XCTFail("cannot instantiate PreferencesButtonsViewController")
+        }
+        _ = controller.view
+        controller.tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+
+        let menu = try XCTUnwrap(controller.tableView.menu, "Buttons table must attach a row context menu")
+        XCTAssertTrue(menu.delegate === controller)
+
+        // Empty area right-click produces no items.
+        controller.populateRowContextMenu(menu, forRow: -1)
+        XCTAssertTrue(menu.items.isEmpty)
+
+        // Right-clicking unselected row 1 removes only bindingB and preserves bindingA.
+        controller.populateRowContextMenu(menu, forRow: 1)
+        XCTAssertEqual(menu.items.count, 1)
+        XCTAssertEqual(menu.items[0].title, NSLocalizedString("Remove", comment: ""))
+        if #available(macOS 11.0, *) {
+            XCTAssertNotNil(menu.items[0].image)
+        }
+        menu.performActionForItem(at: 0)
+        XCTAssertEqual(Options.shared.buttons.binding.map(\.id), [bindingA.id])
+        XCTAssertEqual(controller.tableView.numberOfRows, 1)
+
+        // Per-app inherit and disabled modes must NOT expose a Remove context menu item.
+        let inheritedApp = Application(path: "/Applications/Notes.app", buttons: OPTIONS_BUTTONS_DEFAULT(binding: []), buttonMode: .inherit)
+        controller.currentTargetApplication = inheritedApp
+        controller.populateRowContextMenu(menu, forRow: 0)
+        XCTAssertTrue(menu.items.isEmpty, "Inherited per-app buttons must be read-only")
+
+        let disabledApp = Application(path: "/Applications/Notes.app", buttons: OPTIONS_BUTTONS_DEFAULT(binding: [bindingA]), buttonMode: .disabled)
+        controller.currentTargetApplication = disabledApp
+        controller.populateRowContextMenu(menu, forRow: 0)
+        XCTAssertTrue(menu.items.isEmpty, "Disabled per-app buttons must be read-only")
+
+        // Per-app custom mode allows removing its custom binding via context menu.
+        let customBinding = ButtonBinding(
+            triggerEvent: RecordedEvent(type: .mouse, code: 3, modifiers: 0, deviceFilter: nil),
+            systemShortcutName: "custom::8:1048576",
+            isEnabled: true
+        )
+        let customApp = Application(path: "/Applications/Xcode.app", buttons: OPTIONS_BUTTONS_DEFAULT(binding: [customBinding]), buttonMode: .custom)
+        controller.currentTargetApplication = customApp
+        controller.populateRowContextMenu(menu, forRow: 0)
+        XCTAssertEqual(menu.items.count, 1)
+        menu.performActionForItem(at: 0)
+        XCTAssertTrue(customApp.buttons.binding.isEmpty)
+        XCTAssertEqual(controller.tableView.numberOfRows, 0)
     }
 }

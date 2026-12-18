@@ -35,6 +35,14 @@ class PreferencesApplicationViewController: NSViewController {
     private var scrollingHeaderCenterXConstraint: NSLayoutConstraint?
     private var buttonsHeaderCenterXConstraint: NSLayoutConstraint?
     private var clipViewFrameObserver: NSObjectProtocol?
+    #if DEBUG
+    var popoverPresentationObserverForTests: ((NSViewController, NSButton, Int) -> Void)?
+    #endif
+    private lazy var rowContextMenu: NSMenu = {
+        let menu = NSMenu(title: "")
+        menu.delegate = self
+        return menu
+    }()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -68,8 +76,9 @@ class PreferencesApplicationViewController: NSViewController {
                 self?.applyActionColumnLayout()
             }
         }
-        // 设置表格代理
+        // 设置表格代理与右键菜单
         tableView.delegate = self
+        tableView.menu = rowContextMenu
         // 读取设置
         syncViewWithOptions()
         // 初始化按钮状态
@@ -139,10 +148,13 @@ class PreferencesApplicationViewController: NSViewController {
         tableView.reloadData()
     }
     @IBAction func removeItemClick(_ sender: NSButton) {
-        // 确保选择了行
-        guard tableView.selectedRow != -1 else { return }
+        removeApplication(at: tableView.selectedRow)
+    }
+
+    private func removeApplication(at index: Int) {
+        guard index >= 0, index < Options.shared.application.applications.count else { return }
         // 删除 (appScroll 用量清理由 LogiUsageBootstrap 的 Options 订阅自动完成)
-        Options.shared.application.applications.remove(at: tableView.selectedRow)
+        Options.shared.application.applications.remove(at: index)
         // 重新加载
         tableView.reloadData()
         // 立即更新空状态显示
@@ -364,19 +376,55 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
     }
     // 点击设置: 滚动
     @objc func settingScrollingButtonClick(_ sender: NSButton!) {
-        let row = sender.tag
-        let scrollingWithApplicationViewController = Utils.instantiateControllerFromStoryboard(withIdentifier: PANEL_IDENTIFIER.scrollingWithApplication) as PreferencesScrollingWithApplicationViewController
-        scrollingWithApplicationViewController.updateTargetApplication(with: Options.shared.application.applications.get(by: row))
-        scrollingWithApplicationViewController.updateParentData(with: tableView, for: row)
-        present(scrollingWithApplicationViewController, asPopoverRelativeTo: sender.bounds, of: sender, preferredEdge: NSRectEdge.maxX, behavior: NSPopover.Behavior.transient)
+        presentScrollingPopover(forRow: sender.tag, from: sender)
     }
     // 点击设置: 按键 (直接复用 PreferencesButtonsViewController)
     @objc func settingButtonsButtonClick(_ sender: NSButton!) {
-        let row = sender.tag
+        presentButtonsPopover(forRow: sender.tag, from: sender)
+    }
+
+    private func actionButton(forRow row: Int, columnIdentifier: String) -> NSButton? {
+        guard row >= 0, row < tableView.numberOfRows else { return nil }
+        let columnIndex = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier(columnIdentifier))
+        guard columnIndex >= 0,
+              let cell = tableView.view(atColumn: columnIndex, row: row, makeIfNecessary: true) as? NSTableCellView else {
+            return nil
+        }
+        return cell.subviews.first(where: { $0 is NSButton }) as? NSButton
+    }
+
+    private func presentScrollingPopover(forRow row: Int, from anchorButton: NSButton) {
+        guard let application = Options.shared.application.applications.get(by: row) else { return }
+        let scrollingWithApplicationViewController = Utils.instantiateControllerFromStoryboard(withIdentifier: PANEL_IDENTIFIER.scrollingWithApplication) as PreferencesScrollingWithApplicationViewController
+        scrollingWithApplicationViewController.updateTargetApplication(with: application)
+        scrollingWithApplicationViewController.updateParentData(with: tableView, for: row)
+        #if DEBUG
+        popoverPresentationObserverForTests?(scrollingWithApplicationViewController, anchorButton, row)
+        #endif
+        present(
+            scrollingWithApplicationViewController,
+            asPopoverRelativeTo: anchorButton.bounds,
+            of: anchorButton,
+            preferredEdge: .maxX,
+            behavior: .transient
+        )
+    }
+
+    private func presentButtonsPopover(forRow row: Int, from anchorButton: NSButton) {
+        guard let application = Options.shared.application.applications.get(by: row) else { return }
         let buttonsWithApplicationViewController = PreferencesButtonsWithApplicationViewController()
-        buttonsWithApplicationViewController.updateTargetApplication(with: Options.shared.application.applications.get(by: row))
+        buttonsWithApplicationViewController.updateTargetApplication(with: application)
         buttonsWithApplicationViewController.updateParentData(with: tableView, for: row)
-        present(buttonsWithApplicationViewController, asPopoverRelativeTo: sender.bounds, of: sender, preferredEdge: NSRectEdge.maxX, behavior: NSPopover.Behavior.transient)
+        #if DEBUG
+        popoverPresentationObserverForTests?(buttonsWithApplicationViewController, anchorButton, row)
+        #endif
+        present(
+            buttonsWithApplicationViewController,
+            asPopoverRelativeTo: anchorButton.bounds,
+            of: anchorButton,
+            preferredEdge: .maxX,
+            behavior: .transient
+        )
     }
     // 构建表格数据 (循环生成行)
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -485,6 +533,86 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
  * 应用添加/删除控制
  */
 extension PreferencesApplicationViewController: NSMenuDelegate {
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === rowContextMenu else { return }
+        populateRowContextMenu(menu, forRow: tableView.clickedRow)
+    }
+
+    func populateRowContextMenu(_ menu: NSMenu, forRow row: Int) {
+        menu.removeAllItems()
+        guard row >= 0, let application = Options.shared.application.applications.get(by: row) else {
+            return
+        }
+        let scrollingItem = NSMenuItem(
+            title: NSLocalizedString("app_column_scrolling", comment: "Application table column header: Scrolling"),
+            action: #selector(openScrollingContextMenuItemClick(_:)),
+            keyEquivalent: ""
+        )
+        scrollingItem.target = self
+        scrollingItem.representedObject = application
+        menu.addItem(scrollingItem)
+
+        let buttonsItem = NSMenuItem(
+            title: NSLocalizedString("app_column_buttons", comment: "Application table column header: Buttons"),
+            action: #selector(openButtonsContextMenuItemClick(_:)),
+            keyEquivalent: ""
+        )
+        buttonsItem.target = self
+        buttonsItem.representedObject = application
+        menu.addItem(buttonsItem)
+
+        menu.addItem(.separator())
+
+        let removeItem = NSMenuItem(
+            title: NSLocalizedString("Remove", comment: "Context menu item to remove a table row"),
+            action: #selector(removeContextMenuItemClick(_:)),
+            keyEquivalent: ""
+        )
+        if #available(macOS 11.0, *) {
+            removeItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+        }
+        removeItem.target = self
+        removeItem.representedObject = application
+        menu.addItem(removeItem)
+    }
+
+    private func resolvedApplicationIndex(for application: Application) -> Int? {
+        let elements = Options.shared.application.applications.allElements
+        return elements.firstIndex(where: { $0 === application })
+            ?? elements.firstIndex(where: { $0.path == application.path })
+    }
+
+    @objc private func openScrollingContextMenuItemClick(_ sender: NSMenuItem) {
+        guard let application = sender.representedObject as? Application else { return }
+        // 等右键菜单收起后再在目标行滚动图标处弹出 transient popover, 避免菜单关闭中断 popover
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self,
+                  let index = self.resolvedApplicationIndex(for: application) else { return }
+            self.tableView.scrollRowToVisible(index)
+            guard let anchor = self.actionButton(forRow: index, columnIdentifier: CellIdentifiers.scrollingCell) else { return }
+            anchor.tag = index
+            self.presentScrollingPopover(forRow: index, from: anchor)
+        }
+    }
+
+    @objc private func openButtonsContextMenuItemClick(_ sender: NSMenuItem) {
+        guard let application = sender.representedObject as? Application else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self,
+                  let index = self.resolvedApplicationIndex(for: application) else { return }
+            self.tableView.scrollRowToVisible(index)
+            guard let anchor = self.actionButton(forRow: index, columnIdentifier: CellIdentifiers.buttonsCell) else { return }
+            anchor.tag = index
+            self.presentButtonsPopover(forRow: index, from: anchor)
+        }
+    }
+
+    @objc private func removeContextMenuItemClick(_ sender: NSMenuItem) {
+        guard let application = sender.representedObject as? Application,
+              let index = resolvedApplicationIndex(for: application) else { return }
+        removeApplication(at: index)
+    }
 
     // 打开文件选择窗口
     func openFileSelectionPanel() {

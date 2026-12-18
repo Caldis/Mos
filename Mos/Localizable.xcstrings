@@ -23880,6 +23880,66 @@
             "state": "translated",
             "value": "請用 mos 讀取我目前的捲動設定（步長、速度、持續時間與平滑捲動開關），結合我的日常使用習慣，幫我微調出一套更順手的平滑捲動參數，並在修改後複核結果。"
           }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mos を使って現在のスクロール設定（ステップ、速度、持続時間、スムーズスクロール）を確認し、私の使い方に合った応答性の高い設定を提案・適用して結果を検証してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mos를 사용해 현재 스크롤 설정(단계, 속도, 지속 시간, 부드러운 스크롤)을 확인하고, 제 작업 흐름에 맞는 반응성 좋은 구성을 제안·적용한 뒤 결과를 검증해 주세요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwende mos, um meine aktuellen Scrolleinstellungen (Schrittweite, Geschwindigkeit, Dauer und flüssiges Scrollen) zu prüfen, schlage eine reaktionsschnelle Konfiguration für meinen Arbeitsablauf vor, wende die Änderungen an und überprüfe das Ergebnis."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilise mos pour inspecter mes réglages de défilement actuels (pas, vitesse, durée et défilement fluide), propose une configuration réactive adaptée à mon usage, applique les changements et vérifie le résultat."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используй mos, чтобы проверить текущие настройки прокрутки (шаг, скорость, длительность и плавную прокрутку), предложи отзывчивую конфигурацию под мой рабочий процесс, примени изменения и проверь результат."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Використай mos, щоб перевірити поточні налаштування прокручування (крок, швидкість, тривалість і плавне прокручування), запропонуй чутливу конфігурацію під мій робочий процес, застосуй зміни та перевір результат."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomocí mos zkontroluj mé aktuální nastavení posouvání (krok, rychlost, trvání a plynulé posouvání), navrhni svižné nastavení podle mého používání, změny použij a ověř výsledek."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Χρησιμοποίησε το mos για να ελέγξεις τις τρέχουσες ρυθμίσεις κύλισης (βήμα, ταχύτητα, διάρκεια και ομαλή κύλιση), πρότεινε μια άμεση ρύθμιση για τη ροή εργασίας μου, εφάρμοσε τις αλλαγές και επαλήθευσε το αποτέλεσμα."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ใช้ mos ตรวจสอบการตั้งค่าการเลื่อนปัจจุบันของฉัน (ระยะก้าว ความเร็ว ระยะเวลา และการเลื่อนแบบนุ่มนวล) แนะนำค่าที่ตอบสนองดีเหมาะกับการใช้งาน ปรับใช้การเปลี่ยนแปลง และตรวจสอบผลลัพธ์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mevcut kaydırma ayarlarımı (adım, hız, süre ve yumuşak kaydırma) incelemek için mos’u kullan, iş akışıma uygun tepkisel bir yapılandırma öner, değişiklikleri uygula ve sonucu doğrula."
+          }
         }
       }
     },
@@ -23915,6 +23975,66 @@
             "state": "translated",
             "value": "請掃描我電腦中已安裝的常用應用程式，結合 mos 目前的應用程式例外清單，詢問我哪些應用程式需要單獨停用平滑捲動、反轉捲動方向或調整速度，確認後批次為我設定。"
           }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac にインストールされているアプリをスキャンし、mos で現在の Mos 例外リストと比較したうえで、個別にスムーズスクロールや方向ルールを設定すべきアプリを確認し、承認後に一括設定してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac에 설치된 앱을 스캔하고 mos로 현재 Mos 예외 목록과 비교한 뒤, 개별 부드러운 스크롤이나 방향 규칙이 필요한 앱을 물어보고 확인 후 일괄 설정해 주세요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanne die auf meinem Mac installierten Apps, vergleiche sie über mos mit meiner aktuellen Mos-Ausnahmeliste, frage welche Apps eigene Regeln für flüssiges Scrollen oder die Richtung erhalten sollen und konfiguriere sie nach meiner Bestätigung im Stapel."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyse les applications installées sur mon Mac, compare-les avec ma liste d’exceptions Mos actuelle via mos, demande quelles applications doivent avoir des règles personnalisées de défilement fluide ou de direction, puis configure-les par lot après ma confirmation."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Просканируй установленные на моём Mac приложения, сравни их с текущим списком исключений Mos через mos, уточни, для каких приложений нужны отдельные правила плавной прокрутки или направления, и настрой их пакетно после моего подтверждения."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проскануй встановлені на моєму Mac застосунки, порівняй їх із поточним списком винятків Mos через mos, запитай, для яких застосунків потрібні окремі правила плавного прокручування чи напрямку, і пакетно налаштуй їх після мого підтвердження."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projdi aplikace nainstalované v mém Macu, porovnej je přes mos s aktuálním seznamem výjimek Mos, zeptej se, které aplikace mají mít vlastní pravidla plynulého posouvání nebo směru, a po mém potvrzení je hromadně nastav."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Σάρωσε τις εγκατεστημένες εφαρμογές στο Mac μου, σύγκρινέ τες με την τρέχουσα λίστα εξαιρέσεων του Mos μέσω mos, ρώτησε ποιες εφαρμογές χρειάζονται προσαρμοσμένους κανόνες ομαλής κύλισης ή κατεύθυνσης και ρύθμισέ τες μαζικά αφού επιβεβαιώσω."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สแกนแอปที่ติดตั้งบน Mac ของฉัน เปรียบเทียบกับรายการข้อยกเว้น Mos ปัจจุบันผ่าน mos ถามว่าแอปใดควรตั้งกฎการเลื่อนแบบนุ่มนวลหรือทิศทางเฉพาะ และตั้งค่าแบบกลุ่มหลังจากฉันยืนยัน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’imde yüklü uygulamaları tara, mos üzerinden mevcut Mos istisna listemle karşılaştır, hangi uygulamalarda özel yumuşak kaydırma veya yön kuralları olacağını sor ve onayımdan sonra toplu olarak yapılandır."
+          }
         }
       }
     },
@@ -23949,6 +24069,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "請用 mos 將我目前的完整 Mos 設定（包含全域設定與應用程式例外）匯出為 JSON 檔案儲存到桌面，並告訴我後續在新 Mac 上如何用 mos 一鍵匯入還原。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mos を使って現在の Mos の全設定（グローバル設定とアプリ別例外）をデスクトップに JSON ファイルとして書き出し、別の Mac でインポートする方法を教えてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mos를 사용해 전체 Mos 설정(전역 설정 및 앱별 예외)을 데스크탑의 JSON 파일로 내보내고, 다른 Mac에서 가져오는 방법을 알려 주세요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwende mos, um meine gesamte Mos-Konfiguration (globale Einstellungen und App-Ausnahmen) als JSON-Datei auf meinem Schreibtisch zu exportieren, und erkläre mir, wie ich sie auf einem anderen Mac importiere."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilise mos pour exporter toute ma configuration Mos (réglages globaux et exceptions par application) dans un fichier JSON sur mon Bureau, et explique-moi comment l’importer sur un autre Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используй mos, чтобы экспортировать всю мою конфигурацию Mos (глобальные настройки и исключения по приложениям) в JSON-файл на Рабочий стол, и подскажи, как импортировать её на другом Mac."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Використай mos, щоб експортувати всю мою конфігурацію Mos (глобальні налаштування та винятки для застосунків) у JSON-файл на Робочий стіл, і підкажи, як імпортувати її на іншому Mac."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomocí mos exportuj mou kompletní konfiguraci Mos (globální nastavení a výjimky pro aplikace) do souboru JSON na Ploše a napiš mi, jak ji importovat na jiném Macu."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Χρησιμοποίησε το mos για να εξαγάγεις ολόκληρη τη διαμόρφωση του Mos (καθολικές ρυθμίσεις και εξαιρέσεις ανά εφαρμογή) σε αρχείο JSON στην Επιφάνεια εργασίας και πες μου πώς να την εισαγάγω σε άλλο Mac."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ใช้ mos ส่งออกการตั้งค่า Mos ทั้งหมดของฉัน (การตั้งค่าส่วนกลางและข้อยกเว้นรายแอป) เป็นไฟล์ JSON ไว้บนเดสก์ท็อป แล้วบอกวิธีนำเข้าบน Mac เครื่องอื่น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm Mos yapılandırmamı (genel ayarlar ve uygulama bazlı istisnalar) Masaüstüme bir JSON dosyası olarak dışa aktarmak için mos’u kullan ve başka bir Mac’te nasıl içe aktaracağımı anlat."
           }
         }
       }
@@ -26269,6 +26449,576 @@
           "stringUnit": {
             "state": "translated",
             "value": "Komutu Kopyala"
+          }
+        }
+      }
+    },
+    "Manage…": {
+      "comment": "Open agent skills management sheet button",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理…"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理…"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "관리…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwalten…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gérer…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Управление…"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Керувати…"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spravovat…"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Διαχείριση…"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "จัดการ…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yönet…"
+          }
+        }
+      }
+    },
+    "No installed agents detected": {
+      "comment": "Agent skills summary when no supported agents are installed",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No installed agents detected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到已安装的智能体"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未偵測到已安裝的智能體"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未偵測到已安裝的智能體"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未偵測到已安裝的智能體"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストール済みのエージェントが見つかりません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설치된 에이전트가 감지되지 않음"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine installierten Agenten erkannt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun agent installé détecté"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установленные агенты не найдены"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встановлених агентів не знайдено"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nebyly nalezeny žádné nainstalované agenty"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Δεν εντοπίστηκαν εγκατεστημένοι πράκτορες"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่พบเอเจนต์ที่ติดตั้งอยู่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yüklü aracı algılanmadı"
+          }
+        }
+      }
+    },
+    "%d / %d installed": {
+      "comment": "Agent skills summary count: installed out of detected",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d installed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装 %d / %d"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝 %d / %d"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝 %d / %d"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝 %d / %d"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d インストール済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d 설치됨"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d installiert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d installé(s)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установлено %d / %d"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встановлено %d / %d"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nainstalováno %d / %d"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εγκατεστημένα %d / %d"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ติดตั้งแล้ว %d / %d"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d yüklü"
+          }
+        }
+      }
+    },
+    "%d / %d installed · %d update": {
+      "comment": "Agent skills summary count with updates available",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d installed · %d update"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装 %d / %d · %d 项可更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝 %d / %d · %d 項可更新"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝 %d / %d · %d 項可更新"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝 %d / %d · %d 項可更新"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d インストール済み · %d 件の更新"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d 설치됨 · %d개 업데이트"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d installiert · %d Update"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d installé(s) · %d mise à jour"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установлено %d / %d · %d обновл."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встановлено %d / %d · %d оновл."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nainstalováno %d / %d · %d aktualizace"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εγκατεστημένα %d / %d · %d ενημ."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ติดตั้งแล้ว %d / %d · อัปเดต %d รายการ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d yüklü · %d güncelleme"
+          }
+        }
+      }
+    },
+    "Manual Install Prompt": {
+      "comment": "Manual skill install prompt preview sheet title",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual Install Prompt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动安装指令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動安裝指令"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動安裝指令"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動安裝指令"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動インストールプロンプト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "수동 설치 프롬프트"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manueller Installations-Prompt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt d'installation manuelle"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Промпт ручной установки"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Промпт ручного встановлення"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt pro ruční instalaci"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Προτροπή χειροκίνητης εγκατάστασης"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "พรอมต์ติดตั้งด้วยตนเอง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manuel Kurulum İstemi"
+          }
+        }
+      }
+    },
+    "Run `mos skill print` (or \"%@\" skill print when mos is not on PATH) to read the Mos CLI agent skill. Install it into your own skill directory following your agent's conventions, then reply with the installed path.": {
+      "comment": "Manual skill install prompt sent to AI agents",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run `mos skill print` (or \"%@\" skill print when mos is not on PATH) to read the Mos CLI agent skill. Install it into your own skill directory following your agent's conventions, then reply with the installed path."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请运行 `mos skill print`（若 `mos` 尚未加入 PATH，请改用 `\"%@\" skill print`）读取 Mos CLI 智能体技能，按你的技能目录规范完成安装，并在安装后回复安装路径。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請執行 `mos skill print`（若 `mos` 尚未加入 PATH，請改用 `\"%@\" skill print`）讀取 Mos CLI 智能體技能，依你的技能目錄規範完成安裝，並在安裝後回覆安裝路徑。"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請執行 `mos skill print`（若 `mos` 尚未加入 PATH，請改用 `\"%@\" skill print`）讀取 Mos CLI 智能體技能，依你的技能目錄規範完成安裝，並在安裝後回覆安裝路徑。"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請執行 `mos skill print`（若 `mos` 尚未加入 PATH，請改用 `\"%@\" skill print`）讀取 Mos CLI 智能體技能，依你的技能目錄規範完成安裝，並在安裝後回覆安裝路徑。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "`mos skill print`（`mos` が PATH にない場合は `\"%@\" skill print`）を実行して Mos CLI エージェントスキルを読み込み、お使いのエージェントの規約に従ってスキルディレクトリにインストールし、インストール先のパスを返信してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "`mos skill print`(`mos`가 PATH에 없으면 `\"%@\" skill print`)를 실행해 Mos CLI 에이전트 스킬을 읽고, 에이전트의 규칙에 따라 스킬 디렉터리에 설치한 뒤 설치된 경로를 알려 주세요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Führe `mos skill print` aus (oder `\"%@\" skill print`, falls `mos` nicht im PATH ist), um den Mos-CLI-Agent-Skill zu lesen. Installiere ihn nach den Konventionen deines Agenten in dein Skill-Verzeichnis und antworte mit dem Installationspfad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécute `mos skill print` (ou `\"%@\" skill print` si `mos` n’est pas dans le PATH) pour lire le skill d’agent Mos CLI. Installe-le dans ton répertoire de skills selon les conventions de ton agent, puis réponds avec le chemin installé."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выполни `mos skill print` (или `\"%@\" skill print`, если `mos` нет в PATH), чтобы прочитать skill агента Mos CLI. Установи его в свой каталог skills по правилам твоего агента и ответь с путём установки."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виконай `mos skill print` (або `\"%@\" skill print`, якщо `mos` немає в PATH), щоб прочитати skill агента Mos CLI. Встанови його у свій каталог skills за правилами свого агента та відповідай із шляхом встановлення."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spusť `mos skill print` (nebo `\"%@\" skill print`, pokud `mos` není v PATH) pro načtení skillu agenta Mos CLI. Nainstaluj jej do svého adresáře skillů podle konvencí svého agenta a odpověz cestou instalace."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εκτέλεσε `mos skill print` (ή `\"%@\" skill print` αν το `mos` δεν βρίσκεται στο PATH) για να διαβάσεις το Mos CLI agent skill. Εγκατάστησέ το στον κατάλογο skills σύμφωνα με τις συμβάσεις του πράκτορά σου και απάντησε με τη διαδρομή εγκατάστασης."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รัน `mos skill print` (หรือ `\"%@\" skill print` หาก `mos` ยังไม่อยู่ใน PATH) เพื่ออ่านสกิล Mos CLI สำหรับเอเจนต์ ติดตั้งลงในโฟลเดอร์สกิลตามมาตรฐานของเอเจนต์ของคุณ แล้วตอบกลับด้วยพาธที่ติดตั้งแล้ว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mos CLI aracı skill’ini okumak için `mos skill print` komutunu çalıştır (`mos` PATH’te değilse `\"%@\" skill print` kullan). Aracının kurallarına göre kendi skill dizinine kur ve kurulum yolunu yanıtla."
           }
         }
       }

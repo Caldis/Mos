@@ -33,6 +33,11 @@ class PreferencesButtonsViewController: NSViewController, ButtonOptionsContextPr
     private weak var emptySubtitleLabel: NSTextField?
     private var defaultEmptyTitle: String = ""
     private var defaultEmptySubtitle: String = ""
+    private lazy var rowContextMenu: NSMenu = {
+        let menu = NSMenu(title: "")
+        menu.delegate = self
+        return menu
+    }()
 
     // MARK: - UI Elements
     // 表格
@@ -74,10 +79,11 @@ class PreferencesButtonsViewController: NSViewController, ButtonOptionsContextPr
         super.viewDidLoad()
         // 缓存空态标题/副标题的原始 Storyboard 本地化文案, 供全局与自定义空态恢复
         captureEmptyStateLabels()
-        // 设置代理
+        // 设置代理与右键菜单
         recorder.delegate = self
         tableView.delegate = self
         tableView.dataSource = self
+        tableView.menu = rowContextMenu
         tableView.intercellSpacing = .zero
         syncColumnWidthToViewport()
         // 读取设置
@@ -194,12 +200,11 @@ class PreferencesButtonsViewController: NSViewController, ButtonOptionsContextPr
     @IBAction func removeItemClick(_ sender: NSButton) {
         guard canEditButtonBindings() else { return }
         // 确保选择了行
-        guard tableView.selectedRow != -1 else { return }
+        let selectedRow = tableView.selectedRow
+        guard selectedRow >= 0, selectedRow < buttonBindings.count else { return }
         // 统一通过 removeButtonBinding 处理删除逻辑
-        let binding = buttonBindings[tableView.selectedRow]
+        let binding = buttonBindings[selectedRow]
         removeButtonBinding(id: binding.id)
-        // 更新删除按钮状态
-        updateDelButtonState()
     }
 }
 
@@ -337,10 +342,12 @@ extension PreferencesButtonsViewController {
     // 删除按钮绑定
     func removeButtonBinding(id: UUID) {
         guard canEditButtonBindings() else { return }
+        stopActiveInteractions()
         buttonBindings.removeAll(where: { $0.id == id })
         tableView.reloadData()
         toggleNoDataHint()
         syncViewWithOptions()
+        updateDelButtonState()
     }
 
     /// 更新按钮绑定
@@ -741,5 +748,37 @@ extension PreferencesButtonsViewController: KeyRecorderDelegate {
         let recordedEvent = RecordedEvent(from: event)
         let diagnosis = LogiCenter.shared.buttonCaptureDiagnosis(forMosCode: event.code)
         return recordedEvent.normalizedForButtonBinding(diagnosis: diagnosis)
+    }
+}
+
+// MARK: - Row Context Menu
+extension PreferencesButtonsViewController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === rowContextMenu else { return }
+        populateRowContextMenu(menu, forRow: tableView.clickedRow)
+    }
+
+    func populateRowContextMenu(_ menu: NSMenu, forRow row: Int) {
+        menu.removeAllItems()
+        guard canEditButtonBindings(), row >= 0, row < buttonBindings.count else {
+            return
+        }
+        let binding = buttonBindings[row]
+        let removeItem = NSMenuItem(
+            title: NSLocalizedString("Remove", comment: "Context menu item to remove a table row"),
+            action: #selector(removeContextMenuItemClick(_:)),
+            keyEquivalent: ""
+        )
+        if #available(macOS 11.0, *) {
+            removeItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+        }
+        removeItem.target = self
+        removeItem.representedObject = binding.id
+        menu.addItem(removeItem)
+    }
+
+    @objc private func removeContextMenuItemClick(_ sender: NSMenuItem) {
+        guard canEditButtonBindings(), let id = sender.representedObject as? UUID else { return }
+        removeButtonBinding(id: id)
     }
 }
