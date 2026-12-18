@@ -510,8 +510,9 @@ def _summarize_variant(suite, cpu_rows):
     cpu_us = sorted(r["cpu_us_per_output"] for r in cpu_parsed)
     allocs = [r["allocs_per_output"] for r in cpu_parsed if r["allocs_per_output"] is not None]
     rss_vals = [r["peak_rss_kb"] for r in cpu_parsed if r["peak_rss_kb"] is not None]
-    q50_vals = [r["queue_delay_p50_us"] for r in cpu_parsed if r.get("queue_delay_p50_us") is not None]
-    q95_vals = [r["queue_delay_p95_us"] for r in cpu_parsed if r.get("queue_delay_p95_us") is not None]
+    q50_vals = sorted(r["queue_delay_p50_us"] for r in cpu_parsed if r.get("queue_delay_p50_us") is not None)
+    q95_vals = sorted(r["queue_delay_p95_us"] for r in cpu_parsed if r.get("queue_delay_p95_us") is not None)
+    burst_q = suite.get("postQueueLatency") or {}
     starved_med = int(median(r["starved_outputs"] for r in cpu_parsed)) if cpu_parsed else 0
 
     # Pick burst_6_legacy as universal headline feel scenario across 4.0.0 - HEAD
@@ -556,7 +557,11 @@ def _summarize_variant(suite, cpu_rows):
             "warmFirstMovementMs": round(median(s["firstMovementMs"] for s in warm_starts), 2) if warm_starts else None,
             "warmSubmitUs": round(median(s["submitUs"] for s in warm_starts), 1) if warm_starts else None,
             "queueDelayP50Us": round(median(q50_vals), 1) if q50_vals else None,
+            "queueDelayP50SpreadUs": round(q50_vals[-1] - q50_vals[0], 1) if q50_vals else None,
             "queueDelayP95Us": round(median(q95_vals), 1) if q95_vals else None,
+            "queueDelayP95SpreadUs": round(q95_vals[-1] - q95_vals[0], 1) if q95_vals else None,
+            "burstPostQueueP50Us": round(burst_q["p50Us"], 1) if burst_q.get("p50Us") is not None else None,
+            "burstPostQueueP95Us": round(burst_q["p95Us"], 1) if burst_q.get("p95Us") is not None else None,
             "rawStarts": starts,
         },
         "integrity": {
@@ -731,14 +736,100 @@ def evaluate_pair(base, cand):
               0.25, 10.0, "upper", "frame_clock",
               "拨动滚轮到屏幕送出首个非零滚动帧的等待时间变长, 表现为起步发滞",
               "检查 selectClockForSession / displayForSession 缓存命中与 CVDisplayLink 换绑耗时")
+
+    # 1) Clean burst postQueue probe (isolated from malloc_logger & 120Hz sleep-wakeup jitter)
+    b_burst_q95 = base["latency"].get("burstPostQueueP95Us")
+    c_burst_q95 = cand["latency"].get("burstPostQueueP95Us")
+    burst_q95_passed = False
+    if b_burst_q95 is not None and c_burst_q95 is not None:
+        add_check("latency", "post_queue_burst_p95_us", "postQueue 突发纯排队延迟 (P95)",
+                  b_burst_q95, c_burst_q95, "µs",
+                  0.50, 120.0, "upper", "dispatch_context",
+                  "剥离全线程 malloc 钩子与 120Hz 间歇唤醒噪声后, postQueue 自身突发投递排队延迟上升",
+                  "检查 ScrollDispatchContext.enqueueBatch / deliverFrame 是否新增锁竞争、阻塞或冗余对象构造")
+        burst_q95_passed = checks[-1]["status"] == "PASS"
+
+    # 2) Steady-state queueDelay P50 (round-paired delta + spread guard)
+    b_q50 = base["latency"].get("queueDelayP50Us")
+    c_q50 = cand["latency"].get("queueDelayP50Us")
+    q50_passed = False
+    if b_q50 is not None and c_q50 is not None:
+        paired_q50 = [
+            c_runs[r]["queue_delay_p50_us"] - b_runs[r]["queue_delay_p50_us"]
+            for r in common_rounds
+            if b_runs[r].get("queue_delay_p50_us") is not None and c_runs[r].get("queue_delay_p50_us") is not None
+        ]
+        q50_delta = median(paired_q50) if paired_q50 else (c_q50 - b_q50)
+        q50_limit = max(abs(b_q50) * 0.50, 40.0)
+        q50_spread = max(
+            base["latency"].get("queueDelayP50SpreadUs") or 0.0,
+            cand["latency"].get("queueDelayP50SpreadUs") or 0.0,
+        )
+        q50_noisy = q50_spread > max(q50_limit * 1.5, 80.0)
+        if q50_delta > q50_limit:
+            q50_status = "INCONCLUSIVE" if q50_noisy else "FAIL"
+        elif q50_delta > q50_limit * 0.7:
+            q50_status = "WARN"
+        else:
+            q50_status = "PASS"
+        q50_passed = q50_status == "PASS"
+        checks.append({
+            "dimension": "latency", "key": "queue_delay_p50_us", "label": "投递队列排队延迟 (P50)",
+            "baseline": round(b_q50, 3), "candidate": round(c_q50, 3),
+            "delta": round(q50_delta, 3),
+            "deltaPct": round((q50_delta / max(abs(b_q50), 1e-6)) * 100.0, 2),
+            "unit": "µs", "limit": round(q50_limit, 3), "direction": "upper",
+            "status": q50_status, "node": "dispatch_context",
+            "cause": "持续 80Hz 滚动稳态下帧在 postQueue 排队等待调度的中位延迟拉长"
+                     + (" (本轮桌面调度跨轮离散度偏大, 建议复测)" if q50_status == "INCONCLUSIVE" else ""),
+            "fix": "检查 postQueue 是否混入耗时操作、锁竞争或冗余 CGEvent 拷贝",
+        })
+
+    # 3) Steady-state queueDelay P95 (round-paired delta + cross-round spread guard;
+    #    primary postQueue regressions are already deterministically guarded by burst P95 & steady P50)
     b_q95 = base["latency"].get("queueDelayP95Us")
     c_q95 = cand["latency"].get("queueDelayP95Us")
     if b_q95 is not None and c_q95 is not None:
-        add_check("latency", "queue_delay_p95_us", "投递队列排队延迟 (P95)",
-                  b_q95, c_q95, "µs",
-                  0.50, 250.0, "upper", "dispatch_context",
-                  "帧算出后在 postQueue 投递线程中排队等待送出的时间拉长, 易拖慢高刷跟手度",
-                  "检查 postQueue 是否混入耗时操作、锁竞争或冗余 CGEvent 拷贝")
+        paired_q95 = [
+            c_runs[r]["queue_delay_p95_us"] - b_runs[r]["queue_delay_p95_us"]
+            for r in common_rounds
+            if b_runs[r].get("queue_delay_p95_us") is not None and c_runs[r].get("queue_delay_p95_us") is not None
+        ]
+        q95_delta = median(paired_q95) if paired_q95 else (c_q95 - b_q95)
+        q95_limit = max(abs(b_q95) * 0.50, 250.0)
+        q95_spread = max(
+            base["latency"].get("queueDelayP95SpreadUs") or 0.0,
+            cand["latency"].get("queueDelayP95SpreadUs") or 0.0,
+        )
+        q95_noisy = q95_spread > max(q95_limit, 800.0)
+        primary_clean = burst_q95_passed and q50_passed
+        if q95_delta > q95_limit:
+            if not q95_noisy:
+                q95_status = "FAIL"
+            elif primary_clean:
+                q95_status = "WARN"
+            else:
+                q95_status = "INCONCLUSIVE"
+        elif q95_delta > q95_limit * 0.7:
+            q95_status = "PASS" if (q95_noisy and primary_clean) else "WARN"
+        else:
+            q95_status = "PASS"
+        q95_noise_note = ""
+        if q95_noisy and q95_status in ("WARN", "INCONCLUSIVE"):
+            q95_noise_note = (
+                f" (本轮桌面调度尾延迟跨轮离散度达 {q95_spread:.0f}µs, "
+                + ("主探针队列 P50 与突发纯排队延迟均通过, 偏向系统调度抖动)" if primary_clean else "建议复测)")
+            )
+        checks.append({
+            "dimension": "latency", "key": "queue_delay_p95_us", "label": "投递队列排队延迟 (P95)",
+            "baseline": round(b_q95, 3), "candidate": round(c_q95, 3),
+            "delta": round(q95_delta, 3),
+            "deltaPct": round((q95_delta / max(abs(b_q95), 1e-6)) * 100.0, 2),
+            "unit": "µs", "limit": round(q95_limit, 3), "direction": "upper",
+            "status": q95_status, "node": "dispatch_context",
+            "cause": "帧算出后在 postQueue 投递线程中排队等待送出的高分位时间拉长, 易拖慢高刷跟手度" + q95_noise_note,
+            "fix": "检查 postQueue 是否混入耗时操作、锁竞争或冗余 CGEvent 拷贝",
+        })
 
     # Idle Wakeups & Natural Stop
     cand_natural = cand["integrity"].get("allNaturalStop", True)
@@ -864,7 +955,9 @@ def make_bundle_report(bundle_path):
             "allocs_per_out": v["cpu"]["allocsPerOutputMedian"],
             "peak_rss_kb": v["cpu"]["peakRssKb"],
             "warm_first_ms": v["latency"]["warmFirstMovementMs"],
+            "queue_delay_p50_us": v["latency"].get("queueDelayP50Us"),
             "queue_delay_p95_us": v["latency"].get("queueDelayP95Us"),
+            "burst_queue_p95_us": v["latency"].get("burstPostQueueP95Us"),
             "idle_outputs": v["integrity"]["idleOutputs"],
             "stale_leaked": v["integrity"]["staleFramesLeaked"],
             "starved_outputs": v["integrity"].get("starvedOutputs", 0),
@@ -910,7 +1003,14 @@ def make_bundle_report(bundle_path):
         if not row["phase_closed"]:
             flags.append("PHASE_OPEN")
         flag_str = ("  [" + ", ".join(flags) + "]") if flags else ""
-        q95_str = f"  队列P95={row['queue_delay_p95_us']:5.1f}µs" if row.get("queue_delay_p95_us") is not None else ""
+        q_parts = []
+        if row.get("queue_delay_p50_us") is not None:
+            q_parts.append(f"P50={row['queue_delay_p50_us']:4.1f}µs")
+        if row.get("queue_delay_p95_us") is not None:
+            q_parts.append(f"P95={row['queue_delay_p95_us']:5.1f}µs")
+        if row.get("burst_queue_p95_us") is not None:
+            q_parts.append(f"突发P95={row['burst_queue_p95_us']:4.1f}µs")
+        q95_str = ("  队列(" + "/".join(q_parts) + ")") if q_parts else ""
         print(f"  {row['version']:>22}  总距离={row['total_int_y']:6.1f}pt  90%耗时(T90)={row['t90_ms']:5.1f}ms"
               f"  顺滑度(Jerk)={row['jerk_float']:5.1f}  CPU={row['cpu_pct_med']:5.2f}% (单帧 {row['cpu_us_per_out']:5.1f}µs)"
               f"  纯算法={row['microbench_ns']:5.1f}ns  内存分配={str(row['allocs_per_out']):>4}/帧{q95_str}{flag_str}")

@@ -137,6 +137,7 @@ enum ScrollPipelineBenchmark {
         let supportsSimTrackpadCompanions: Bool
         let microbench: MicrobenchResult
         let isolationAudit: IsolationAudit
+        let postQueueLatency: PostQueueLatencyResult?
         let starts: [Start]
         let scenarios: [SuiteScenario]
     }
@@ -761,6 +762,13 @@ enum ScrollPipelineBenchmark {
         let mode = args[1]
         let isCPU = mode == "cpu"
         precondition(isCPU || mode == "curves" || mode == "selection" || mode == "starts" || mode == "suite")
+        // Opt out of macOS App Nap / timer coalescing on .prohibited benchmark processes
+        // so postQueue wakeups reflect foreground latency characteristics rather than background throttling.
+        let benchActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .latencyCritical],
+            reason: "Mos Scroll Pipeline Benchmark"
+        )
+        defer { ProcessInfo.processInfo.endActivity(benchActivity) }
         let normalized = args.count > 3 ? (args[3] == "on") : false
         let simTrackpad = value(after: "--sim-trackpad", in: args) == "on"
         let id = CGDirectDisplayID(args[2])
@@ -793,6 +801,7 @@ enum ScrollPipelineBenchmark {
         event.location = point
         event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(getpid()))
         samples.reserveCapacity(2_048)
+        queueDelaysUs.reserveCapacity(1_024)
         poster.benchmarkResetDiagnostics()
 
         if mode == "suite" {
@@ -800,6 +809,24 @@ enum ScrollPipelineBenchmark {
             resetBuffers()
             let iso = poster.benchmarkProbeStaleFrameIsolation(event: event, targetPID: getpid())
             let isolationAudit = IsolationAudit(staleFramesLeaked: iso.leaked, droppedByGen: iso.droppedByGen)
+
+            let postQueueLatency: PostQueueLatencyResult?
+            #if MOS_BENCH_HAS_POST_QUEUE_PROBE
+            resetBuffers()
+            let qFrames = 240
+            let qRes = poster.benchmarkProbePostQueueLatency(event: event, targetPID: getpid(), frames: qFrames)
+            let qStatsSuite = snapshotQueueDelays()
+            postQueueLatency = PostQueueLatencyResult(
+                frames: qFrames,
+                deliveredFrames: qRes.delivered,
+                sampleCount: qStatsSuite.count,
+                drops: qRes.drops,
+                p50Us: qStatsSuite.p50,
+                p95Us: qStatsSuite.p95
+            )
+            #else
+            postQueueLatency = nil
+            #endif
 
             Options.shared.configureBenchmark(normalized: normalized && poster.benchmarkSupportsNormalization, simTrackpad: false)
             let starts = captureStarts(poster: poster, event: event, options: Options.shared.scroll,
@@ -839,6 +866,7 @@ enum ScrollPipelineBenchmark {
                 supportsSimTrackpadCompanions: poster.benchmarkSupportsSimTrackpadCompanions,
                 microbench: microbench,
                 isolationAudit: isolationAudit,
+                postQueueLatency: postQueueLatency,
                 starts: starts,
                 scenarios: scenarios
             ))
@@ -889,6 +917,7 @@ enum ScrollPipelineBenchmark {
                                            y: options.step, x: 0, speed: options.speed, targetPID: getpid())
         }
 
+        var steadyQueueStats: (count: Int, p50: Double?, p95: Double?)?
         if isCPU {
             waitUntil(start + UInt64(Double(count) * gap * ticksPerSecond))
             if allocCountingActive {
@@ -896,6 +925,8 @@ enum ScrollPipelineBenchmark {
             }
             measurementEnd = CACurrentMediaTime()
             measuredCPU = usageStats().cpuSeconds - startCPU!
+            // Freeze steady-state queue latency before stop()/drainOutputs() adds shutdown frames.
+            steadyQueueStats = snapshotQueueDelays()
         } else {
             while poster.benchmarkRunning && CACurrentMediaTime() < firstInput + 3 {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.02))
@@ -910,7 +941,7 @@ enum ScrollPipelineBenchmark {
         drainOutputs(poster)
         let drops = poster.benchmarkDrops()
         let (finalSamples, finalSels, stopOnCb) = snapshotSamples()
-        let qStats = snapshotQueueDelays()
+        let qStats = steadyQueueStats ?? snapshotQueueDelays()
         let rssKb = usageStats().maxRssKb
         try outputJSON(Run(mode: mode, display: display, clock: actualClock, clockDisplay: boundDisplay,
                            normalized: normalized, targetHz: targetHz, inputs: isCPU ? measuredInputs : count,

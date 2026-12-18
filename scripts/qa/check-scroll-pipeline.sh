@@ -12,7 +12,7 @@ cd "$ROOT_DIR"
 
 MODE="auto"         # auto | tier1 | tier2
 BASE_REF="HEAD"
-ROUNDS="4"
+ROUNDS="5"
 OUT_DIR=""
 DISPLAY_ARG=""
 NO_CACHE=""
@@ -32,7 +32,7 @@ Usage: scripts/qa/check-scroll-pipeline.sh [options]
   --headless           Tier 2 走无屏模式 (-O 微基准 / 0 分配 / 代次隔离 / postQueue 排队延迟)
   --strict-gate-diff   若改动了受保护守门文件 (如 golden-baseline.json), 静态检查直接失败
   --base <git-ref>     对比基线 commit (默认: HEAD; 已提交分支可传 origin/master)
-  --rounds <N>         Tier 2 配对 CPU 采样轮次 (默认: 4, 最低不可小于 3)
+  --rounds <N>         Tier 2 配对 CPU 采样轮次 (默认: 5, 最低不可小于 3)
   --display <id|name>  指定 Tier 2 测试显示器
   --out <dir>          Tier 2 报告输出目录 (默认: /tmp/mos-scroll-gate/<timestamp>)
   --no-cache           禁用基线二进制缓存

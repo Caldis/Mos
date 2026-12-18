@@ -178,7 +178,8 @@
         <div class="glossary-item"><span class="k">单帧 CPU 耗时 · µs/帧 (µs/output)</span>每送出 1 帧平滑滚动事件平均消耗的 CPU 微秒数 (1ms=1000µs), 不受 60/120Hz 刷新率影响, 越低越省电.</div>
         <div class="glossary-item"><span class="k">纯算法算力 · -O 微基准 (ns/次)</span>开启编译优化后连续空跑 5 万次纯插值/滤波数学运算的单次耗时 (纳秒), 剥离系统调度噪声, 越低越快.</div>
         <div class="glossary-item"><span class="k">单帧内存分配 · allocs/帧</span>每输出 1 帧触发的系统堆内存申请次数. 越低越不易触发内存抖动和 CPU 飙升.</div>
-        <div class="glossary-item"><span class="k">投递队列延迟 · queueDelay P95 (µs)</span>一帧提交后在后台 postQueue 队列等待调度的纯排队高分位耗时 (不含事件编码), 越低越跟手.</div>
+        <div class="glossary-item"><span class="k">投递队列延迟 · queueDelay P50 / P95 (µs)</span>一帧提交后在后台 postQueue 队列等待调度的稳态中位与高分位排队耗时 (按轮配对差值判定, 带离散度护栏), 越低越跟手.</div>
+        <div class="glossary-item"><span class="k">突发纯排队延迟 · burst postQueue P95 (µs)</span>剥离全线程 malloc 钩子与 120Hz 间歇唤醒噪声后的 240 帧突发纯排队高分位耗时, 专抓 postQueue 自身退化.</div>
       </div>
     </details>
   </section>
@@ -292,7 +293,9 @@
     allocs_per_output: "每输出 1 帧滚动事件触发的系统堆内存申请次数, 越低越不容易抖动耗电",
     core_allocs: "纯插值核心数学循环必须严格 0 堆分配",
     warm_first_movement_ms: "拨动滚轮到屏幕送出首个非零滚动帧的耗时, 越短越跟手",
-    queue_delay_p95_us: "帧提交到后台 postQueue 队列等待调度的纯排队高分位微秒数",
+    post_queue_burst_p95_us: "剥离 malloc 钩子与间歇唤醒噪声后的 postQueue 240 帧突发纯排队高分位微秒数",
+    queue_delay_p50_us: "持续滚动稳态下帧提交到 postQueue 等待调度的按轮配对中位排队微秒数",
+    queue_delay_p95_us: "持续滚动稳态下帧提交到 postQueue 等待调度的按轮配对高分位排队微秒数 (带跨轮离散度护栏)",
     idle_wakeups: "停滚后帧时钟必须自然停表且静默期 0 回调、0 输出, 杜绝后台空转耗电",
     stale_frame_leak: "停滚或切窗后过期异步帧必须被代次校验严格拦截, 禁止旧帧串滚",
     stop_on_callback_thread: "禁止在 CVDisplayLink 回调线程直接调 stop(), 防止死锁与生命周期竞态",

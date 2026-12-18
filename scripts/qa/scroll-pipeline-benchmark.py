@@ -899,7 +899,7 @@ def capture(options, builds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, default_rounds in (("cpu", 6), ("normalization", 6), ("curves", 3), ("starts", 6), ("gate", 4), ("history", 3), ("headless", 1)):
+    for name, default_rounds in (("cpu", 6), ("normalization", 6), ("curves", 3), ("starts", 6), ("gate", 5), ("history", 3), ("headless", 1)):
         command = commands.add_parser(name)
         command.add_argument("--out", required=True, type=lambda value: Path(value).resolve())
         command.add_argument("--rounds", type=int, default=default_rounds)
