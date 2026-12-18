@@ -191,6 +191,47 @@ final class LogiTeardownTests: XCTestCase {
         XCTAssertFalse(session.lastAppliedCIDsForSlotForTests(1).contains(0x0050))
     }
 
+    func testPrimaryUndivertRetryBudgetIsFiniteWhenWritesAlwaysFail() {
+        let receiverDevice = InputDevice(vendorId: 0x046D, productId: 0xC548, name: "Logi Bolt Receiver")
+        let session = LogiDeviceSession(
+            testingDeviceInfo: receiverDevice,
+            connectionMode: .receiver,
+            initialSlot: 1
+        )
+        var sendCount = 0
+        session.testingReportSink = { _ in sendCount += 1 }
+        session.configureSlotForTests(slot: 1, divertableCIDs: [0x0050], divertedCIDs: [0x0050])
+        session.testingSendRequestShouldSucceed = false
+
+        // Trigger initial failed OFF of primary Left button (0x0050)
+        session.applyUsage([])
+        XCTAssertEqual(sendCount, 1)
+
+        // Pump main runloop past 2 retry intervals (2 * 50ms + margin): MUST stop after 1 + 2 = 3 total attempts (no infinite loop)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+        XCTAssertEqual(sendCount, 3, "Primary undivert retry budget must be strictly bounded to 2 retries (3 total writes)")
+        session.teardown()
+    }
+
+    func testRecordingTemporarilyDivert_recordsOnlySuccessfulWritesInLastApplied() {
+        let receiverDevice = InputDevice(vendorId: 0x046D, productId: 0xC548, name: "Logi Bolt Receiver")
+        let session = LogiDeviceSession(
+            testingDeviceInfo: receiverDevice,
+            connectionMode: .receiver,
+            initialSlot: 1
+        )
+        session.testingReportSink = { _ in }
+        session.configureSlotForTests(slot: 1, divertableCIDs: [0x0053, 0x00D7], divertedCIDs: [])
+        session.testingSendRequestShouldSucceed = false
+
+        session.temporarilyDivertAll(includingPrimaryButtons: false)
+        XCTAssertTrue(
+            session.lastAppliedCIDsForSlotForTests(1).isEmpty,
+            "Failed recording temporary divert writes must not be recorded in lastApplied"
+        )
+        session.teardown()
+    }
+
     // MARK: - Keyboard interface skip (issue #948)
 
     /// A Logitech keyboard interface must NOT get a session attached. Attaching

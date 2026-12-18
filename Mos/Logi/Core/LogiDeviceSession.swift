@@ -94,6 +94,9 @@ class LogiDeviceSession {
     /// 已完成 discovery+divert、常驻接管其按键的 slot 集. 入站 peripheral 报文按 report[1]
     /// 命中此集合时被 scoped 路由到对应 slot 处理, 而非旧的"非当前 target 一律 drop".
     private var receiverManagedSlots: Set<UInt8> = []
+    /// 已通过 discovery 明确判定为非鼠标 (无 Left/Right) 而排除接管的 slot 集;
+    /// 防止多槽位 applyUsage 反复重新调度 discovery 形成乒乓循环. slot 断开重连或 teardown 时清除.
+    private var receiverExcludedSlots: Set<UInt8> = []
     /// 启动接管 sweep 的待发现队列(§3.1 串行: 一次只发现一个 slot).
     private var pendingDivertSlots: [UInt8] = []
     /// sweep 结束后路由游标停靠的巡检 slot(prefer-mouse 选定, 最后发现, 负责可选功能探测).
@@ -523,6 +526,7 @@ class LogiDeviceSession {
             for paired in receiverPairedDevices where paired.isConnected {
                 guard !Self.receiverNonDivertDeviceTypes.contains(paired.deviceType),
                       !receiverManagedSlots.contains(paired.slot),
+                      !receiverExcludedSlots.contains(paired.slot),
                       slotStates[paired.slot]?.reprogInitComplete != true else {
                     continue
                 }
@@ -1174,6 +1178,7 @@ class LogiDeviceSession {
         pendingInitialTargetSelection = false
         pendingDeviceInfoSlots.removeAll()
         receiverManagedSlots.removeAll()
+        receiverExcludedSlots.removeAll()
         pendingDivertSlots.removeAll()
         receiverInspectionSlot = nil
         receiverOptionalProbedSlots.removeAll()
@@ -1195,7 +1200,7 @@ class LogiDeviceSession {
                 releaseAllActiveButtonState(reason: "teardown", cancelReason: .cancelDeviceDisconnect)
                 if let reprogIdx = featureIndex[Self.featureReprogV4] {
                     for cid in divertedCIDs.sorted() {
-                        setControlReporting(featureIndex: reprogIdx, cid: cid, divert: false)
+                        setControlReporting(featureIndex: reprogIdx, cid: cid, divert: false, scheduleRetryOnFailure: false)
                     }
                 }
                 lastApplied.removeAll()
@@ -1444,13 +1449,19 @@ class LogiDeviceSession {
     }
 
     @discardableResult
-    private func setControlReporting(featureIndex: UInt8, cid: UInt16, divert: Bool) -> Bool {
+    private func setControlReporting(
+        featureIndex: UInt8,
+        cid: UInt16,
+        divert: Bool,
+        scheduleRetryOnFailure: Bool = true
+    ) -> Bool {
         return sendControlReporting(
             featureIndex: featureIndex,
             cid: cid,
             divert: divert,
             updateLocalState: true,
-            debugSource: "setControlReporting"
+            debugSource: "setControlReporting",
+            scheduleRetryOnFailure: scheduleRetryOnFailure
         )
     }
 
@@ -1460,7 +1471,8 @@ class LogiDeviceSession {
         cid: UInt16,
         divert: Bool,
         updateLocalState: Bool,
-        debugSource: String
+        debugSource: String,
+        scheduleRetryOnFailure: Bool = true
     ) -> Bool {
         let params = Self.controlReportingParams(
             connectionMode: connectionMode,
@@ -1477,7 +1489,7 @@ class LogiDeviceSession {
         let sent = sendRequest(featureIndex: featureIndex, functionId: 3, params: params)
         if !sent {
             popLastPendingSetControlReportingAck(for: slotKey)
-            if !divert && LogiCIDDirectory.primaryMouseButtonCIDs.contains(cid) {
+            if scheduleRetryOnFailure && !divert && LogiCIDDirectory.primaryMouseButtonCIDs.contains(cid) {
                 schedulePrimaryButtonUndivertRetry(
                     slot: deviceIndex,
                     featureIndex: featureIndex,
@@ -1516,7 +1528,12 @@ class LogiDeviceSession {
             guard !LogiCenter.shared.isRecording else { return }
             self.withScopedSlot(slot) {
                 guard self.divertedCIDs.contains(cid) || self.lastApplied.contains(cid) else { return }
-                let ok = self.setControlReporting(featureIndex: featureIndex, cid: cid, divert: false)
+                let ok = self.setControlReporting(
+                    featureIndex: featureIndex,
+                    cid: cid,
+                    divert: false,
+                    scheduleRetryOnFailure: false
+                )
                 if ok {
                     self.lastApplied.remove(cid)
                 } else if remainingAttempts > 1 {
@@ -2127,8 +2144,10 @@ class LogiDeviceSession {
             // 类型不可知的接收器上据实际发现的控件判定. 非鼠标撤销 applyUsage 可能下发的 divert,
             // 恢复其原生功能 (通常 divertedCIDs 为空, 即无操作).
             if slotLooksLikeMouse(slot) {
+                receiverExcludedSlots.remove(slot)
                 receiverManagedSlots.insert(slot)
             } else {
+                receiverExcludedSlots.insert(slot)
                 undivertCurrentSlotControls(reason: "not a mouse")
             }
         }
@@ -2339,6 +2358,7 @@ class LogiDeviceSession {
     /// 某接管 slot 断开: 只释放该 slot 的按键状态、pending ACK 与 reassert, 不动别的 slot.
     private func handleReceiverSlotRelease(slot: UInt8) {
         receiverManagedSlots.remove(slot)
+        receiverExcludedSlots.remove(slot)
         pendingDivertSlots.removeAll { $0 == slot }
         cancelDivertReassertion(forSlot: slot)
         cancelPrimaryUndivertRetries(forSlot: slot)
@@ -3814,11 +3834,17 @@ class LogiDeviceSession {
                 let dpiMin = values[0]
                 let dpiMax = values[1]
                 dpiStepSize = step
+                var expanded: [UInt16] = []
+                if dpiMin <= dpiMax {
+                    expanded.reserveCapacity(Int((dpiMax - dpiMin) / step) + 1)
+                }
                 var dpi = dpiMin
                 while dpi <= dpiMax {
-                    dpiSteps.append(dpi)
+                    expanded.append(dpi)
+                    if dpi > dpiMax - step { break }
                     dpi += step
                 }
+                dpiSteps = expanded
                 LogiDebugPanel.log("[\(deviceInfo.name)] DPI range: \(dpiMin)-\(dpiMax) step \(step) (\(dpiSteps.count) levels)")
             } else {
                 // 离散列表模式
@@ -4322,17 +4348,21 @@ class LogiDeviceSession {
         )
         #endif
         releaseActiveButtonState(for: plan.toUndivert, reason: "recording uses native mouse events", cancelReason: .cancelRecordingTakeover)
+        var applied = lastApplied
         for cid in plan.toDivert.sorted() {
-            setControlReporting(featureIndex: idx, cid: cid, divert: true)
+            if setControlReporting(featureIndex: idx, cid: cid, divert: true) {
+                applied.insert(cid)
+            }
         }
         for cid in plan.toUndivert.sorted() {
-            setControlReporting(featureIndex: idx, cid: cid, divert: false)
+            if setControlReporting(featureIndex: idx, cid: cid, divert: false) {
+                applied.remove(cid)
+            }
         }
-        // Sync lastApplied with the recording target set so restoreDivertToBindings'
-        // applyUsage diff (toUndivert = lastApplied - targetCIDs) can correctly
-        // compute toUndivert for recording-only HID++ CIDs after recording ends.
-        self.lastApplied = plan.desired
-        LogiDebugPanel.log("[\(deviceInfo.name)] Temporarily diverted \(plan.desired.count)/\(divertable.count) controls (recording mode, slot \(deviceIndex))")
+        // Only record CIDs whose hardware write succeeded so restoreDivertToBindings
+        // retries any failed ON and keeps tracking any failed OFF.
+        self.lastApplied = applied
+        LogiDebugPanel.log("[\(deviceInfo.name)] Temporarily diverted \(applied.count)/\(divertable.count) controls (recording mode, slot \(deviceIndex))")
     }
 
     /// 录制结束: 恢复到只 divert 有绑定的状态
@@ -4451,13 +4481,15 @@ class LogiDeviceSession {
 
     private func makeButtonEvent(cid: UInt16, isDown: Bool) -> InputEvent {
         let currentFlags = CGEventSource.flagsState(.combinedSessionState)
+        let paired = pairedInputDevice(forSlot: deviceIndex)
         return InputEvent(
             type: .mouse,
             code: LogiCIDDirectory.toMosCode(cid),
             modifiers: currentFlags,
             phase: isDown ? .down : .up,
             source: .hidPP,
-            device: effectiveInputDevice(forSlot: deviceIndex),
+            device: paired ?? deviceInfo,
+            alternateDevice: paired != nil ? deviceInfo : nil,
             runtimeDeviceID: .hidPP(sessionID: sessionID, slot: deviceIndex)
         )
     }

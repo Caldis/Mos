@@ -201,9 +201,11 @@ class InputProcessor: ModifierFlagsProviding {
     }
 
     /// 处理输入事件
-    /// - Parameter event: 统一输入事件
+    /// - Parameters:
+    ///   - event: 统一输入事件
+    ///   - preResolvedBinding: 调用方已完成仲裁的获胜绑定 (如 LogiIntegrationBridge), 避免重复查表
     /// - Returns: .consumed 表示事件已处理, .passthrough 表示未匹配
-    func process(_ event: InputEvent) -> InputResult {
+    func process(_ event: InputEvent, preResolvedBinding: ButtonBinding? = nil) -> InputResult {
         assertMainThread()
         let hadPending = hasPendingSessions
         let key = PressSessionKey(device: event.runtimeDeviceID, type: event.type, code: event.code)
@@ -234,8 +236,13 @@ class InputProcessor: ModifierFlagsProviding {
             return .passthrough
         }
 
+        // A fresh non-autorepeat keyboard down supersedes any stale trigger entry from a dropped up.
+        if event.type == .keyboard {
+            consumedTriggerKeyDowns.remove(key)
+        }
+
         // Down 事件: 统一优先级解析唯一获胜绑定 (type + code + modifiers + deviceFilter)
-        guard let binding = ButtonUtils.shared.resolveWinningBinding(for: event) else {
+        guard let binding = preResolvedBinding ?? ButtonUtils.shared.resolveWinningBinding(for: event) else {
             notifyIfDrained(hadPending: hadPending)
             return .passthrough
         }
@@ -245,6 +252,31 @@ class InputProcessor: ModifierFlagsProviding {
               ) else {
             notifyIfDrained(hadPending: hadPending)
             return .passthrough
+        }
+
+        let previousFlags = activeModifierFlags
+        let newModCode = action.executionMode == .stateful ? Self.virtualModifierKeyCode(for: action) : nil
+        if let existing = activeBindings.removeValue(forKey: key) {
+            if let oldModCode = Self.virtualModifierKeyCode(for: existing.action) {
+                // Releasing a superseded virtual modifier before running a different action
+                // prevents stale modifier flags from leaking into the new action or staying stuck.
+                if oldModCode != newModCode {
+                    recomputeActiveModifierFlags()
+                    if activeModifierFlags != previousFlags {
+                        ShortcutExecutor.shared.postVirtualModifierFlagsChanged(
+                            keyCode: oldModCode,
+                            flags: activeModifierFlags
+                        )
+                    }
+                }
+            } else {
+                ShortcutExecutor.shared.execute(
+                    action: existing.action,
+                    phase: .up,
+                    mouseSessionID: existing.mouseSessionID,
+                    inputModifiers: event.modifiers
+                )
+            }
         }
 
         if action.executionMode == .trigger {
@@ -264,26 +296,15 @@ class InputProcessor: ModifierFlagsProviding {
             return .consumed
         }
 
-        let previousFlags = activeModifierFlags
-        if let existing = activeBindings.removeValue(forKey: key) {
-            if Self.virtualModifierKeyCode(for: existing.action) == nil {
-                ShortcutExecutor.shared.execute(
-                    action: existing.action,
-                    phase: .up,
-                    mouseSessionID: existing.mouseSessionID,
-                    inputModifiers: event.modifiers
-                )
-            }
-        }
-
-        if let modCode = Self.virtualModifierKeyCode(for: action) {
+        if let modCode = newModCode {
+            let flagsBeforeVirtualDown = activeModifierFlags
             activeBindings[key] = ActiveBindingSession(
                 action: action,
                 mouseSessionID: nil,
                 mosScrollTapReplay: nil
             )
             recomputeActiveModifierFlags()
-            if activeModifierFlags != previousFlags {
+            if activeModifierFlags != flagsBeforeVirtualDown {
                 ShortcutExecutor.shared.postVirtualModifierFlagsChanged(keyCode: modCode, flags: activeModifierFlags)
             }
             return .consumed

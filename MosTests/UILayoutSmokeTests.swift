@@ -317,6 +317,10 @@ final class UILayoutSmokeTests: XCTestCase {
         XCTAssertEqual(appSV.scrollerStyle, .overlay)
         XCTAssertEqual(btnSV.contentView.bounds.width, 450, accuracy: 0.5)
         XCTAssertEqual(appSV.contentView.bounds.width, 450, accuracy: 0.5)
+        if let btnVS = btnSV.verticalScroller, let appVS = appSV.verticalScroller {
+            XCTAssertEqual(btnVS.frame.minY, appVS.frame.minY, accuracy: 0.5, "verticalScroller top must align flush with header divider on both tabs")
+            XCTAssertEqual(btnVS.frame.height, appVS.frame.height, accuracy: 0.5, "verticalScroller height must match across tabs")
+        }
         // Zero horizontal overflow preserves macOS .inset rounded pill selection
         XCTAssertLessThanOrEqual(btnVC.tableView.frame.width, btnSV.contentView.bounds.width + 0.5)
         XCTAssertLessThanOrEqual(appVC.tableView.frame.width, appSV.contentView.bounds.width + 0.5)

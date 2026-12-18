@@ -210,8 +210,10 @@ struct RecordedEvent: Codable, Equatable {
         case .mouse:
             guard code == event.code else { return false }
         }
-        if let filter = deviceFilter {
-            guard filter.matches(event.device) else { return false }
+        if let filter = deviceFilter,
+           !filter.matches(event.device),
+           !(event.alternateDevice != nil && filter.matches(event.alternateDevice)) {
+            return false
         }
         return true
     }
@@ -222,7 +224,9 @@ struct RecordedEvent: Codable, Equatable {
     func matchPriority(for event: InputEvent) -> Int? {
         guard event.type == type else { return nil }
         guard code == event.code else { return nil }
-        if let filter = deviceFilter, !filter.matches(event.device) {
+        if let filter = deviceFilter,
+           !filter.matches(event.device),
+           !(event.alternateDevice != nil && filter.matches(event.alternateDevice)) {
             return nil
         }
 

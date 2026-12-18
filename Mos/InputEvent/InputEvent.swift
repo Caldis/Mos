@@ -77,7 +77,8 @@ struct InputEvent {
     let modifiers: CGEventFlags   // 修饰键状态
     let phase: InputPhase      // 按下 / 抬起
     let source: InputSource    // 事件来源
-    let device: InputDevice?   // 设备信息 (CGEventTap 来源为 nil)
+    let device: InputDevice?   // 设备信息 (CGEventTap 来源为 nil; 接收器为配对无线设备)
+    let alternateDevice: InputDevice? // 接收器宿主设备信息, 兼容使用接收器 PID 的旧 DeviceFilter
     let runtimeDeviceID: RuntimeDeviceID
     let isAutorepeat: Bool
 
@@ -98,12 +99,14 @@ struct InputEvent {
         self.phase = event.isKeyDown ? .down : .up
         self.source = .cgEvent(event)
         self.device = nil
+        self.alternateDevice = nil
         self.runtimeDeviceID = .cgEvent
     }
 
     /// 从 HID++ 数据构造
     init(type: EventType, code: UInt16, modifiers: CGEventFlags,
          phase: InputPhase, source: InputSource, device: InputDevice?,
+         alternateDevice: InputDevice? = nil,
          runtimeDeviceID: RuntimeDeviceID = .unknown,
          isAutorepeat: Bool = false) {
         self.type = type
@@ -112,6 +115,7 @@ struct InputEvent {
         self.phase = phase
         self.source = source
         self.device = device
+        self.alternateDevice = alternateDevice
         self.runtimeDeviceID = runtimeDeviceID
         self.isAutorepeat = isAutorepeat
     }

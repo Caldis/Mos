@@ -49,10 +49,12 @@ class PreferencesApplicationViewController: NSViewController {
         configureButtonsColumnAndHeader()
         if let scrollView = tableView.enclosingScrollView {
             // 多列 .inset 表格默认顶部留白 5 pt, 单列 [按键] 表格为 10 pt;
-            // 补 5 pt 顶部 contentInsets 让两页首行胶囊顶距保持 10 pt 一致.
+            // 补 5 pt 顶部 contentInsets 让两页首行胶囊顶距保持 10 pt 一致,
+            // 同时用 scrollerInsets.top = -5 抵消滚动条下移, 使滚动条顶边与表头分割线齐平.
             if #available(macOS 11.0, *) {
                 scrollView.automaticallyAdjustsContentInsets = false
                 scrollView.contentInsets = NSEdgeInsets(top: 5, left: 0, bottom: 0, right: 0)
+                scrollView.scrollerInsets = NSEdgeInsets(top: -5, left: 0, bottom: 0, right: 0)
                 scrollView.contentView.scroll(to: NSPoint(x: 0, y: -5))
                 scrollView.reflectScrolledClipView(scrollView.contentView)
             }

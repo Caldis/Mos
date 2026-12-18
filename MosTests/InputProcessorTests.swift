@@ -1132,4 +1132,85 @@ final class InputProcessorTests: XCTestCase {
         )
     }
 
+    func testProcess_replacingVirtualModifierSessionEmitsReleaseBeforeNewAction() {
+        let trigger = RecordedEvent(type: .mouse, code: 3, modifiers: 0, displayComponents: ["🖱4"], deviceFilter: nil)
+        let modBinding = ButtonBinding(triggerEvent: trigger, systemShortcutName: "modifierCommand", isEnabled: true)
+        let clickBinding = ButtonBinding(triggerEvent: trigger, systemShortcutName: "mouseLeftClick", isEnabled: true)
+
+        var emittedFlags: [UInt64] = []
+        let prevObserver = ShortcutExecutor.shared.testingKeyboardEventObserver
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { event in
+            if event.type == .flagsChanged {
+                emittedFlags.append(event.flags.rawValue)
+            }
+        }
+        defer {
+            ShortcutExecutor.shared.testingKeyboardEventObserver = prevObserver
+            InputProcessor.shared.clearActiveBindings(reason: .cancelConfigChange)
+        }
+
+        // App A binds side button to modifierCommand; press down and drop the up.
+        Options.shared.buttons.binding = [modBinding]
+        ButtonUtils.shared.invalidateCache()
+        let down = InputEvent(type: .mouse, code: 3, modifiers: [], phase: .down, source: .hidPP, device: nil)
+        XCTAssertEqual(InputProcessor.shared.process(down), .consumed)
+        XCTAssertEqual(InputProcessor.shared.activeModifierFlags, CGEventFlags.maskCommand.rawValue)
+
+        // Switch policy to App B where the same button maps to mouseLeftClick, then press down again.
+        Options.shared.buttons.binding = [clickBinding]
+        ButtonUtils.shared.invalidateCache()
+        XCTAssertEqual(InputProcessor.shared.process(down), .consumed)
+
+        // Virtual Command MUST have been cleared and released via flagsChanged(flags: 0).
+        XCTAssertEqual(InputProcessor.shared.activeModifierFlags, 0)
+        XCTAssertTrue(
+            emittedFlags.contains(0),
+            "Replacing a virtual modifier session must emit a flagsChanged release before running the new action"
+        )
+    }
+
+    func testProcess_keyboardTriggerDroppedUpDoesNotPoisonNextPressInDisabledApp() {
+        let trigger = RecordedEvent(type: .keyboard, code: 18, modifiers: 0, displayComponents: ["1"], deviceFilter: nil)
+        let copyBinding = ButtonBinding(triggerEvent: trigger, systemShortcutName: "copy", isEnabled: true)
+        Options.shared.buttons.binding = [copyBinding]
+        ButtonUtils.shared.invalidateCache()
+        defer { InputProcessor.shared.clearActiveBindings(reason: .cancelConfigChange) }
+
+        let down = InputEvent(type: .keyboard, code: 18, modifiers: [], phase: .down, source: .hidPP, device: nil, runtimeDeviceID: .cgEvent)
+        let repeatDown = InputEvent(type: .keyboard, code: 18, modifiers: [], phase: .down, source: .hidPP, device: nil, runtimeDeviceID: .cgEvent, isAutorepeat: true)
+        let up = InputEvent(type: .keyboard, code: 18, modifiers: [], phase: .up, source: .hidPP, device: nil, runtimeDeviceID: .cgEvent)
+
+        // Consume trigger down in App A, then simulate dropped up.
+        XCTAssertEqual(InputProcessor.shared.process(down), .consumed)
+        XCTAssertTrue(InputProcessor.shared.hasPendingSessions)
+
+        // Switch to disabled App B (no bindings): fresh down supersedes stale key trigger so down, repeat, and up all passthrough.
+        Options.shared.buttons.binding = []
+        ButtonUtils.shared.invalidateCache()
+        XCTAssertEqual(InputProcessor.shared.process(down), .passthrough)
+        XCTAssertFalse(InputProcessor.shared.hasPendingSessions)
+        XCTAssertEqual(InputProcessor.shared.process(repeatDown), .passthrough)
+        XCTAssertEqual(InputProcessor.shared.process(up), .passthrough)
+    }
+
+    func testRecordedEvent_matchesLegacyReceiverPIDViaAlternateDevice() {
+        let receiverFilter = DeviceFilter(vendorId: 0x046D, productId: 0xC548)
+        let trigger = RecordedEvent(type: .mouse, code: 1002, modifiers: 0, displayComponents: ["Gesture"], deviceFilter: receiverFilter)
+        let pairedMouse = InputDevice(vendorId: 0x046D, productId: 0xB034, name: "MX Master 3S")
+        let boltReceiver = InputDevice(vendorId: 0x046D, productId: 0xC548, name: "Logi Bolt Receiver")
+
+        let event = InputEvent(
+            type: .mouse,
+            code: 1002,
+            modifiers: [],
+            phase: .down,
+            source: .hidPP,
+            device: pairedMouse,
+            alternateDevice: boltReceiver,
+            runtimeDeviceID: .hidPP(sessionID: UUID(), slot: 1)
+        )
+        XCTAssertNotNil(trigger.matchPriority(for: event))
+        XCTAssertTrue(trigger.matchesInput(event))
+    }
+
 }

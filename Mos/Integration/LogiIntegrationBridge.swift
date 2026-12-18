@@ -125,7 +125,7 @@ final class LogiIntegrationBridge: LogiExternalBridge {
             if winner.systemShortcutName.hasPrefix("logi") {
                 return .logiAction(name: winner.systemShortcutName)
             }
-            let result = InputProcessor.shared.process(effectiveEvent)
+            let result = InputProcessor.shared.process(effectiveEvent, preResolvedBinding: winner)
             if result == .consumed {
                 if usedNativeAlias,
                    InputProcessor.shared.hasActiveSession(
@@ -244,6 +244,7 @@ final class LogiIntegrationBridge: LogiExternalBridge {
             phase: event.phase,
             source: event.source,
             device: event.device,
+            alternateDevice: event.alternateDevice,
             runtimeDeviceID: event.runtimeDeviceID,
             isAutorepeat: event.isAutorepeat
         )
