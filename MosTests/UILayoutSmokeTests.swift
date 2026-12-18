@@ -231,6 +231,130 @@ final class UILayoutSmokeTests: XCTestCase {
         try writePNG(view, window: window, name: "application-tab")
     }
 
+    func testButtonsAndApplicationCrossTabAlignmentAndOverlayScroller() throws {
+        let savedGlobal = Options.shared.buttons.binding
+        let savedApps = Options.shared.application.applications.allElements
+        defer {
+            Options.shared.withReadingLockForTests {
+                Options.shared.buttons.binding = savedGlobal
+                Options.shared.application.applications = EnhanceArray<Application>(
+                    withArray: savedApps,
+                    matchKey: "path",
+                    keyExtractor: { $0.path },
+                    uniqueKey: true,
+                    forObserver: { Options.shared.markChanged(.application) }
+                )
+            }
+        }
+        let sampleBindings = [
+            ButtonBinding(triggerEvent: RecordedEvent(type: .mouse, code: 4, modifiers: 0, deviceFilter: nil), systemShortcutName: "moveSpaceLeft", isEnabled: true),
+            ButtonBinding(triggerEvent: RecordedEvent(type: .mouse, code: 3, modifiers: 0, deviceFilter: nil), systemShortcutName: "moveSpaceRight", isEnabled: true),
+            ButtonBinding(triggerEvent: RecordedEvent(type: .mouse, code: 1001, modifiers: 0, deviceFilter: nil), systemShortcutName: "missionControl", isEnabled: true),
+            ButtonBinding(triggerEvent: RecordedEvent(type: .mouse, code: 1002, modifiers: 0, deviceFilter: nil), systemShortcutName: "launchpad", isEnabled: true),
+            ButtonBinding(triggerEvent: RecordedEvent(type: .mouse, code: 1003, modifiers: 0, deviceFilter: nil), systemShortcutName: "missionControl", isEnabled: true),
+            ButtonBinding(triggerEvent: RecordedEvent(type: .mouse, code: 1004, modifiers: 0, deviceFilter: nil), systemShortcutName: "", isEnabled: false),
+            ButtonBinding(triggerEvent: RecordedEvent(type: .mouse, code: 1005, modifiers: 0, deviceFilter: nil), systemShortcutName: "", isEnabled: false),
+        ]
+        let sampleApps = [
+            ("/System/Applications/Calculator.app", "Calculator", ScrollAppPolicyMode.inherit, ButtonAppPolicyMode.inherit),
+            ("/Applications/Xcode.app", "Xcode", .custom, .custom),
+            ("/System/Applications/Utilities/Terminal.app", "Terminal", .disabled, .disabled),
+            ("/System/Applications/Calendar.app", "Calendar", .inherit, .inherit),
+            ("/System/Applications/Notes.app", "Notes", .inherit, .inherit),
+            ("/System/Applications/Mail.app", "Mail", .inherit, .inherit),
+            ("/System/Applications/Preview.app", "Preview", .inherit, .inherit),
+        ].map { path, name, sMode, bMode -> Application in
+            let app = Application(path: path, scrollMode: sMode, buttonMode: bMode)
+            app.displayName = name
+            return app
+        }
+        Options.shared.withReadingLockForTests {
+            Options.shared.buttons.binding = sampleBindings
+            Options.shared.application.applications = EnhanceArray<Application>(
+                withArray: sampleApps,
+                matchKey: "path",
+                keyExtractor: { $0.path },
+                uniqueKey: true,
+                forObserver: { Options.shared.markChanged(.application) }
+            )
+        }
+
+        let storyboard = NSStoryboard(name: "Main", bundle: Bundle(for: PreferencesButtonsViewController.self))
+        guard let btnVC = storyboard.instantiateController(withIdentifier: PANEL_IDENTIFIER.buttons) as? PreferencesButtonsViewController,
+              let appVC = storyboard.instantiateController(withIdentifier: PANEL_IDENTIFIER.application) as? PreferencesApplicationViewController else {
+            return XCTFail("cannot instantiate buttons/application scenes")
+        }
+
+        let btnView = btnVC.view
+        btnVC.viewWillAppear()
+        let btnWin = layoutInWindow(btnView, width: 450)
+        defer { btnWin.orderOut(nil) }
+        btnVC.tableView.reloadData()
+        btnVC.tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        btnView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        btnView.layoutSubtreeIfNeeded()
+
+        let appView = appVC.view
+        appVC.viewWillAppear()
+        let appWin = layoutInWindow(appView, width: 450)
+        defer { appWin.orderOut(nil) }
+        appVC.tableView.reloadData()
+        appVC.tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        appView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        appView.layoutSubtreeIfNeeded()
+
+        guard let btnSV = btnVC.tableView.enclosingScrollView,
+              let appSV = appVC.tableView.enclosingScrollView else {
+            return XCTFail("missing scroll views")
+        }
+
+        // Overlay scroller stays locked even with 7 rows and never shrinks clipView below 450pt
+        XCTAssertTrue(btnSV is OverlayScrollView)
+        XCTAssertTrue(appSV is OverlayScrollView)
+        XCTAssertEqual(btnSV.scrollerStyle, .overlay)
+        XCTAssertEqual(appSV.scrollerStyle, .overlay)
+        XCTAssertEqual(btnSV.contentView.bounds.width, 450, accuracy: 0.5)
+        XCTAssertEqual(appSV.contentView.bounds.width, 450, accuracy: 0.5)
+        // Zero horizontal overflow preserves macOS .inset rounded pill selection
+        XCTAssertLessThanOrEqual(btnVC.tableView.frame.width, btnSV.contentView.bounds.width + 0.5)
+        XCTAssertLessThanOrEqual(appVC.tableView.frame.width, appSV.contentView.bounds.width + 0.5)
+
+        guard let btnRV = btnVC.tableView.rowView(atRow: 0, makeIfNecessary: true),
+              let appRV = appVC.tableView.rowView(atRow: 0, makeIfNecessary: true),
+              let btnCell = btnVC.tableView.view(atColumn: 0, row: 0, makeIfNecessary: true) as? ButtonTableCellView,
+              let appCell = appVC.tableView.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSTableCellView,
+              let appIcon = appCell.imageView,
+              let btnLeftHead = btnVC.tableHead.subviews.compactMap({ $0 as? NSTextField }).sorted(by: { $0.frame.minX < $1.frame.minX }).first,
+              let appLeftHead = appVC.headerLabelsForTests.application else {
+            return XCTFail("missing row views or header labels")
+        }
+
+        let btnRowFrame = btnRV.convert(btnRV.bounds, to: nil)
+        let appRowFrame = appRV.convert(appRV.bounds, to: nil)
+        let btnKeyFrame = btnCell.keyDisplayContainerView.convert(btnCell.keyDisplayContainerView.bounds, to: nil)
+        let appIconFrame = appIcon.convert(appIcon.bounds, to: nil)
+        let btnHeadFrame = btnLeftHead.convert(btnLeftHead.bounds, to: nil)
+        let appHeadFrame = appLeftHead.convert(appLeftHead.bounds, to: nil)
+
+        // Cross-tab alignment parity: identical left header, left row content, row 0 top Y, and row height
+        XCTAssertEqual(btnHeadFrame.minX, appHeadFrame.minX, accuracy: 0.5, "left header misaligned between tabs")
+        XCTAssertEqual(btnKeyFrame.minX, appIconFrame.minX, accuracy: 0.5, "left row content misaligned between tabs")
+        XCTAssertEqual(btnRowFrame.maxY, appRowFrame.maxY, accuracy: 0.5, "first row top Y misaligned between tabs")
+        XCTAssertEqual(btnRowFrame.height, appRowFrame.height, accuracy: 0.5, "row height misaligned between tabs")
+
+        assertNoAmbiguity(in: btnView)
+        assertNoCollapsedText(in: btnView)
+        assertNoAmbiguity(in: appView)
+        assertNoCollapsedText(in: appView)
+
+        btnRV.isEmphasized = true
+        appRV.isEmphasized = true
+        try writePNG(btnView, window: btnWin, name: "buttons-tab-7rows")
+        try writePNG(appView, window: appWin, name: "application-tab-7rows")
+    }
+
     func testApplicationTabAllLocalesAlignmentAndRender() throws {
         let savedApps = Options.shared.application.applications.allElements
         defer {

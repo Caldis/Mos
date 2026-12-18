@@ -34,6 +34,7 @@ class PreferencesApplicationViewController: NSViewController {
     private weak var buttonsHeaderLabel: NSTextField?
     private var scrollingHeaderCenterXConstraint: NSLayoutConstraint?
     private var buttonsHeaderCenterXConstraint: NSLayoutConstraint?
+    private var clipViewFrameObserver: NSObjectProtocol?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -44,7 +45,27 @@ class PreferencesApplicationViewController: NSViewController {
         Utils.attachImage(to: runningAndInstalledManuItem, withImage: #imageLiteral(resourceName: "SF.wand.and.rays.inverse"))
         Utils.attachImage(to: manuallySelectFromFinderMenuItem, withImage: #imageLiteral(resourceName: "SF.tray"))
         // 扩展 [应用程序] 表格为三列 (Application / Scrolling / Buttons)
+        tableView.intercellSpacing = .zero
         configureButtonsColumnAndHeader()
+        if let scrollView = tableView.enclosingScrollView {
+            // 多列 .inset 表格默认顶部留白 5 pt, 单列 [按键] 表格为 10 pt;
+            // 补 5 pt 顶部 contentInsets 让两页首行胶囊顶距保持 10 pt 一致.
+            if #available(macOS 11.0, *) {
+                scrollView.automaticallyAdjustsContentInsets = false
+                scrollView.contentInsets = NSEdgeInsets(top: 5, left: 0, bottom: 0, right: 0)
+                scrollView.contentView.scroll(to: NSPoint(x: 0, y: -5))
+                scrollView.reflectScrolledClipView(scrollView.contentView)
+            }
+            let clipView = scrollView.contentView
+            clipView.postsFrameChangedNotifications = true
+            clipViewFrameObserver = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification,
+                object: clipView,
+                queue: .main
+            ) { [weak self] _ in
+                self?.applyActionColumnLayout()
+            }
+        }
         // 设置表格代理
         tableView.delegate = self
         // 读取设置
@@ -60,6 +81,9 @@ class PreferencesApplicationViewController: NSViewController {
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+        if let observer = clipViewFrameObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     @objc private func handleExternalOptionsChange() {
@@ -418,7 +442,7 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
             return existing
         }
         let initialWidth = tableView.tableColumn(withIdentifier: identifier)?.width ?? Self.baseActionColumnWidth
-        let cell = NSTableCellView(frame: NSRect(x: 0, y: 0, width: initialWidth, height: 30))
+        let cell = NSTableCellView(frame: NSRect(x: 0, y: 0, width: initialWidth, height: 44))
         cell.identifier = identifier
         let button = NSButton(frame: .zero)
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -438,9 +462,9 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
         ])
         return cell
     }
-    // 行高
+    // 行高 (与 [按键] 页保持一致的 44 pt 步距和首行顶距)
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        return 30
+        return 44
     }
     // 行数
     func numberOfRows(in tableView: NSTableView) -> Int {

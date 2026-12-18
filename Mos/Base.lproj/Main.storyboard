@@ -259,16 +259,16 @@
                                     <constraint firstItem="xNC-sb-7wF" firstAttribute="centerY" secondItem="2W2-hM-ME3" secondAttribute="centerY" id="vl7-7z-Qn5"/>
                                 </constraints>
                             </visualEffectView>
-                            <scrollView borderType="none" autohidesScrollers="YES" horizontalLineScroll="52" horizontalPageScroll="10" verticalLineScroll="52" verticalPageScroll="10" hasHorizontalScroller="NO" usesPredominantAxisScrolling="NO" findBarPosition="aboveHorizontalRuler" translatesAutoresizingMaskIntoConstraints="NO" id="ftV-jh-kjD">
+                            <scrollView borderType="none" autohidesScrollers="YES" horizontalLineScroll="44" horizontalPageScroll="10" verticalLineScroll="44" verticalPageScroll="10" hasHorizontalScroller="NO" usesPredominantAxisScrolling="NO" findBarPosition="aboveHorizontalRuler" translatesAutoresizingMaskIntoConstraints="NO" id="ftV-jh-kjD" customClass="OverlayScrollView" customModule="Mos" customModuleProvider="target">
                                 <rect key="frame" x="0.0" y="31" width="450" height="260"/>
                                 <clipView key="contentView" drawsBackground="NO" copiesOnScroll="NO" id="9qm-Wz-Rwq">
                                     <rect key="frame" x="0.0" y="0.0" width="450" height="260"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                     <subviews>
-                                        <tableView verticalHuggingPriority="750" allowsExpansionToolTips="YES" columnAutoresizingStyle="none" tableStyle="inset" columnReordering="NO" columnSelection="YES" columnResizing="NO" multipleSelection="NO" autosaveColumns="NO" rowHeight="52" rowSizeStyle="automatic" viewBased="YES" floatsGroupRows="NO" id="tU8-ze-w7X">
+                                        <tableView verticalHuggingPriority="750" allowsExpansionToolTips="YES" columnAutoresizingStyle="none" tableStyle="inset" columnReordering="NO" columnSelection="YES" columnResizing="NO" multipleSelection="NO" autosaveColumns="NO" rowHeight="44" rowSizeStyle="automatic" viewBased="YES" floatsGroupRows="NO" id="tU8-ze-w7X">
                                             <rect key="frame" x="0.0" y="0.0" width="450" height="260"/>
                                             <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                                            <size key="intercellSpacing" width="17" height="0.0"/>
+                                            <size key="intercellSpacing" width="0.0" height="0.0"/>
                                             <color key="backgroundColor" red="0.11764705882352941" green="0.11764705882352941" blue="0.11764705882352941" alpha="0.0" colorSpace="custom" customColorSpace="sRGB"/>
                                             <color key="gridColor" name="gridColor" catalog="System" colorSpace="catalog"/>
                                             <tableColumns>
@@ -578,7 +578,7 @@
                                             <constraint firstItem="W4G-c6-Zmz" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="Dph-wy-8sb" secondAttribute="trailing" constant="8" symbolic="YES" id="0ZH-vo-N8D"/>
                                             <constraint firstItem="Dph-wy-8sb" firstAttribute="centerY" secondItem="ouh-IG-LyJ" secondAttribute="centerY" id="6H6-5z-Sht"/>
                                             <constraint firstItem="W4G-c6-Zmz" firstAttribute="centerX" secondItem="ouh-IG-LyJ" secondAttribute="centerX" constant="164" id="9EA-0U-hrm"/>
-                                            <constraint firstItem="Dph-wy-8sb" firstAttribute="leading" secondItem="ouh-IG-LyJ" secondAttribute="leading" constant="37" id="JAN-ad-8pf"/>
+                                            <constraint firstItem="Dph-wy-8sb" firstAttribute="leading" secondItem="ouh-IG-LyJ" secondAttribute="leading" constant="31" id="JAN-ad-8pf"/>
                                             <constraint firstItem="W4G-c6-Zmz" firstAttribute="centerY" secondItem="ouh-IG-LyJ" secondAttribute="centerY" id="KjP-Hk-a0i"/>
                                             <constraint firstAttribute="height" constant="30" id="Lth-gv-sxw"/>
                                             <constraint firstAttribute="bottom" secondItem="XUy-oo-mzG" secondAttribute="bottom" id="WI9-RH-ERQ"/>
@@ -595,16 +595,16 @@
                                     <constraint firstAttribute="width" constant="450" id="nVH-oK-9VM"/>
                                 </constraints>
                             </visualEffectView>
-                            <scrollView borderType="none" autohidesScrollers="YES" horizontalLineScroll="57" horizontalPageScroll="10" verticalLineScroll="57" verticalPageScroll="10" hasHorizontalScroller="NO" usesPredominantAxisScrolling="NO" findBarPosition="aboveHorizontalRuler" translatesAutoresizingMaskIntoConstraints="NO" id="2dP-HG-cdi">
+                            <scrollView borderType="none" autohidesScrollers="YES" horizontalLineScroll="44" horizontalPageScroll="10" verticalLineScroll="44" verticalPageScroll="10" hasHorizontalScroller="NO" usesPredominantAxisScrolling="NO" findBarPosition="aboveHorizontalRuler" translatesAutoresizingMaskIntoConstraints="NO" id="2dP-HG-cdi" customClass="OverlayScrollView" customModule="Mos" customModuleProvider="target">
                                 <rect key="frame" x="0.0" y="31" width="450" height="260"/>
                                 <clipView key="contentView" drawsBackground="NO" copiesOnScroll="NO" id="bif-Bv-tOQ">
                                     <rect key="frame" x="0.0" y="0.0" width="450" height="260"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                     <subviews>
-                                        <tableView verticalHuggingPriority="750" allowsExpansionToolTips="YES" columnAutoresizingStyle="none" tableStyle="inset" columnReordering="NO" columnSelection="YES" columnResizing="NO" multipleSelection="NO" autosaveColumns="NO" rowHeight="45" rowSizeStyle="automatic" viewBased="YES" floatsGroupRows="NO" id="LmV-gi-3fE">
+                                        <tableView verticalHuggingPriority="750" allowsExpansionToolTips="YES" columnAutoresizingStyle="none" tableStyle="inset" columnReordering="NO" columnSelection="YES" columnResizing="NO" multipleSelection="NO" autosaveColumns="NO" rowHeight="44" rowSizeStyle="automatic" viewBased="YES" floatsGroupRows="NO" id="LmV-gi-3fE">
                                             <rect key="frame" x="0.0" y="0.0" width="450" height="260"/>
                                             <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                                            <size key="intercellSpacing" width="0.0" height="12"/>
+                                            <size key="intercellSpacing" width="0.0" height="0.0"/>
                                             <color key="backgroundColor" red="0.11764705882352941" green="0.11764705882352941" blue="0.11764705882352941" alpha="0.0" colorSpace="custom" customColorSpace="sRGB"/>
                                             <color key="gridColor" name="gridColor" catalog="System" colorSpace="catalog"/>
                                             <tableColumns>
@@ -644,7 +644,7 @@
                                                             <constraints>
                                                                 <constraint firstItem="Fv1-rI-t5W" firstAttribute="leading" secondItem="Obf-MQ-CcQ" secondAttribute="trailing" constant="5" id="1oF-pE-Nfs"/>
                                                                 <constraint firstAttribute="trailing" secondItem="Fv1-rI-t5W" secondAttribute="trailing" constant="5" id="46F-hT-feG"/>
-                                                                <constraint firstItem="Obf-MQ-CcQ" firstAttribute="leading" secondItem="Bh2-DX-YFF" secondAttribute="leading" constant="20" id="I6N-WL-HiX"/>
+                                                                <constraint firstItem="Obf-MQ-CcQ" firstAttribute="leading" secondItem="Bh2-DX-YFF" secondAttribute="leading" constant="13" id="I6N-WL-HiX"/>
                                                                 <constraint firstItem="Fv1-rI-t5W" firstAttribute="centerY" secondItem="Bh2-DX-YFF" secondAttribute="centerY" id="Sra-f5-PzL"/>
                                                                 <constraint firstItem="Obf-MQ-CcQ" firstAttribute="centerY" secondItem="Bh2-DX-YFF" secondAttribute="centerY" id="hgv-FU-MDP"/>
                                                             </constraints>

@@ -78,6 +78,8 @@ class PreferencesButtonsViewController: NSViewController, ButtonOptionsContextPr
         recorder.delegate = self
         tableView.delegate = self
         tableView.dataSource = self
+        tableView.intercellSpacing = .zero
+        syncColumnWidthToViewport()
         // 读取设置
         loadOptionsToView()
         // 指示器: tooltip + 订阅 Manager 活动状态变化通知
@@ -105,6 +107,34 @@ class PreferencesButtonsViewController: NSViewController, ButtonOptionsContextPr
         LogiCenter.shared.refreshReportingStates()
         // 面板出现时同步一次当前 busy 状态, 避免错过此前发出的通知
         syncActivityIndicatorWithManager()
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        syncColumnWidthToViewport()
+        tableView.tile()
+    }
+
+    private func syncColumnWidthToViewport() {
+        guard let column = tableView.tableColumns.first else { return }
+        let insetMargin: CGFloat
+        if #available(macOS 11.0, *) {
+            insetMargin = 16
+        } else {
+            insetMargin = 0
+        }
+        let viewportWidth: CGFloat
+        if let clipWidth = tableView.enclosingScrollView?.contentView.bounds.width, clipWidth > 0 {
+            viewportWidth = clipWidth
+        } else if tableHead.bounds.width > 0 {
+            viewportWidth = tableHead.bounds.width
+        } else {
+            viewportWidth = 450
+        }
+        let targetWidth = max(120, viewportWidth - insetMargin * 2)
+        if abs(column.width - targetWidth) > 0.5 {
+            column.width = targetWidth
+        }
     }
 
     override func viewWillDisappear() {
