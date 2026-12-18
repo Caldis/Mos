@@ -354,6 +354,8 @@ final class WelcomeViewController: NSViewController {
             updateAuthorization(true)
             return
         }
+        // Clear a stale record that would keep a fresh grant from matching this build (#1107).
+        StaleAccessibilityGrant.resetIfUntrusted()
         if let extras = loadExtras(), let window = actionButton.window {
             let frame = window.convertToScreen(actionButton.convert(actionButton.bounds, to: nil))
             extras.perform(NSSelectorFromString("authorize:"), with: NSValue(rect: frame))
