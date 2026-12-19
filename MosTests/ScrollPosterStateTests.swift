@@ -132,6 +132,16 @@ final class ScrollPosterStateTests: XCTestCase {
     }
 
     func testShiftedWheelKeepsHorizontalDeltasThroughKeyRelease() throws {
+        // This case exercises mouse-wheel output, independent of earlier simulated-trackpad tests.
+        let savedApp = ScrollCore.shared.application
+        let savedSimulation = Options.shared.scroll.smoothSimTrackpad
+        defer {
+            ScrollCore.shared.application = savedApp
+            Options.shared.scroll.smoothSimTrackpad = savedSimulation
+        }
+        ScrollCore.shared.application = nil
+        Options.shared.scroll.smoothSimTrackpad = false
+
         for direction: Int64 in [-1, 1] {
             let clock = TestFrameClock(.displayLink)
             let context = ScrollDispatchContext()
