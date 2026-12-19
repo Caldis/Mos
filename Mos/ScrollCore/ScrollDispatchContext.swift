@@ -52,6 +52,7 @@ final class ScrollDispatchContext {
         let phaseValues: (scroll: Double, momentum: Double)?
         let includesGestureCompanions: Bool
         let trackpadSender: Int64?
+        var alignHorizontalWheel = false
     }
 
     private struct SnapshotState {
@@ -325,6 +326,9 @@ final class ScrollDispatchContext {
         }
         event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: request.y)
         event.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: request.x)
+        if request.alignHorizontalWheel {
+            Self.alignHorizontalWheelFields(event)
+        }
         if let sender = request.trackpadSender {
             TrackpadEventField.setDeviceFields(
                 event, sender: sender,
@@ -342,6 +346,19 @@ final class ScrollDispatchContext {
             ScrollMonitorTrace.shared.recordPosted(event, to: .process(Int64(context.targetPID)))
         }
         recordPostedFrame()
+    }
+
+    // Clients reading deltaX/Y must see the same direction and distance as
+    // scrollingDeltaX/Y. Derive legacy fields from each quantized pixel frame.
+    private static func alignHorizontalWheelFields(_ event: CGEvent) {
+        let points = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2)
+        let lines = points / 10
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: 0)
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: 0)
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: lines == 0 ? points.signum() : lines)
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: Double(points) / 10)
+        // Quartz rewrites the pixel field when the integer line field changes.
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: points)
     }
 
     private func postGestureCompanions(for snapshot: PostingSnapshot) {

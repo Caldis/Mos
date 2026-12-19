@@ -115,6 +115,9 @@ class ScrollPoster {
         var trackpadSender: Int64?
         var deadZone: Double
         var normalizesTiming = false
+        // Capture Toggle at input time for single-axis wheels. Adapters and
+        // simulated trackpads keep their existing live modifier handling.
+        var convertWheelToHorizontal: Bool?
     }
     private var config = ConfigSnapshot(simTrackpadEnabled: false, deadZone: 1.0)
     // 主线程访问, 无需锁
@@ -148,7 +151,18 @@ extension ScrollPoster {
         activeTargetPID = resolvedPID
         activeIsProcessRoute = isProcessRoute
         // 捕获本次手势的配置快照 (主线程读 Options/ScrollCore, 帧时钟线程只读)
+        let wasConverted = config.convertWheelToHorizontal == true
         captureConfigSnapshotLocked()
+        if isProcessRoute, !config.simTrackpadEnabled, (y != 0) != (x != 0) {
+            let convert = shifting && y != 0
+            config.convertWheelToHorizontal = convert
+            if wasConverted != convert {
+                // A new output axis must not inherit the previous wheel's tail.
+                delta = (0, 0)
+                filter.reset()
+                pointAccumulator = ScrollPointAccumulator()
+            }
+        }
         // 更新滚动配置
         self.duration = duration
         // 更新滚动数据
@@ -189,18 +203,9 @@ extension ScrollPoster {
         os_unfair_lock_unlock(&stateLock)
     }
     func shift(with nextValue: ( y: Double, x: Double )) -> (y: Double, x: Double) {
-        // 如果按下 Shift, 则始终将滚动转为横向
-        if shifting {
-            // 判断哪个轴有值, 有值则赋给 X
-            // 某些鼠标 (MXMaster/MXAnywhere), 按下 Shift 后会显式转换方向为横向, 此处针对这类转换进行归一化处理
-            if nextValue.y != 0.0 && nextValue.x == 0.0 {
-                return (y: nextValue.x, x: nextValue.y)
-            } else {
-                return (y: nextValue.y, x: nextValue.x)
-            }
-        } else {
-            return (y: nextValue.y, x: nextValue.x)
-        }
+        // Some drivers already convert the input. Leave native X and mixed deltas alone.
+        guard config.convertWheelToHorizontal ?? shifting, nextValue.x == 0 else { return nextValue }
+        return (0, nextValue.y)
     }
     func brake() {
         var pendingFrames = PendingFrameBatch()
@@ -258,6 +263,7 @@ extension ScrollPoster {
         delta = ( y: 0.0, x: 0.0 )
         buffer = ( y: 0.0, x: 0.0 )
         pointAccumulator = ScrollPointAccumulator()
+        config.convertWheelToHorizontal = nil
         activeDispatchContext = nil
         activeTargetPID = 0
         activeIsProcessRoute = true
@@ -320,6 +326,7 @@ extension ScrollPoster {
         var pendingFrames = PendingFrameBatch(context: stopContext)
         let enableSimTrackpad: Bool
         os_unfair_lock_lock(&stateLock)
+        let endConvertedWheel = config.convertWheelToHorizontal == true
         // 判断是否启用触控板模拟 (读 update 时主线程捕获的快照, 避免跨线程读)
         enableSimTrackpad = config.simTrackpadEnabled
         let plan: ScrollPhase.TransitionPlan
@@ -348,6 +355,11 @@ extension ScrollPoster {
         } else {
             if let snapshot = dispatchContext.preparePostingSnapshot(),
                ScrollUtils.shared.isEventTargetingChrome(snapshot.event) {
+                if endConvertedWheel {
+                    // The terminal zero frame must not repeat the original Y notch.
+                    snapshot.event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: 0)
+                    snapshot.event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: 0)
+                }
                 _ = post(
                     snapshot,
                     (y: 0.0, x: 0.0),
@@ -527,7 +539,8 @@ private extension ScrollPoster {
                 x: delta.x,
                 phaseValues: phaseVals,
                 includesGestureCompanions: config.simTrackpadEnabled,
-                trackpadSender: config.trackpadSender
+                trackpadSender: config.trackpadSender,
+                alignHorizontalWheel: config.convertWheelToHorizontal == true
             ))
         }
         scrollPhase.didDeliverFrame()
@@ -655,7 +668,8 @@ private extension ScrollPoster {
                     x: emitDelta.x,
                     phaseValues: phaseVals,
                     includesGestureCompanions: config.simTrackpadEnabled,
-                    trackpadSender: config.trackpadSender
+                    trackpadSender: config.trackpadSender,
+                    alignHorizontalWheel: config.convertWheelToHorizontal == true
                 ))
                 scrollPhase.didDeliverFrame()
             }
