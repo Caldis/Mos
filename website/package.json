@@ -17,6 +17,10 @@
     "check:kb": "node scripts/verify-kb.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/caveat": "^5.3.1",
+    "@fontsource-variable/space-grotesk": "^5.3.1",
+    "@fontsource-variable/syne": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
     "framer-motion": "^11.18.2",
     "fumadocs-core": "^16.15.4",
     "fumadocs-mdx": "^15.4.0",

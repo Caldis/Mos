@@ -22,6 +22,11 @@
 
   --noise-opacity: 0.065;
 
+  --font-display: "Syne Variable", "Syne Fallback";
+  --font-body: "Space Grotesk Variable", "Space Grotesk Fallback";
+  --font-mono: "IBM Plex Mono", "IBM Plex Mono Fallback";
+  --font-hand: "Caveat Variable", "Caveat Fallback";
+
   /* Unified CJK fallback so 中日韩 text renders consistently across every font
      slot (display/body/mono/hand) instead of each latin font's own system
      fallback. Latin is always caught by the primary font first, so this only
@@ -29,6 +34,44 @@
   --font-cjk: "PingFang SC", "PingFang TC", "Hiragino Sans GB", "Microsoft YaHei",
     "Microsoft JhengHei", "Malgun Gothic", "Noto Sans CJK SC", "Noto Sans CJK TC",
     "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans SC";
+}
+
+/* Metric-matched fallback faces (matching next/font/google overrides) to prevent
+   layout shift while self-hosted Fontsource webfonts load. */
+@font-face {
+  font-family: "Syne Fallback";
+  src: local("Arial");
+  ascent-override: 93.93%;
+  descent-override: 27.93%;
+  line-gap-override: 0%;
+  size-adjust: 98.47%;
+}
+
+@font-face {
+  font-family: "Space Grotesk Fallback";
+  src: local("Arial");
+  ascent-override: 89.71%;
+  descent-override: 26.62%;
+  line-gap-override: 0%;
+  size-adjust: 109.69%;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono Fallback";
+  src: local("Arial");
+  ascent-override: 76.16%;
+  descent-override: 20.43%;
+  line-gap-override: 0%;
+  size-adjust: 134.59%;
+}
+
+@font-face {
+  font-family: "Caveat Fallback";
+  src: local("Arial");
+  ascent-override: 124.77%;
+  descent-override: 38.99%;
+  line-gap-override: 0%;
+  size-adjust: 76.94%;
 }
 
 /* The handwritten wall face (Caveat) has a very low glyph-fill: its letters sit

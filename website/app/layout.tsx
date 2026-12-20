@@ -1,34 +1,17 @@
 import Script from "next/script";
-import { Caveat, IBM_Plex_Mono, Space_Grotesk, Syne } from "next/font/google";
+// Self-hosted fonts via Fontsource so CI/Pages builds never depend on live
+// Google Fonts CSS responses (which intermittently break Next.js Turbopack
+// next/font/google on extensionless /l/font?kit= URLs; vercel/next.js#99114).
+import "@fontsource-variable/syne";
+import "@fontsource-variable/space-grotesk";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/600.css";
+import "@fontsource-variable/caveat";
 import "./globals.css";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "./site";
 import { I18N_BOOTSTRAP_SCRIPT } from "./i18n/detect";
 import { Providers } from "./providers";
-
-const fontDisplay = Syne({
-  variable: "--font-display",
-  subsets: ["latin"],
-  weight: ["400", "600", "700", "800"],
-});
-
-const fontBody = Space_Grotesk({
-  variable: "--font-body",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
-
-const fontMono = IBM_Plex_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-});
-
-// Handwritten face for the sticky-note wall (/wall).
-const fontHand = Caveat({
-  variable: "--font-hand",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
 
 const GA_ID = "G-9M7WPLB8BR";
 
@@ -228,7 +211,7 @@ export default function RootLayout({
           <style>{`html.js .reveal{opacity:1!important;transform:none!important;filter:none!important}`}</style>
         </noscript>
       </head>
-      <body className={`${fontDisplay.variable} ${fontBody.variable} ${fontMono.variable} ${fontHand.variable} antialiased`}>
+      <body className="antialiased">
         <Providers>{children}</Providers>
         <Script
           src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
