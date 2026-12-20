@@ -121,6 +121,7 @@ require_contains AGENTS.md '用户确认后执行'
 require_contains AGENTS.md '并行开发与提交规范'
 require_contains AGENTS.md '基于 `master`'
 require_contains AGENTS.md '禁止主动执行 `git push`'
+require_contains AGENTS.md '跟进对应 workflow 直至全部运行结束'
 
 # Dynamic check: every .agents/docs/*.md must be registered in .agents/INDEX.md
 for doc in .agents/docs/*.md; do
