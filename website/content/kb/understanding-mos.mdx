@@ -1,9 +1,8 @@
 ---
 title: Understanding Mos
-description: A technical primer on how Mos turns 5–10Hz discrete mouse-wheel ticks into restrained, continuous scrolling on macOS.
 ---
 
-## More than "adding an animation": why interpolation matters
+## Smooth Interpolation as Signal Reconstruction
 
 Plug a flagship external mouse into a Mac and its scroll wheel still feels noticeably harsher than the built-in trackpad. It is easy to blame hardware bias, yet the root cause is a straightforward **sampling-rate mismatch**: modern displays refresh at 60Hz or 120Hz and trackpads report pixel-level deltas at the same cadence, while most mouse wheels rely on low-resolution encoders that emit only 5–10 discrete detents per second during normal reading.
 
@@ -11,33 +10,33 @@ When the OS maps each tick directly to a fixed multi-line jump, content teleport
 
 Doing this properly on macOS, however, has very little to do with writing an easing formula. The real engineering challenge is intercepting system input while keeping native trackpad gestures untouched, respecting per-app scroll semantics, isolating momentum from neighboring windows, and never risking a frozen mouse or keyboard. This note walks through the key design choices behind Mos.
 
-## The core pipeline: why the Annotated Session layer
+## Core Pipeline
 
-In macOS's Quartz event stream, scroll events flow through the HID layer, the Session layer, and the Annotated Session layer before reaching an application. Mos's default pipeline hooks into an **Annotated Session EventTap**.
+In macOS's [Quartz event stream](https://developer.apple.com/documentation/coregraphics/quartz-event-services), scroll events flow through the [HID layer](https://developer.apple.com/documentation/coregraphics/cgeventtaplocation/cghideventtap), the [Session layer](https://developer.apple.com/documentation/coregraphics/cgeventtaplocation/cgsessioneventtap), and the [Annotated Session layer](https://developer.apple.com/documentation/coregraphics/cgeventtaplocation/cgannotatedsessioneventtap) before reaching an application. Mos's default pipeline hooks into an **Annotated Session [EventTap](<https://developer.apple.com/documentation/coregraphics/cgevent/tapcreate(tap:place:options:eventsofinterest:callback:userinfo:)>)**.
 
 <ScrollPipelineDiagram lang="en" />
 
 That placement pays off immediately: by the time an event reaches the Annotated Session layer, WindowServer has already performed hit-testing and attached the target process's PID to the event. Mos knows which application the user is scrolling without scanning window lists or making expensive cross-process IPC calls on the hot path.
 
-Equally important is **input safety**. An active event tap sits directly on the user's critical input path; if the main thread stalls during a system dialog or heavy load, macOS disables the tap by timeout to keep the desktop responsive. Mos's `Interceptor` includes a self-protecting restart throttle—if auto-restarts hit a ceiling within a rolling window, it backs off instead of endlessly re-arming a stalled tap and locking up input.
+Equally important is **input safety**. An active event tap sits directly on the user's critical input path; if the main thread stalls during a system dialog or heavy load, macOS [disables the tap by timeout](https://developer.apple.com/documentation/coregraphics/cgeventtype/tapdisabledbytimeout) to keep the desktop responsive. Mos's `Interceptor` includes a self-protecting restart throttle—if auto-restarts hit a ceiling within a rolling window, it backs off instead of endlessly re-arming a stalled tap and locking up input.
 
-## Separating trackpads from mice without an OS flag
+## Device Boundary
 
-macOS does not attach a clean `isTrackpad` boolean to a `CGEvent`. Worse, real-world macOS setups are messy: Magic Mouse emits continuous gesture signatures identical to a trackpad, Logitech's background daemon can rewrite scroll fields, and remote desktop clients may inject events that were already smoothed on the host machine.
+macOS does not attach a clean `isTrackpad` boolean to a [`CGEvent`](https://developer.apple.com/documentation/coregraphics/cgevent). Worse, real-world macOS setups are messy: Magic Mouse emits continuous gesture signatures identical to a trackpad, Logitech's background daemon can rewrite scroll fields, and remote desktop clients may inject events that were already smoothed on the host machine.
 
 <DeviceRoutingDiagram lang="en" />
 
 Mos classifies every incoming event using a combination of **signal signatures and source process awareness**:
 
-- **Loop protection**: Every frame synthesized by Mos carries a dedicated `eventSourceUserData` marker, so the tap bypasses its own output immediately.
-- **Gesture-phase detection**: Native trackpads and Magic Mouse always populate non-zero `ScrollPhase`, `MomentumPhase`, or `ScrollCount` fields, whereas discrete mouse wheels leave them zero. Trackpad events pass straight through unmodified, keeping system scroll direction, gestures, and elasticity completely native.
-- **Driver and remote-desktop exceptions**: If an event carries phase-like metadata but originates from Logitech's daemon, Mos routes it back into the mouse pipeline. Conversely, if an event comes from a recognized remote desktop tool (macOS Screen Sharing, Parsec, RustDesk, TeamViewer, etc.) and is already flagged continuous (`isContinuous = 1`), Mos skips local smoothing so the two ends never stack into sluggish double smoothing.
+- **Loop protection**: Every frame synthesized by Mos carries a dedicated [`eventSourceUserData`](https://developer.apple.com/documentation/coregraphics/cgeventfield/eventsourceuserdata) marker, so the tap bypasses its own output immediately.
+- **Gesture-phase detection**: Native trackpads and Magic Mouse always populate non-zero [`ScrollPhase`](https://developer.apple.com/documentation/coregraphics/cgeventfield/scrollwheeleventscrollphase), [`MomentumPhase`](https://developer.apple.com/documentation/coregraphics/cgeventfield/scrollwheeleventmomentumphase), or [`ScrollCount`](https://developer.apple.com/documentation/coregraphics/cgeventfield/scrollwheeleventscrollcount) fields, whereas discrete mouse wheels leave them zero. Trackpad events pass straight through unmodified, keeping system scroll direction, gestures, and elasticity completely native.
+- **Driver and remote-desktop exceptions**: If an event carries phase-like metadata but originates from Logitech's daemon, Mos routes it back into the mouse pipeline. Conversely, if an event comes from a recognized remote desktop tool (macOS Screen Sharing, Parsec, RustDesk, TeamViewer, etc.) and is already flagged continuous ([`isContinuous = 1`](https://developer.apple.com/documentation/coregraphics/cgeventfield/scrollwheeleventiscontinuous)), Mos skips local smoothing so the two ends never stack into sluggish double smoothing.
 
-## Interpolation: why Lerp + peak filtering beats fixed-duration easing
+## Smooth Interpolation
 
 When engineers first approach smooth scrolling, the instinctive choice is a fixed-duration easing curve—something like a 300ms CSS `ease-out`. Mos deliberately avoids fixed-duration animations because mouse-wheel input is **cumulative and interruptible**. Users do not click one notch and politely wait 300ms; they flick three notches in a row, pause, or reverse direction mid-glide. Fixed curves either queue awkwardly or suffer velocity discontinuities whenever fresh ticks arrive mid-flight.
 
-Instead, Mos runs frame-by-frame **Lerp (exponential decay)** driven by a display-synced `CVDisplayLink` at 60Hz or 120Hz: on each frame, it computes `delta = (target - current) * k` and advances the current position toward the target.
+Instead, Mos runs frame-by-frame **[Lerp](https://en.wikipedia.org/wiki/Linear_interpolation) (exponential decay)** driven by a display-synced [`CVDisplayLink`](https://developer.apple.com/documentation/corevideo/cvdisplaylink) at 60Hz or 120Hz: on each frame, it computes `delta = (target - current) * k` and advances the current position toward the target.
 
 <LerpCurveDiagram lang="en" />
 
@@ -49,19 +48,19 @@ That simple model aligns naturally with how a physical wheel is used:
 
 To avoid getting trapped at a transitional 60Hz refresh period after wake-from-sleep or display hot-plugs, Mos's frame clock also monitors callback liveness and re-verifies the display's nominal refresh rate shortly after link creation, rebuilding automatically if a 120Hz/144Hz panel settles higher.
 
-## Per-app policy: smoothing is not a universal silver bullet
+## Per-app Policy
 
 One opinionated conviction built into Mos is that **smoothing everywhere is a mistake**. Browsers, long documents, and code editors feel dramatically better with continuous pixel motion; paged PDF viewers, line-stepped terminals, and in-game weapon wheels depend on crisp discrete steps.
 
-Per-app control is therefore a first-class part of the architecture—supporting both exception and allowlist modes, independent vertical/horizontal switches, custom curves, and per-app hotkeys. To match running processes reliably across macOS's varied packaging styles, Mos uses a three-tier matcher:
+Per-app control is therefore a core part of the architecture—supporting both [exception and allowlist modes](/kb/en/features/per-app-profiles/), independent vertical/horizontal switches, custom curves, and per-app hotkeys. To match running processes reliably across macOS's varied packaging styles, Mos uses a three-tier matcher:
 
 1. **Exact bundle path**
 2. **Exact executable path**
-3. **Unambiguous Bundle ID**
+3. **Unambiguous [Bundle ID](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleidentifier)**
 
 That third tier is intentionally strict: if an app updates inside a versioned directory or gets moved, a unique Bundle ID keeps your profile working; if a developer has two separate builds sharing the same Bundle ID configured side by side, Mos refuses an ambiguous fallback rather than letting rules bleed between copies.
 
-## Direct dispatch and edge cases: why delivery is the hardest half
+## Event Dispatch and Edge Cases
 
 Computing a clean scroll curve is only half the problem. **Delivering synthesized frames reliably back to the right target** is where most subtle macOS edge cases live.
 
@@ -69,19 +68,19 @@ Computing a clean scroll curve is only half the problem. **Delivering synthesize
 
 Naive smooth scrollers re-inject synthesized events into the global event chain. That creates an irritating side effect—**cursor-leak momentum**: flick to scroll your editor, slide the cursor over to a browser window while the page is still gliding, and the leftover inertia suddenly scrolls the browser instead.
 
-Mos posts synthesized frames on a dedicated serial dispatch queue directly to the originating process via `CGEventPostToPid`, guarded by session generation counters and TTL checks:
+Mos posts synthesized frames on a dedicated serial dispatch queue directly to the originating process via [`CGEventPostToPid`](<https://developer.apple.com/documentation/coregraphics/cgevent/posttopid(_:)>), guarded by session generation counters and TTL checks:
 
 - Momentum stays locked to the application where the gesture started (while preserving window-level hit-testing inside that process via event coordinates).
 - Whenever a gesture ends, the user clicks to brake, or the tap resets, bumping the generation immediately invalidates any queued stale frames.
 
-### Stepping outside the standard path when apps demand it
+### On-demand Adapters for Special Cases
 
 The standard pipeline covers the vast majority of macOS apps cleanly, while a handful of system surfaces need specialized handling:
 
-- **Simulated trackpad (Phase state machine)**: Applications that only trigger elastic bounce on trackpad gestures expect a complete phase lifecycle. When **simulate trackpad** is enabled, Mos drives a state machine from `TrackingBegin → Ongoing → End` through `MomentumBegin → Ongoing → End`, emitting clean phase transitions as manual ticks give way to inertia.
-- **iPhone Mirroring (macOS 15+ Scroll Adapter)**: A revealing deep-water case. iPhone Mirroring consumes wheel events before the Annotated Session layer and verifies that the event's `sender` resolves to a kernel-registered trackpad device. Rather than adding overhead for every user, Mos introduces an **on-demand Scroll Adapter**: when iPhone Mirroring is not running, the standard hot path pays only a single boolean check. Only while the mirroring window is actively topmost under the cursor does Mos arm a shared session-layer tap and emit phased trackpad gestures backed by a CoreHID virtual Magic Trackpad 2 identity.
+- **Simulated trackpad (Phase state machine)**: Applications that only trigger elastic bounce on trackpad gestures expect a complete phase lifecycle. When **[simulate trackpad](/kb/en/features/smooth-scrolling/#simulated-trackpad)** is enabled, Mos drives a state machine from `TrackingBegin → Ongoing → End` through `MomentumBegin → Ongoing → End`, emitting clean phase transitions as manual ticks give way to inertia.
+- **[iPhone Mirroring](https://support.apple.com/en-us/120421) (macOS 15+ Scroll Adapter)**: iPhone Mirroring consumes wheel events before the Annotated Session layer and verifies that the event's `sender` resolves to a kernel-registered trackpad device. Rather than adding overhead for every user, Mos introduces an **on-demand Scroll Adapter**: when iPhone Mirroring is not running, the standard hot path pays only a single boolean check. Only while the mirroring window is actively topmost under the cursor does Mos arm a shared session-layer tap and emit phased trackpad gestures backed by a [CoreHID](https://developer.apple.com/documentation/corehid) virtual Magic Trackpad 2 identity.
 - **OS quirks handled quietly**: Paged Launchpad on macOS 10.15–15 automatically bypasses smoothing (while macOS 26+, which dropped Launchpad paging, scrolls normally), and browsers like Chrome receive clean end-of-scroll phase closure.
 
 ---
 
-If any of these pieces sparked your curiosity, the entire implementation is open source at [github.com/Caldis/Mos](https://github.com/Caldis/Mos) (start in `Mos/ScrollCore/`). Whether you enjoy reading Swift directly or pointing your own coding agent at the repository, everything is laid out in the open—and feedback or discussion in the community is always welcome.
+If any of these pieces sparked your curiosity, the entire implementation is open source at [github.com/Caldis/Mos](https://github.com/Caldis/Mos) (start in [`Mos/ScrollCore/`](https://github.com/Caldis/Mos/tree/master/Mos/ScrollCore)). Whether you enjoy reading Swift directly or pointing your own coding agent at the repository, everything is laid out in the open—and feedback or discussion in the community is always welcome.

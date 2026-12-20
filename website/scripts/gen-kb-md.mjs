@@ -124,8 +124,8 @@ function diagramMarkdown(name, lang) {
   }
   if (name === "LerpCurveDiagram") {
     return zh
-      ? "> 图示：原始滚轮在 5–10Hz 下呈阶梯状跳变；Mos 同步 60/120Hz 刷新率做 Lerp + 峰值滤波，起步柔和、同向滚轮可在滑行中无缝累加、反向时立刻清空缓冲转向。"
-      : "> Diagram: Raw wheel input jumps in 5–10Hz steps; Mos runs display-synced 60/120Hz Lerp + peak filtering for a soft onset, seamless mid-flight accumulation, and instant buffer reset on direction reversal.";
+      ? "> 图示：每帧滚动位移曲线 —— 原始滚轮在 5–10Hz 下呈离散脉冲；Mos 同步 60/120Hz 刷新率做 Lerp + 峰值滤波，起步柔和、同向滚轮可在滑行中无缝累加、反向时立刻清空缓冲并跨过零轴切入负区间。"
+      : "> Diagram: Per-frame scroll delta — raw wheel input fires discrete 5–10Hz impulses; Mos runs display-synced 60/120Hz Lerp + peak filtering for a soft onset, seamless mid-flight stacking, and an immediate zero-crossing into the negative zone on reversal.";
   }
   return "";
 }

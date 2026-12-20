@@ -148,8 +148,8 @@ export function ScrollPipelineDiagram({ lang = "en" }: { lang?: Lang }) {
         />
         <text x="186" y="234" fill="rgba(251,191,36,0.9)" fontFamily={FONT_MONO} fontSize="10" letterSpacing="0.03em">
           {zh
-            ? "ON-DEMAND ADAPTER · 按需应用适配器（如 iPhone 镜像，未运行时热路径仅多读 1 个布尔值）"
-            : "ON-DEMAND ADAPTER (e.g. iPhone Mirroring — 1 bool check on hot path when idle)"}
+            ? "ON-DEMAND ADAPTER · 按需应用适配器（如 iPhone 镜像）"
+            : "ON-DEMAND ADAPTER (e.g. iPhone Mirroring)"}
         </text>
 
         {/* Adapter Box 1 */}
@@ -255,8 +255,8 @@ export function DeviceRoutingDiagram({ lang = "en" }: { lang?: Lang }) {
 
         {/* Check 2 Yes -> Logi override check -> Passthrough */}
         <line x1="302" y1="92" x2="302" y2="150" stroke="#34d399" strokeWidth="1.5" markerEnd="url(#d2-emerald)" />
-        <text x="311" y="124" fill="#34d399" fontFamily={FONT_SANS} fontSize="10">
-          {zh ? "是（非罗技驱动）" : "Yes (non-Logi)"}
+        <text x="311" y="124" fill="#34d399" fontFamily={FONT_MONO} fontSize="10">
+          {zh ? "是" : "Yes"}
         </text>
         <rect x="206" y="154" width="192" height="54" rx="10" fill="rgba(52,211,153,0.08)" stroke="rgba(52,211,153,0.45)" />
         <text x="302" y="177" textAnchor="middle" fill="#a7f3d0" fontFamily={FONT_SANS} fontSize="11.5" fontWeight="600">
@@ -314,118 +314,160 @@ export function DeviceRoutingDiagram({ lang = "en" }: { lang?: Lang }) {
 }
 
 /**
- * 图 3: 离散滚轮跳变 vs Mos Lerp + 峰值滤波曲线（含连续叠加与反向瞬时清零）
+ * 图 3: 离散滚轮脉冲 vs Mos 逐帧 Lerp + 峰值滤波每帧位移曲线（含同向累加与反向切入负区间）
+ * 曲线坐标由 Mos 实际的 Interpolator.lerp + ScrollFilter 方程在 60Hz 下仿真生成。
  */
+const MOS_VELOCITY_POS_PATH =
+  "M 76.0 172.0 L 140.0 172.0 L 146.4 138.9 L 152.8 117.3 L 159.2 104.2 L 165.6 97.2 L 172.0 94.6 L 178.4 94.9 L 184.8 97.2 L 191.2 100.9 L 197.6 105.3 L 204.0 110.2 L 210.4 115.2 L 216.8 120.1 L 223.2 124.9 L 229.6 129.4 L 236.0 133.7 L 242.4 137.6 L 248.8 141.3 L 255.2 144.6 L 261.6 147.6 L 268.0 150.3 L 274.4 152.7 L 280.8 154.9 L 287.2 123.7 L 293.6 103.9 L 300.0 92.4 L 306.4 86.7 L 312.8 85.3 L 319.2 86.7 L 325.6 90.0 L 332.0 94.5 L 338.4 99.7 L 344.8 105.2 L 351.2 110.8 L 357.6 116.3 L 364.0 121.5 L 370.4 126.5 L 376.8 97.9 L 383.2 80.6 L 389.6 71.5 L 396.0 68.0 L 402.4 68.5 L 408.8 71.7 L 415.2 76.7 L 421.6 82.7 L 428.0 89.2 L 434.4 95.9 L 440.8 102.5 L 447.2 109.0 L 453.6 115.0 L 460.0 120.7 L 466.4 126.0 L 472.8 130.9 L 479.0 172.0";
+
+const MOS_VELOCITY_NEG_PATH =
+  "M 479.0 172.0 L 479.2 173.5 L 485.6 202.3 L 492.0 221.0 L 498.4 232.3 L 504.8 238.3 L 511.2 240.5 L 517.6 240.2 L 524.0 238.0 L 530.4 234.8 L 536.8 230.8 L 543.2 226.5 L 549.6 222.1 L 556.0 217.7 L 562.4 213.5 L 568.8 209.5 L 575.2 205.7 L 581.6 202.3 L 588.0 199.1 L 594.4 196.2 L 600.8 193.5 L 607.2 191.1 L 613.6 189.0 L 620.0 187.1 L 626.4 185.4 L 632.8 183.8 L 639.2 182.5 L 645.6 181.3 L 652.0 180.2 L 658.4 179.2 L 664.8 178.4 L 671.2 177.6 L 677.6 177.0 L 684.0 176.4 L 690.4 175.9 L 696.8 175.4 L 703.2 175.0 L 709.6 174.6 L 716.0 174.3 L 722.4 174.0 L 728.8 173.8 L 735.2 173.6 L 741.6 173.4 L 748.0 173.2 L 754.4 173.1 L 760.8 173.0 L 767.2 172.8 L 773.6 172.7 L 780.0 172.7";
+
 export function LerpCurveDiagram({ lang = "en" }: { lang?: Lang }) {
   const zh = lang === "zh";
   const caption = zh
-    ? "图 3 · 离散滚轮跳变（虚线）vs Mos 逐帧 Lerp + 峰值滤波轨迹（实线）"
-    : "Fig 3 · Raw discrete wheel jumps (dashed) vs. Mos frame-synced Lerp + peak filter (solid)";
+    ? "图 3 · 每帧滚动位移：离散滚轮脉冲（虚线）vs Mos 逐帧 Lerp + 峰值滤波（实线）"
+    : "Fig 3 · Per-frame scroll delta: raw wheel spikes (dashed) vs. Mos Lerp + peak filter";
 
   return (
     <DiagramFrame caption={caption}>
       <svg
-        viewBox="0 0 820 278"
+        viewBox="0 0 820 308"
         className="h-auto w-full min-w-[620px]"
         role="img"
         aria-label={caption}
       >
-        {/* Plot grid */}
+        <defs>
+          <linearGradient id="mos-pos-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.02" />
+          </linearGradient>
+          <linearGradient id="mos-neg-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.02" />
+            <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.22" />
+          </linearGradient>
+        </defs>
+
+        {/* Subtle negative-zone backdrop */}
+        <rect x="76" y="172" width="712" height="90" fill="rgba(251,191,36,0.025)" />
+
+        {/* Horizontal gridlines */}
         <g stroke="rgba(255,255,255,0.07)" strokeWidth="1">
-          <line x1="64" y1="54" x2="788" y2="54" />
-          <line x1="64" y1="104" x2="788" y2="104" />
-          <line x1="64" y1="154" x2="788" y2="154" />
-          <line x1="64" y1="204" x2="788" y2="204" />
+          <line x1="76" y1="72" x2="788" y2="72" />
+          <line x1="76" y1="122" x2="788" y2="122" />
+          <line x1="76" y1="222" x2="788" y2="222" />
+          <line x1="76" y1="262" x2="788" y2="262" />
         </g>
 
-        {/* Axes */}
-        <line x1="64" y1="40" x2="64" y2="232" stroke="rgba(255,255,255,0.22)" strokeWidth="1.2" />
-        <line x1="64" y1="232" x2="792" y2="232" stroke="rgba(255,255,255,0.22)" strokeWidth="1.2" />
+        {/* Y axis & zero baseline */}
+        <line x1="76" y1="44" x2="76" y2="266" stroke="rgba(255,255,255,0.24)" strokeWidth="1.2" />
+        <line x1="76" y1="172" x2="792" y2="172" stroke="rgba(255,255,255,0.34)" strokeWidth="1.2" />
 
-        {/* Axis titles */}
-        <text x="54" y="46" textAnchor="end" fill="rgba(255,255,255,0.5)" fontFamily={FONT_MONO} fontSize="10">
-          {zh ? "页面位移" : "Position"}
+        {/* Axis labels (+ / 0 / -) */}
+        <text x="66" y="54" textAnchor="end" fill="rgba(255,255,255,0.55)" fontFamily={FONT_MONO} fontSize="10">
+          {zh ? "+ 正向" : "+ Fwd"}
         </text>
-        <text x="790" y="252" textAnchor="end" fill="rgba(255,255,255,0.5)" fontFamily={FONT_MONO} fontSize="10">
+        <text x="66" y="176" textAnchor="end" fill="rgba(255,255,255,0.7)" fontFamily={FONT_MONO} fontSize="10.5">
+          0
+        </text>
+        <text x="66" y="256" textAnchor="end" fill="rgba(251,191,36,0.78)" fontFamily={FONT_MONO} fontSize="10">
+          {zh ? "− 反向" : "− Rev"}
+        </text>
+        <text x="790" y="286" textAnchor="end" fill="rgba(255,255,255,0.5)" fontFamily={FONT_MONO} fontSize="10">
           {zh ? "时间 t →" : "Time t →"}
         </text>
 
-        {/* Tick markers on x-axis */}
+        {/* Raw discrete mouse wheel impulse spikes (5-10Hz) */}
         {[
-          { x: 120, label: zh ? "滚轮 +1" : "Tick +1", color: "rgba(255,255,255,0.5)" },
-          { x: 250, label: zh ? "滚轮 +1" : "Tick +1", color: "rgba(255,255,255,0.5)" },
-          { x: 340, label: zh ? "滚轮 +1" : "Tick +1", color: "rgba(255,255,255,0.5)" },
-          { x: 540, label: zh ? "反向 -1" : "Reverse -1", color: "#fbbf24" },
+          { x: 140.0, yEnd: 82, label: zh ? "滚轮 +1" : "Tick +1", color: "rgba(255,255,255,0.55)", isRev: false },
+          { x: 280.8, yEnd: 82, label: zh ? "滚轮 +1" : "Tick +1", color: "rgba(255,255,255,0.55)", isRev: false },
+          { x: 370.4, yEnd: 82, label: zh ? "滚轮 +1" : "Tick +1", color: "rgba(255,255,255,0.55)", isRev: false },
+          { x: 472.8, yEnd: 254, label: zh ? "反向 -1" : "Reverse -1", color: "#fbbf24", isRev: true },
         ].map((tick) => (
           <g key={tick.x}>
-            <line x1={tick.x} y1="46" x2={tick.x} y2="232" stroke={tick.color} strokeOpacity="0.22" strokeDasharray="3 4" />
-            <circle cx={tick.x} cy="232" r="3" fill={tick.color} />
-            <text x={tick.x} y="250" textAnchor="middle" fill={tick.color} fontFamily={FONT_MONO} fontSize="10">
+            <line
+              x1={tick.x}
+              y1="172"
+              x2={tick.x}
+              y2={tick.yEnd}
+              stroke={tick.isRev ? "rgba(251,191,36,0.55)" : "rgba(255,255,255,0.38)"}
+              strokeWidth="1.6"
+              strokeDasharray="4 3"
+            />
+            <circle
+              cx={tick.x}
+              cy={tick.yEnd}
+              r="2.8"
+              fill={tick.isRev ? "#fbbf24" : "rgba(255,255,255,0.6)"}
+            />
+            <circle cx={tick.x} cy="172" r="2.5" fill={tick.color} />
+            <text x={tick.x} y="286" textAnchor="middle" fill={tick.color} fontFamily={FONT_MONO} fontSize="10">
               {tick.label}
             </text>
           </g>
         ))}
 
-        {/* Raw discrete staircase (5-10Hz jumps) */}
-        <path
-          d="M 64 232 L 120 232 L 120 176 L 250 176 L 250 120 L 340 120 L 340 64 L 540 64 L 540 120 L 780 120"
-          fill="none"
-          stroke="rgba(255,255,255,0.34)"
-          strokeWidth="1.6"
-          strokeDasharray="6 4"
-        />
+        {/* Shaded area under Mos curve */}
+        <path d={`${MOS_VELOCITY_POS_PATH} L 479.0 172.0 Z`} fill="url(#mos-pos-fill)" />
+        <path d={`${MOS_VELOCITY_NEG_PATH} L 780.0 172.0 L 479.0 172.0 Z`} fill="url(#mos-neg-fill)" />
 
-        {/* Mos Lerp + Peak-Filter continuous trajectory */}
+        {/* Mos Lerp + Peak-Filter signed per-frame delta trajectory */}
         <path
-          d="M 64 232 L 120 232
-             C 138 232, 156 196, 198 184
-             C 220 178, 236 177, 250 177
-             C 272 177, 294 142, 340 129
-             C 368 121, 396 84, 448 72
-             C 482 65, 512 64, 540 64
-             C 560 64, 578 96, 616 109
-             C 652 119, 694 120, 780 120"
+          d={MOS_VELOCITY_POS_PATH}
           fill="none"
           stroke="#38bdf8"
-          strokeWidth="2.6"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        <path
+          d={MOS_VELOCITY_NEG_PATH}
+          fill="none"
+          stroke="#fbbf24"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
           strokeLinecap="round"
         />
 
-        {/* Highlight dots on curve */}
-        <circle cx="144" cy="218" r="3.5" fill="#38bdf8" />
-        <circle cx="340" cy="129" r="3.5" fill="#38bdf8" />
-        <circle cx="540" cy="64" r="4" fill="#fbbf24" />
+        {/* Highlight markers */}
+        <circle cx="172.0" cy="94.6" r="3.5" fill="#38bdf8" />
+        <circle cx="396.0" cy="68.0" r="3.5" fill="#38bdf8" />
+        <circle cx="511.2" cy="240.5" r="3.5" fill="#fbbf24" />
 
         {/* Annotations */}
         <g fontFamily={FONT_SANS} fontSize="10.5">
           {/* Annotation 1: Peak filter soft onset */}
-          <line x1="147" y1="215" x2="178" y2="215" stroke="rgba(56,189,248,0.55)" strokeWidth="1" />
-          <text x="184" y="219" fill="#bae6fd">
+          <line x1="175" y1="91" x2="196" y2="62" stroke="rgba(56,189,248,0.55)" strokeWidth="1" />
+          <text x="202" y="65" fill="#bae6fd">
             {zh ? "峰值滤波削平起步尖峰" : "Peak filter softens onset"}
           </text>
 
           {/* Annotation 2: Mid-flight stacking */}
-          <line x1="344" y1="129" x2="376" y2="146" stroke="rgba(56,189,248,0.55)" strokeWidth="1" />
-          <text x="382" y="150" fill="#bae6fd">
+          <line x1="400" y1="68" x2="434" y2="68" stroke="rgba(56,189,248,0.55)" strokeWidth="1" />
+          <text x="440" y="72" fill="#bae6fd">
             {zh ? "同向滚轮滑行中无缝累加" : "Seamless mid-flight stacking"}
           </text>
 
-          {/* Annotation 3: Instant reversal */}
-          <line x1="544" y1="61" x2="574" y2="47" stroke="rgba(251,191,36,0.75)" strokeWidth="1" />
-          <text x="580" y="51" fill="#fde68a">
-            {zh ? "反向瞬时清零缓冲并转向" : "Instant buffer reset on reversal"}
+          {/* Annotation 3: Instant reversal jumping across 0 into negative zone */}
+          <line x1="515" y1="241" x2="554" y2="241" stroke="rgba(251,191,36,0.75)" strokeWidth="1" />
+          <text x="560" y="245" fill="#fde68a">
+            {zh ? "反向瞬时清零缓冲，直接切入负区间" : "Instant buffer reset into negative zone"}
           </text>
         </g>
 
         {/* Legend */}
-        <g transform="translate(496, 14)">
-          <line x1="0" y1="8" x2="22" y2="8" stroke="rgba(255,255,255,0.4)" strokeWidth="1.6" strokeDasharray="5 3" />
-          <text x="28" y="12" fill="rgba(255,255,255,0.65)" fontFamily={FONT_MONO} fontSize="10.5">
-            {zh ? "原始滚轮 5–10Hz" : "Raw wheel 5–10Hz"}
+        <g transform="translate(476, 14)">
+          <line x1="0" y1="8" x2="20" y2="8" stroke="rgba(255,255,255,0.45)" strokeWidth="1.6" strokeDasharray="4 3" />
+          <text x="26" y="12" fill="rgba(255,255,255,0.65)" fontFamily={FONT_MONO} fontSize="10">
+            {zh ? "原始滚轮脉冲" : "Raw wheel spikes"}
           </text>
-          <line x1="164" y1="8" x2="186" y2="8" stroke="#38bdf8" strokeWidth="2.6" />
-          <text x="192" y="12" fill="#e0f2fe" fontFamily={FONT_MONO} fontSize="10.5">
-            {zh ? "Mos 60/120Hz" : "Mos 60/120Hz"}
+          <line x1="142" y1="8" x2="162" y2="8" stroke="#38bdf8" strokeWidth="2.5" />
+          <text x="168" y="12" fill="#e0f2fe" fontFamily={FONT_MONO} fontSize="10">
+            {zh ? "Mos 正向" : "Mos fwd"}
+          </text>
+          <line x1="236" y1="8" x2="256" y2="8" stroke="#fbbf24" strokeWidth="2.5" />
+          <text x="262" y="12" fill="#fde68a" fontFamily={FONT_MONO} fontSize="10">
+            {zh ? "Mos 反向" : "Mos rev"}
           </text>
         </g>
       </svg>

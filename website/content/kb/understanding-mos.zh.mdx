@@ -1,9 +1,8 @@
 ---
 title: 理解 Mos
-description: 写给技术读者的原理说明：Mos 如何把 5–10Hz 的离散滚轮信号，重建为 macOS 上克制而精准的连续滚动体验。
 ---
 
-## 不只是「加个动画」：平滑插值的真正意义
+## 平滑插值的意义
 
 在 macOS 上，一块旗舰级外接鼠标的滚轮手感，常常还不如笔记本自带的触控板。很多人习惯把这归咎于「苹果偏心自家硬件」，但如果从信号处理的角度看，本质是一个**采样率失配问题**：现代屏幕普遍以 60Hz 甚至 120Hz 刷新，触控板以同等频率上报像素级位移；而绝大多数鼠标滚轮仍依赖低精度编码器，正常浏览时每秒只产生 5–10 次离散的刻度跳变。
 
@@ -11,33 +10,33 @@ description: 写给技术读者的原理说明：Mos 如何把 5–10Hz 的离�
 
 然而，在 macOS 上把这件事做「对」并不容易。难点从来不是写出一条缓动曲线，而是在深入系统事件底层的同时，做到**不伤及触控板原生手势、不破坏不同软件的滚动语义、不把惯性带进别的窗口，更绝不锁死用户的键鼠输入**。下面这篇笔记从架构脉络出发，挑出最值得技术读者关注的几个关键设计。
 
-## 核心管线：为什么选在 Annotated Session 层
+## 核心处理管线
 
-在 macOS 的 Quartz 事件流里，滚轮事件会依次经过 HID 层、Session 层与 Annotated Session 层，最后抵达目标应用。Mos 的默认主干选择挂载在 **Annotated Session EventTap** 上。
+在 macOS 的 [Quartz 事件流](https://developer.apple.com/documentation/coregraphics/quartz-event-services)里，滚轮事件会依次经过 [HID 层](https://developer.apple.com/documentation/coregraphics/cgeventtaplocation/cghideventtap)、[Session 层](https://developer.apple.com/documentation/coregraphics/cgeventtaplocation/cgsessioneventtap)与 [Annotated Session 层](https://developer.apple.com/documentation/coregraphics/cgeventtaplocation/cgannotatedsessioneventtap)，最后抵达目标应用。Mos 的默认主干选择挂载在 **Annotated Session [EventTap](<https://developer.apple.com/documentation/coregraphics/cgevent/tapcreate(tap:place:options:eventsofinterest:callback:userinfo:)>)** 上。
 
 <ScrollPipelineDiagram lang="zh" />
 
 这个位置有一个非常现实的工程收益：走到 Annotated Session 层时，WindowServer 已经替我们完成了光标命中测试，并把目标进程的 PID 附着在了事件上。Mos 不需要在高频滚动回调里去反复扫描窗口层级或发起昂贵的跨进程查询，就能以接近零开销的成本知道「用户正在滚动哪一个应用」。
 
-同样重要的是对**输入安全**的敬畏。全局 EventTap 位于系统输入的关键路径上，一旦主线程因权限弹窗或系统负载短暂阻塞，macOS 会因超时自动禁用该 tap 来保护用户输入。Mos 的拦截器内置了守护与防自锁冷却机制——短时间内自动重启达到上限后便主动退让，绝不会为了「强行恢复平滑」而反复冻结用户的鼠标和键盘。
+同样重要的是**输入安全**。全局 EventTap 位于系统输入的关键路径上，一旦主线程因权限弹窗或系统负载短暂阻塞，macOS 会因[超时自动禁用](https://developer.apple.com/documentation/coregraphics/cgeventtype/tapdisabledbytimeout)该 tap 来保护用户输入。Mos 的拦截器内置了守护与防自锁冷却机制——短时间内自动重启达到上限后便主动退让，绝不会为了「强行恢复平滑」而反复冻结用户的鼠标和键盘。
 
-## 设备边界：如何把触控板与鼠标分得清清楚楚
+## 设备边界
 
-macOS 并没有在 `CGEvent` 上提供一个干净的 `isTrackpad` 布尔值。更麻烦的是，现实环境充满灰色地带：Magic Mouse 会发送和触控板完全一致的连续手势信号；罗技后台驱动偶尔会改写事件字段；远程桌面软件则会把另一台电脑已经平滑过的事件再次注入本机。
+macOS 并没有在 [`CGEvent`](https://developer.apple.com/documentation/coregraphics/cgevent) 上提供一个干净的 `isTrackpad` 布尔值。更麻烦的是，现实环境充满灰色地带：Magic Mouse 会发送和触控板完全一致的连续手势信号；罗技后台驱动偶尔会改写事件字段；远程桌面软件则会把另一台电脑已经平滑过的事件再次注入本机。
 
 <DeviceRoutingDiagram lang="zh" />
 
 Mos 的做法是按**信号特征 + 来源进程**做多层甄别：
 
-- **防循环标记**：Mos 合成的每一帧都会写入专用的 `eventSourceUserData` 标记，入口第一时间跳过自身输出，彻底杜绝事件回环。
-- **手势阶段识别**：原生触控板与 Magic Mouse 的滚动事件必然携带非零的 `ScrollPhase`、`MomentumPhase` 或 `ScrollCount`，而普通鼠标滚轮这些字段全为零。借此，触控板事件在入口直接原样放行，系统原生的双指手势、方向设置与弹性体验完全不受干预。
-- **驱动与远程桌面特例**：当事件携带阶段特征但来源是罗技后台进程时，Mos 会将其识别回鼠标输入；反之，当事件来自常见远程桌面（macOS 屏幕共享、Parsec、RustDesk、TeamViewer 等）且已标记为连续滚动（`isContinuous = 1`）时，Mos 会主动跳过本地平滑，避免两端叠加造成「双重平滑」的发飘手感。
+- **防循环标记**：Mos 合成的每一帧都会写入专用的 [`eventSourceUserData`](https://developer.apple.com/documentation/coregraphics/cgeventfield/eventsourceuserdata) 标记，入口第一时间跳过自身输出，彻底杜绝事件回环。
+- **手势阶段识别**：原生触控板与 Magic Mouse 的滚动事件必然携带非零的 [`ScrollPhase`](https://developer.apple.com/documentation/coregraphics/cgeventfield/scrollwheeleventscrollphase)、[`MomentumPhase`](https://developer.apple.com/documentation/coregraphics/cgeventfield/scrollwheeleventmomentumphase) 或 [`ScrollCount`](https://developer.apple.com/documentation/coregraphics/cgeventfield/scrollwheeleventscrollcount)，而普通鼠标滚轮这些字段全为零。借此，触控板事件在入口直接原样放行，系统原生的双指手势、方向设置与弹性体验完全不受干预。
+- **驱动与远程桌面特例**：当事件携带阶段特征但来源是罗技后台进程时，Mos 会将其识别回鼠标输入；反之，当事件来自常见远程桌面（macOS 屏幕共享、Parsec、RustDesk、TeamViewer 等）且已标记为连续滚动（[`isContinuous = 1`](https://developer.apple.com/documentation/coregraphics/cgeventfield/scrollwheeleventiscontinuous)）时，Mos 会主动跳过本地平滑，避免两端叠加造成「双重平滑」的发飘手感。
 
-## 平滑插值：为什么是 Lerp + 峰值滤波
+## 平滑插值
 
 很多前端或 UI 开发者看到平滑滚动，第一反应是套一个固定时长的缓动动画（例如 300ms 的 `ease-out` 贝塞尔曲线）。但我们在鼠标滚轮上明确拒绝了这种方案——因为鼠标滚轮的输入是**连续可叠加、且随时会被打断的**。用户不会滚一格就乖乖等 300ms 结束，而是会连续拨动三四格，或在滑行到一半时突然反滚。固定时长曲线遇到这类输入，要么排队产生明显迟滞，要么在重算起点时出现速度断层。
 
-Mos 采用的是基于显示刷新率（`CVDisplayLink` 60Hz / 120Hz）驱动的**逐帧 Lerp（指数衰减逼近）**：每一帧按 `delta = (target - current) * k` 计算本帧位移，并推进当前进度。
+Mos 采用的是基于显示刷新率（[`CVDisplayLink`](https://developer.apple.com/documentation/corevideo/cvdisplaylink) 60Hz / 120Hz）驱动的**逐帧 [Lerp](https://en.wikipedia.org/wiki/Linear_interpolation)（指数衰减逼近）**：每一帧按 `delta = (target - current) * k` 计算本帧位移，并推进当前进度。
 
 <LerpCurveDiagram lang="zh" />
 
@@ -49,19 +48,19 @@ Mos 采用的是基于显示刷新率（`CVDisplayLink` 60Hz / 120Hz）驱动的
 
 为了避免高刷显示器在休眠唤醒或外接切换时卡在过渡期的 60Hz 上，帧时钟还会持续监控回调存活状态，并在建立后延迟复查显示器标称刷新率，发现偏低时自动重建追平。
 
-## 分应用策略：平滑不是放之四海而皆准的银弹
+## 分应用策略
 
 一个常被忽略的事实是：**并非所有软件都适合像素级平滑**。浏览器、文档和代码编辑器在连续滑动下体验跃升巨大；但按整页翻动的 PDF 阅读器、按行步进的终端，以及用滚轮切武器的游戏，本身依赖的就是离散刻度。试图用一套全局参数强行覆盖所有应用，最终只会两边不讨好。
 
-因此 Mos 把**按应用精细控制**当作一等公民（支持例外列表与白名单模式、横纵轴独立开关、独立手感曲线与热键）。在匹配运行中的应用时，Mos 采用三级优先级：
+因此 Mos 将**按应用精细控制**作为核心能力（支持[例外列表与白名单模式](/kb/zh/features/per-app-profiles/)、横纵轴独立开关、独立手感曲线与热键）。在匹配运行中的应用时，Mos 采用三级优先级：
 
 1. **精确应用包路径（Bundle Path）**
 2. **精确可执行文件路径（Executable Path）**
-3. **唯一无歧义的 Bundle ID**
+3. **唯一无歧义的 [Bundle ID](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleidentifier)**
 
-第三级回退是刻意克制过的工程取舍：当软件通过版本目录更新或被用户移动位置时，只要配置列表中只有一个条目拥有该 Bundle ID，规则依然稳健生效；而如果开发者同时配置了同一应用的两个不同构建副本，Mos 会拒绝模糊匹配，防止规则串扰。
+第三级回退刻意保持了克制：当软件通过版本目录更新或被用户移动位置时，只要配置列表中只有一个条目拥有该 Bundle ID，规则依然稳健生效；而如果开发者同时配置了同一应用的两个不同构建副本，Mos 会拒绝模糊匹配，防止规则串扰。
 
-## 事件投递与深水区：为什么「发出去」才是最难的
+## 事件投递与特殊场景
 
 算出了漂亮的插值曲线，只是完成了一半——**怎么把合成帧稳妥地交还给目标应用**，往往藏着最多的系统陷阱。
 
@@ -69,19 +68,19 @@ Mos 采用的是基于显示刷新率（`CVDisplayLink` 60Hz / 120Hz）驱动的
 
 早期或简陋的实现习惯把合成事件重新投回全局事件链，这会带来一个非常恼人的副作用：**动量串窗**——你在左侧编辑器里用力滚了一下，顺手把光标移向右侧浏览器，还没停稳的惯性就会突然把浏览器滚飞。
 
-Mos 选择将合成帧在独立的串行投递队列上通过 `CGEventPostToPid` 直接发往最初触发滚动的目标进程，并附带会话代次（generation）与过期时间校验。这样一来：
+Mos 选择将合成帧在独立的串行投递队列上通过 [`CGEventPostToPid`](<https://developer.apple.com/documentation/coregraphics/cgevent/posttopid(_:)>) 直接发往最初触发滚动的目标进程，并附带会话代次（generation）与过期时间校验。这样一来：
 
 - 惯性滑行始终锁定在发起滚动的应用内，移开光标不会误伤其他窗口（进程内仍依靠事件坐标完成正确的窗口级命中）；
 - 每次手势结束、左键点击刹停或 tap 异常重置时，推进代次即可立刻作废队列中所有旧帧，杜绝陈旧惯性延迟涌出。
 
-### 走出标准路径：特殊场景的按需适配
+### 特殊场景的按需适配
 
 标准路径能优雅覆盖绝大多数 macOS 应用，但总有少数系统组件和特殊软件不按常理出牌：
 
-- **模拟触控板（Phase 状态机）**：部分应用（如浏览器和原生 AppKit 视图）只有在收到完整的触控板阶段序列时才启用边缘回弹。开启「模拟触控板」后，Mos 会维护一套从 `TrackingBegin → Ongoing → End` 到 `MomentumBegin → Ongoing → End` 的状态机，在手动滚轮停止与惯性衔接之间精准补全阶段帧。
-- **iPhone 镜像（macOS 15+ 应用滚动适配器）**：这是一个极具代表性的深水区案例。iPhone 镜像在 Annotated Session 层之前就已经读走了原始滚轮，而且会严格校验事件的 `sender` 字段——只有内核注册表中真实存在的触控板类设备发出的 phased 手势，它才会当作连续滑动处理。为了不给全体用户增加常驻开销，Mos 抽象了**按需启用的应用滚动适配器（Scroll Adapter）**：iPhone 镜像未运行时，热路径只多一次布尔判断；只有当镜像运行且光标真正停留在最上层的镜像窗口内时，才临时开启 session 层拦截，借助 CoreHID 创建的虚拟 Magic Trackpad 2 身份输出 phased 触控板手势。
+- **模拟触控板（Phase 状态机）**：部分应用（如浏览器和原生 [AppKit](https://developer.apple.com/documentation/appkit) 视图）只有在收到完整的触控板阶段序列时才启用边缘回弹。开启「[模拟触控板](/kb/zh/features/smooth-scrolling/#模拟触控板)」后，Mos 会维护一套从 `TrackingBegin → Ongoing → End` 到 `MomentumBegin → Ongoing → End` 的状态机，在手动滚轮停止与惯性衔接之间精准补全阶段帧。
+- **[iPhone 镜像](https://support.apple.com/zh-cn/120421)（macOS 15+ 应用滚动适配器）**：iPhone 镜像在 Annotated Session 层之前就已经读走了原始滚轮，而且会严格校验事件的 `sender` 字段——只有内核注册表中真实存在的触控板类设备发出的 phased 手势，它才会当作连续滑动处理。为了不给全体用户增加常驻开销，Mos 抽象了**按需启用的应用滚动适配器（Scroll Adapter）**：iPhone 镜像未运行时，热路径只多一次布尔判断；只有当镜像运行且光标真正停留在最上层的镜像窗口内时，才临时开启 session 层拦截，借助 [CoreHID](https://developer.apple.com/documentation/corehid) 创建的虚拟 Magic Trackpad 2 身份输出 phased 触控板手势。
 - **系统细节兼容**：例如 macOS 10.15–15 中依附于 Dock 的分页启动台会自动屏蔽平滑，避免一次滚过数页（而 macOS 26+ 已取消分页则自动放行）；针对 Chrome 等应用则在滚动收尾时补齐结束阶段帧。
 
 ---
 
-如果你对其中某个环节的实现细节感兴趣，Mos 的全部核心代码都开源在 [github.com/Caldis/Mos](https://github.com/Caldis/Mos)（滚动核心位于 `Mos/ScrollCore/`）。无论是直接阅读源码，还是让你的编码 Agent 顺着这篇脉络去拆解具体实现，欢迎随时一探究竟，也欢迎在社区里一起讨论和改进。
+如果你对其中某个环节的实现细节感兴趣，Mos 的全部核心代码都开源在 [github.com/Caldis/Mos](https://github.com/Caldis/Mos)（滚动核心位于 [`Mos/ScrollCore/`](https://github.com/Caldis/Mos/tree/master/Mos/ScrollCore)）。无论是直接阅读源码，还是让你的编码 Agent 顺着这篇脉络去拆解具体实现，欢迎随时一探究竟，也欢迎在社区里一起讨论和改进。

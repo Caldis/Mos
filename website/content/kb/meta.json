@@ -1,11 +1,11 @@
 {
   "pages": [
     "index",
-    "understanding-mos",
     "getting-started",
     "features",
     "tips",
     "faq",
+    "understanding-mos",
     "troubleshooting"
   ]
 }
