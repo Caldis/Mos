@@ -3,10 +3,68 @@ title: Introduction
 description: Documentation for Mos, a smooth-scrolling utility for mouse wheels on macOS.
 ---
 
-Mos is a lightweight macOS system utility that provides smooth scrolling for
-mouse wheels. Trackpad behavior stays native throughout. Mos also supports
-independent scroll-direction settings for mouse and trackpad, so both devices
-follow their own configured direction at the same time.
+## Overview
+
+Mos is a lightweight macOS utility for mice. Its core focus is smooth scrolling
+for mouse wheels while keeping trackpad behavior completely native, along with
+independent scroll direction settings for your mouse. It also lets you bind and
+map mouse buttons to built-in system actions or custom shortcuts, making an
+external mouse feel more capable on macOS.
+
+Mos is developed by [Caldis](https://github.com/Caldis) and has been open source
+since 2017. The full source code lives at
+[github.com/Caldis/Mos](https://github.com/Caldis/Mos).
+
+Mos was created to address two everyday frustrations with using a mouse on macOS
+that Apple has long left unaddressed. The first is **visual continuity while
+scrolling**: on a macOS trackpad, pages move continuously with your fingers
+because the trackpad reports pixel-level displacement synced to the display
+refresh rate (such as 60Hz or 120Hz), keeping content tightly locked to your
+hand. Most mouse wheels, by contrast, still rely on traditional low-precision
+encoders that report discrete scroll ticks at roughly 5–10Hz. Because of that
+gap, scrolling with a mouse jumps the page in fixed chunks, forcing your eyes to
+keep re-locating content on screen and breaking the reading flow.
+
+The second is that **mouse and trackpad scroll directions cannot be configured
+independently**. For people moving from Windows to macOS—or switching between
+both systems every day—traditional wheel scrolling (rolling the wheel down to
+move further down the page) feels natural on a mouse, while macOS's default
+"Natural scrolling" makes sense on a trackpad. Yet macOS still ties both devices
+to a single "Natural scrolling" toggle in System Settings: changing one flips
+the other, with no built-in way to reverse only the mouse wheel. Mos handles
+mouse and trackpad scroll events separately, letting you invert vertical or
+horizontal wheel scrolling on its own while keeping your trackpad's native
+direction and gestures untouched.
+
+## How it works
+
+At its core, Mos uses Lerp (linear interpolation) to turn discrete mouse wheel
+events into continuous, responsive page motion. The flow runs through four
+stages: **Event Routing → Delta Buffering → Frame Interpolation → Direct
+Dispatch**.
+
+1. **Event Routing**: When scroll input arrives, Mos first checks whether it
+   came from a trackpad or a standard mouse. Events from trackpads (and natively
+   smooth devices like the Magic Mouse) pass straight through with default
+   system behavior intact; standard mouse wheel events are routed to Mos, where
+   vertical or horizontal direction can also be flipped independently.
+2. **Delta Buffering**: Each notch of the mouse wheel adds its distance into a
+   target buffer based on your **Step** and **Speed** settings. Scrolling
+   repeatedly in the same direction stacks the remaining distance smoothly;
+   reversing direction immediately clears any leftover buffer and switches
+   course so direction changes stay crisp.
+3. **Frame Interpolation**: While remaining scroll distance is still in the
+   buffer, Mos steps through it frame by frame in sync with your display's
+   refresh rate (such as 60Hz or 120Hz). On each frame, Lerp combines the
+   remaining distance with your **Duration** setting to calculate that frame's
+   movement—moving faster when far from the target and easing smoothly to a stop
+   as it arrives, turning 5–10Hz jumps into a continuous scroll curve.
+4. **Direct Dispatch**: Each frame's pixel-level movement is sent as a
+   continuous scroll event directly to the application where scrolling
+   started—so moving the cursor away before the scroll settles will not
+   accidentally scroll another window. When **simulate trackpad** is enabled,
+   Mos also supplies trackpad-style scrolling and momentum states so native
+   effects like elastic edge bounce work with a mouse wheel as well.
 
 ## Section guide
 
