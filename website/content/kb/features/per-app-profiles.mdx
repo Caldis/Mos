@@ -21,13 +21,28 @@ Typical uses:
 ## Adding applications
 
 Click the add button and pick from **running applications**, or choose the
-application bundle from Finder.
+application bundle from Finder. For apps launched through stub wrappers or
+non-standard directories, launch the app first and pick it from **running
+applications** so Mos binds to the real process rather than a launcher shim:
 
 <Callout>
-  Steam places only a shortcut in `/Applications`; the actual game bundle is
-  located under `~/Library/Application Support/Steam/steamapps/common/` (or
-  the configured Steam library folder). Add the application from the bundle
-  path.
+  **Notes for special applications:**
+
+  - **Steam games**: Steam places only a shortcut in `/Applications`; the
+    actual game bundle lives under
+    `~/Library/Application Support/Steam/steamapps/common/` (or your custom
+    Steam library folder). Add the real bundle from that path.
+  - **JetBrains Toolbox and version-managed apps**: Apps in `~/Applications`
+    are often launcher stubs pointing to versioned bundles under
+    `~/Library/Application Support/JetBrains/Toolbox/apps/`. Open the IDE and
+    add it from **running applications**.
+  - **Virtual machines and wrapper apps (Parallels, CrossOver, etc.)**:
+    Coherence or bottle shortcuts usually act as proxies while a host runtime
+    owns the actual window. Pick the active process from **running
+    applications**.
+  - **Built-in macOS apps**: System apps such as Finder or Preview live in
+    `/System/Applications/` or `/System/Library/CoreServices/`, not
+    `/Applications/`.
 </Callout>
 
 ## Allowlist mode

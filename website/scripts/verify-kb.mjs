@@ -12,6 +12,30 @@ const kbDir = join(websiteDir, "content", "kb");
 
 const problems = [];
 
+// 中文段落硬折行在 CommonMark 中会被渲染成多余的半角空格 (如 "仅对 列表"), 守门防回归
+const CJK_CHAR = /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/;
+function checkZhSoftWraps(filePath, relative) {
+  const lines = readFileSync(filePath, "utf8").split("\n");
+  let inFrontmatter = false;
+  let inFence = false;
+  for (let i = 0; i < lines.length - 1; i++) {
+    const a = lines[i];
+    const b = lines[i + 1];
+    if (i === 0 && a.trim() === "---") { inFrontmatter = true; continue; }
+    if (inFrontmatter) { if (a.trim() === "---") inFrontmatter = false; continue; }
+    if (/^\s*```/.test(a)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    if (!a.trim() || !b.trim()) continue;
+    if (/^\s*(?:#|\||<|\{\/\*|\*\/\}|>|import )/.test(a)) continue;
+    if (/^\s*(?:#|[-*+]\s|\d+\.\s|\||<|\{\/\*|\*\/\}|>|```)/.test(b)) continue;
+    const prevEnd = a.trimEnd().slice(-1);
+    const nextStart = b.trimStart().slice(0, 1);
+    if (CJK_CHAR.test(prevEnd) && CJK_CHAR.test(nextStart)) {
+      problems.push(`${relative}:${i + 1}: soft line break between CJK characters renders an unintended space ("${a.trimEnd().slice(-8)} ↵ ${b.trimStart().slice(0, 8)}")`);
+    }
+  }
+}
+
 function walk(dir, relative = "") {
   const entries = readdirSync(dir);
   const files = entries.filter((entry) => statSync(join(dir, entry)).isFile());
@@ -20,6 +44,7 @@ function walk(dir, relative = "") {
   // en/zh 平价
   for (const file of files) {
     if (file.endsWith(".zh.mdx")) {
+      checkZhSoftWraps(join(dir, file), join(relative, file));
       const base = file.replace(/\.zh\.mdx$/, ".mdx");
       if (!files.includes(base)) {
         problems.push(`${join(relative, file)}: missing English sibling ${base}`);

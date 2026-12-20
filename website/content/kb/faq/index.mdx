@@ -27,10 +27,8 @@ Any mouse with a scroll wheel works with Mos. Logitech devices additionally rece
 ## Scrolling failure in a single application
 
 1. Check the **allowlist mode** state and the application's list membership. In allowlist mode, Mos processes listed applications only.
-2. Check the **exceptions list** entry for the application and its scrolling switch.
+2. Check the **exceptions list** entry for the application and its scrolling switch; if the app runs through a launcher stub or non-standard path, see [Adding applications](/kb/en/features/per-app-profiles/#adding-applications).
 3. With both checks clear, [open an issue](https://github.com/Caldis/Mos/issues).
-
-Steam games install under `~/Library/Application Support/Steam/steamapps/common/`; the entry in /Applications is a shortcut only. Add the real application from that path, or from a custom Steam library folder.
 
 {/* Hidden until CLI ships in a public Mos release:
 ## Configuration backup and restore

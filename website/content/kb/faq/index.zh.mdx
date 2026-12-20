@@ -27,10 +27,8 @@ Mos 仅改变鼠标滚轮;触控板的滚动与手势保持系统原生行为。
 ## 单个应用内失效的排查
 
 1. 检查**白名单模式**的开关状态与该应用的列表归属。白名单模式下 Mos 仅处理列表内的应用。
-2. 检查**例外列表**中该应用条目的滚动处理开关。
-3. 以上两项排除后,[提交 issue](https://github.com/Caldis/Mos/issues) 反馈。
-
-Steam 游戏的真实安装位置是 `~/Library/Application Support/Steam/steamapps/common/`;/Applications 中的条目仅为快捷方式。请从真实路径(或自定义的 Steam 库目录)添加应用。
+2. 检查**例外列表**中该应用条目的滚动处理开关；若应用通过启动器代理或非标准路径运行，见 [添加应用](/kb/zh/features/per-app-profiles/#添加应用)。
+3. 以上两项排除后，[提交 issue](https://github.com/Caldis/Mos/issues) 反馈。
 
 {/* 正式版尚未发布 CLI, 暂隐藏:
 ## 配置的备份与恢复

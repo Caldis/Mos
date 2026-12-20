@@ -599,10 +599,22 @@ code.shiki:not(.not-fumadocs-code *) span {
   font-style: var(--shiki-dark-font-style);
 }
 
-/* KB Callout: 去左侧竖线, 与大圆角统一为 hairline 边框 + 类型色微底 */
+/* KB 行内代码: 压缩上下内边距并启用 clone 断行, 避免长路径跨行时边框与上下行重叠 */
+.prose :where(code):not(:where(pre *, [class~="not-prose"], [class~="not-prose"] *)) {
+  padding: 0.08em 0.38em;
+  font-size: 0.85em;
+  line-height: 1.3;
+  border-radius: 5px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  overflow-wrap: anywhere;
+}
+
+/* KB Callout: 去左侧竖线, 与大圆角统一为 hairline 边框 + 类型色微底, 留足行高防止内联代码贴边 */
 [style*="--callout-color"] {
   padding-inline-start: 0.875rem;
   box-shadow: none;
+  line-height: 1.75;
   border-color: color-mix(in srgb, var(--callout-color) 24%, var(--border));
   background: color-mix(in srgb, var(--callout-color) 5%, var(--bg1));
 }

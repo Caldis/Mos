@@ -15,23 +15,18 @@ mos config export --file mos-config.json
 mos config import --file mos-config.json
 ```
 
-校验失败的文档保持现有设置原样, 导入以错误结束。Mos 处于关闭状态时同样
-支持导入, 设置在下次启动时生效。全新机器在首次启动前导入同样安全: 应用
-首次启动直接读取导入结果。
+校验失败的文档保持现有设置原样，导入以错误结束。Mos 处于关闭状态时同样支持导入，设置在下次启动时生效。全新机器在首次启动前导入同样安全：应用首次启动直接读取导入结果。
 
-`--replace` 执行完全克隆 (文档未列出的设置重置为默认值); `--lenient` 跳过
-旧版本缺少的设置。
+`--replace` 执行完全克隆（文档未列出的设置重置为默认值）；`--lenient` 跳过旧版本缺少的设置。
 
 完整的批量配置流程见 [CLI 工作流](/kb/zh/cli/workflows/)。
 
 ## 面向 AI agent
 
-Mos 附带一份配套 skill, 为 AI agent (例如 Claude) 提供安全的 CLI 工作流
-规范: 先读后写、写后验证:
+Mos 附带一份配套 skill，为 AI agent（例如 Claude）提供安全的 CLI 工作流规范：先读后写、写后验证：
 
 ```bash
 mos skill install
 ```
 
-该命令安装 skill 至 `~/.claude/skills/mos-cli/`。agent 通过 `mos --help`
-与 `mos schema --json` 发现全部命令和设置, 其知识与安装版本保持一致。
+该命令安装 skill 至 `~/.claude/skills/mos-cli/`。agent 通过 `mos --help` 与 `mos schema --json` 发现全部命令和设置，其知识与安装版本保持一致。
