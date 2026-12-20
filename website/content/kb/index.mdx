@@ -11,8 +11,7 @@ independent scroll direction settings for your mouse. It also lets you bind and
 map mouse buttons to built-in system actions or custom shortcuts, making an
 external mouse feel more capable on macOS.
 
-Mos is developed by [Caldis](https://github.com/Caldis) and has been open source
-since 2017. The full source code lives at
+Mos has been open source since 2017. The full source code lives at
 [github.com/Caldis/Mos](https://github.com/Caldis/Mos).
 
 Mos was created to address two everyday frustrations with using a mouse on macOS
@@ -66,8 +65,14 @@ Dispatch**.
    Mos also supplies trackpad-style scrolling and momentum states so native
    effects like elastic edge bounce work with a mouse wheel as well.
 
+For a deeper look at Mos's architecture, interpolation trade-offs, and edge-case
+handling, see [Understanding Mos](/kb/en/understanding-mos/).
+
 ## Section guide
 
+- **[Understanding Mos](/kb/en/understanding-mos/)** — architecture deep dive
+  into the scroll pipeline, device detection, interpolation, and special-case
+  adapters.
 - **[Getting Started](/kb/en/getting-started/installation/)** — installation,
   the Accessibility permission, and a first tour of the app.
 - **[Features](/kb/en/features/smooth-scrolling/)** — smooth scrolling,
@@ -82,4 +87,50 @@ Dispatch**.
 ## Community
 
 Mos is open source. Issue reports are welcome at
-[github.com/Caldis/Mos](https://github.com/Caldis/Mos).
+[github.com/Caldis/Mos/issues](https://github.com/Caldis/Mos/issues).
+
+## Changelog
+
+Full release notes for every stable and beta release are published on
+[GitHub Releases](https://github.com/Caldis/Mos/releases). You can also check
+for updates inside the app under **Preferences → Updates** and optionally opt
+in to the beta channel. Earlier historical entries are archived in
+[CHANGELOG.md](https://github.com/Caldis/Mos/blob/master/CHANGELOG.md).
+
+## Acknowledgments
+
+We want to thank every one of our [40 contributors](https://github.com/Caldis/Mos/graphs/contributors),
+as well as everyone who has filed issues, shared crash logs, or offered feedback
+since 2017—Mos would not be what it is today without you.
+
+Special thanks to [YuriNachos](https://github.com/YuriNachos),
+[jakecast](https://github.com/jakecast), [wiskiiii](https://github.com/wiskiiii),
+[MohammedAlmajhali](https://github.com/MohammedAlmajhali),
+[LJAYi](https://github.com/LJAYi), [itsjoshpark](https://github.com/itsjoshpark),
+[MrMage](https://github.com/MrMage), [Luizz14](https://github.com/Luizz14),
+[denizercealagoz](https://github.com/denizercealagoz),
+[salakis](https://github.com/salakis), and [GonzFC](https://github.com/GonzFC)
+for their work on scrolling, button bindings, and Logitech hardware
+compatibility; and to [mclvren](https://github.com/mclvren),
+[lima0](https://github.com/lima0), [readingsnail](https://github.com/readingsnail),
+[LeaveNhA](https://github.com/LeaveNhA), [pan93412](https://github.com/pan93412),
+[Valamorde](https://github.com/Valamorde), [dittohead](https://github.com/dittohead),
+[MaciejkaG](https://github.com/MaciejkaG),
+[harun-alrosyid](https://github.com/harun-alrosyid),
+[ulyssas](https://github.com/ulyssas), [axinova-fr](https://github.com/axinova-fr),
+[karelfh](https://github.com/karelfh), and [atomsbaza](https://github.com/atomsbaza)
+for bringing Mos to readers around the world through localization and
+documentation.
+
+Mos also builds on the work and inspiration of these open-source projects:
+
+- [Charts](https://github.com/danielgindi/Charts) — real-time scroll curve
+  visualization in the Monitor window
+- [LoginServiceKit](https://github.com/Clipy/LoginServiceKit) — macOS
+  launch-at-login support
+- [Sparkle](https://github.com/sparkle-project/Sparkle) — secure in-app
+  software updates
+- [Smoothscroll-for-websites](https://github.com/galambalazs/smoothscroll-for-websites) — early
+  inspiration for smooth-scrolling feel
+- [Solaar](https://github.com/pwr-Solaar/Solaar) — Logitech HID++ protocol
+  reference and hardware compatibility insights

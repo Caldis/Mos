@@ -7,7 +7,7 @@ description: Mos 文档 —— macOS 上的鼠标滚轮平滑滚动工具。
 
 Mos 是一款轻量的 macOS 鼠标增强工具，核心功能是为鼠标滚轮提供平滑滚动，同时完整保留触控板的原生行为，并支持为鼠标独立设置滚动方向。此外，Mos 也支持为鼠标按键绑定和映射各类系统功能或自定义快捷操作，让外接鼠标在 macOS 上用起来更顺手。
 
-Mos 由 [Caldis](https://github.com/Caldis) 开发，自 2017 年起持续开源维护，完整源码托管在 [github.com/Caldis/Mos](https://github.com/Caldis/Mos)。
+Mos 自 2017 年起持续开源维护，完整源码托管在 [github.com/Caldis/Mos](https://github.com/Caldis/Mos)。
 
 创建 Mos 的初衷，是为了解决长期被 Apple 忽视、却在 macOS 上使用鼠标时最常见的两个问题。首先是**滚动的视觉连续性**：在 macOS 上使用触控板时，页面会随手指连续移动，这是因为触控板会以匹配屏幕刷新率（如 60Hz / 120Hz）的频率向系统上报像素级的位移事件，让内容始终紧密跟随手指；相比之下，绝大多数鼠标滚轮仍采用传统的低精度编码器，向系统上报离散滚动事件的频率通常只有 5–10Hz。这种差异导致使用鼠标浏览内容时，页面只能按固定步长逐段跳动，视线需要不断寻找内容在屏幕上的新位置，直接影响了浏览体验。
 
@@ -22,20 +22,36 @@ Mos 实现平滑滚动的核心方式，是通过 Lerp（线性插值）将离�
 3. **逐帧插值（Frame Interpolation）**：只要仍有未完成的滚动距离，Mos 就会同步当前屏幕的刷新率（如 60Hz / 120Hz）逐帧计算进度。每一帧通过 Lerp，结合剩余距离与**过渡 (Duration)** 设置算出当前帧的位移——离目标越远推进越快，接近终点时自然减速收尾，把原本每秒 5–10 次的跳动转化为连贯的滑动曲线。
 4. **定向投递（Direct Dispatch）**：逐帧计算出的像素级位移会作为连续滚动事件，直接投递给最初触发滚动的目标应用——即使滑行尚未结束时移开光标，也不会误滚到其他窗口。如果开启了**模拟触控板**，Mos 还会同步补全触控板的滑动与惯性状态，让边缘回弹等原生效果在鼠标滚轮上同样生效。
 
+想进一步了解 Mos 的架构取舍、插值细节与特殊场景适配，可阅读 [理解 Mos](/kb/zh/understanding-mos/)。
+
 ## 章节导览
 
-- **[入门](/kb/zh/getting-started/installation/)** — 安装、辅助功能权限
-  与应用速览。
-- **[功能说明](/kb/zh/features/smooth-scrolling/)** — 平滑滚动、滚动方向、
-  应用例外配置、热键与按键绑定。
+- **[理解 Mos](/kb/zh/understanding-mos/)** — 深入解析滚动管线、设备甄别、插值模型与特殊场景处理。
+- **[入门](/kb/zh/getting-started/installation/)** — 安装、辅助功能权限与应用速览。
+- **[功能说明](/kb/zh/features/smooth-scrolling/)** — 平滑滚动、滚动方向、应用例外配置、热键与按键绑定。
 - **[使用技巧](/kb/zh/tips/tuning/)** — 调节滚动手感的起手调参配方。
   {/* 正式版尚未发布 CLI, 暂隐藏入口: [CLI](/kb/zh/cli/) — 面向脚本与 AI agent 的全量设置终端接口。 */}
-- **[常见问题](/kb/zh/faq/)** — 高频问题解答,
-  含其他滚动类工具的[兼容性说明](/kb/zh/faq/compatibility/)。
-- **[故障排查](/kb/zh/troubleshooting/app-not-working/)** — 权限失效与
-  启动受阻的恢复步骤。
+- **[常见问题](/kb/zh/faq/)** — 高频问题解答，含其他滚动类工具的 [兼容性说明](/kb/zh/faq/compatibility/)。
+- **[故障排查](/kb/zh/troubleshooting/app-not-working/)** — 权限失效与启动受阻的恢复步骤。
 
 ## 社区
 
-Mos 是开源项目。欢迎在 [github.com/Caldis/Mos](https://github.com/Caldis/Mos)
-反馈问题。
+Mos 是开源项目。欢迎在 [github.com/Caldis/Mos/issues](https://github.com/Caldis/Mos/issues) 反馈问题。
+
+## 更新日志
+
+每个正式版与测试版的完整变更说明均发布在 [GitHub Releases](https://github.com/Caldis/Mos/releases)，也可以在应用的**偏好设置 → 更新**中直接检查更新并按需订阅测试版通道。较早版本的历史记录保存在仓库根目录的 [CHANGELOG.md](https://github.com/Caldis/Mos/blob/master/CHANGELOG.md) 中。
+
+## 致谢
+
+我们要感谢 [40 位贡献者](https://github.com/Caldis/Mos/graphs/contributors)中的每一位，以及自 2017 年以来所有提交 issue、分享崩溃日志和给出建议的社区朋友——没有你们，Mos 不可能走到今天。
+
+特别感谢 [YuriNachos](https://github.com/YuriNachos)、[jakecast](https://github.com/jakecast)、[wiskiiii](https://github.com/wiskiiii)、[MohammedAlmajhali](https://github.com/MohammedAlmajhali)、[LJAYi](https://github.com/LJAYi)、[itsjoshpark](https://github.com/itsjoshpark)、[MrMage](https://github.com/MrMage)、[Luizz14](https://github.com/Luizz14)、[denizercealagoz](https://github.com/denizercealagoz)、[salakis](https://github.com/salakis) 与 [GonzFC](https://github.com/GonzFC) 在核心滚动、按键映射与罗技设备兼容上的关键贡献；同时感谢 [mclvren](https://github.com/mclvren)、[lima0](https://github.com/lima0)、[readingsnail](https://github.com/readingsnail)、[LeaveNhA](https://github.com/LeaveNhA)、[pan93412](https://github.com/pan93412)、[Valamorde](https://github.com/Valamorde)、[dittohead](https://github.com/dittohead)、[MaciejkaG](https://github.com/MaciejkaG)、[harun-alrosyid](https://github.com/harun-alrosyid)、[ulyssas](https://github.com/ulyssas)、[axinova-fr](https://github.com/axinova-fr)、[karelfh](https://github.com/karelfh) 与 [atomsbaza](https://github.com/atomsbaza) 在十余种语言本地化与文档上的付出。
+
+也感谢为 Mos 提供基础能力与灵感的开源项目：
+
+- [Charts](https://github.com/danielgindi/Charts) — 实时滚动监视器的曲线绘制支持
+- [LoginServiceKit](https://github.com/Clipy/LoginServiceKit) — macOS 登录项开机自启支持
+- [Sparkle](https://github.com/sparkle-project/Sparkle) — 应用内安全自动更新框架
+- [Smoothscroll-for-websites](https://github.com/galambalazs/smoothscroll-for-websites) — 早期平滑滚动交互思路参考
+- [Solaar](https://github.com/pwr-Solaar/Solaar) — 罗技 HID++ 协议逆向与设备兼容参考
