@@ -66,9 +66,9 @@ description: Mos 仓库社区 PR 的完整处理回路：扫描受理 → 交叉
 
 ## 阶段 5：发版后 issue 通知
 
-发布（publish 后）逐个回访本次修复对应的 issue：
+发布（publish 后），`.github/workflows/issue-lifecycle.yml` 会自动处理本次发版区间内显式关联（`Ref #N` / `Fixes #N` / `Closes #N`）的 Issue 状态流转、双语发布通知（带 `<!-- mos-release-notify:<tag> -->` 标记）与 Stable 自动关闭。本阶段负责补齐自动化无法覆盖的部分，**跳过已含该标记的 Issue 以免重复通知**：
 
-1. 从 PR body 的 `Fixes #N` / `closes #N` 收集 issue 清单；PR 未链接的用关键字搜索补全。
+1. 从 PR body 的 `Fixes #N` / `closes #N` / `Ref #N` 核对 issue 清单；PR 未链接的用关键字搜索补全。
 2. **覆盖范围是整个发版区间，不只是最近一批**：`git log <last_tag>..HEAD` 里所有外部作者的 PR 都要回访——早先合并时的技术讨论不等于"已发布"告知，贡献者应得知自己的工作到达了用户。给每个外部 PR 补一条 shipped 评论（含 release 链接 + inline 致谢）。
 3. **同症状 issue 搜索**：一个修复往往对应多个措辞不同的 issue（例如同一卡顿 bug 的中英文两个报告）。按症状关键词搜 open + closed issue，逐个通知。
 4. 每条评论包含：`@报告者` + 一句修复了什么 + inline 致谢修复贡献者 `@login` + release 链接 + 请验证的邀请。

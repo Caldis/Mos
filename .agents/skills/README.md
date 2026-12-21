@@ -64,3 +64,19 @@
 - 决策优先级固定为 稳定性 > 兼容性 > 性能 > 可维护性。
 - 触碰 event tap 位置/模式/掩码的 PR 必须逐项出具专项清单评估。
 - 每个合并/关闭的 PR 都必须留具体的致谢评论。
+
+## issue-lifecycle
+
+路径：`.agents/skills/issue-lifecycle/SKILL.md`
+
+触发场景：
+
+- 追踪待修、已修待发版（`status: fixed-unreleased`）、Beta 验证中（`status: in-beta`）或待补充信息（`status: needs-info`）的 GitHub Issue。
+- 修复 Issue 时的提交规范（`Ref #N`）、发版前 Changelog 与已修 Issue 对账。
+- 按批次只读扫描与分诊历史积压 Issue。
+
+约束：
+
+- 唯一事实来源为 GitHub 远端与 Git 历史，不在本地维护状态文件。
+- 未发版提交统一使用 `Ref #N`，禁止使用 `Fixes #N` / `Closes #N` 提前关闭 Issue。
+- 批量对 GitHub Issue 执行打标、评论或关闭前必须经用户确认。

@@ -233,7 +233,7 @@ Draft the user-visible changes for this release. For a stable release, compare w
    gh release list --repo Caldis/Mos --exclude-drafts --exclude-pre-releases --limit 5 --json tagName
    git rev-parse <previous-stable-tag>
    ```
-2. Get changes: `git log <last_tag>..HEAD --no-merges --oneline` excluding `website/`, `docs/`, `release/`, `.issues-archive/`, `AGENTS.md`, `CLAUDE.md`, `LOCALIZATION.md`, `.agents/`, `.claude/`, `.codex/`, `.skills/`, `build/`, `packaging/`, `CRASH_FIX_DESIGN*`.
+2. Get changes: `git log <last_tag>..HEAD --no-merges --oneline` excluding `website/`, `docs/`, `release/`, `.issues-archive/`, `AGENTS.md`, `CLAUDE.md`, `LOCALIZATION.md`, `.agents/`, `.claude/`, `.codex/`, `.skills/`, `build/`, `packaging/`, `CRASH_FIX_DESIGN*`. Cross-check against open issues labeled `status: fixed-unreleased` (and `status: in-beta` for stable releases) per `.agents/skills/issue-lifecycle/SKILL.md` so no shipped fix is missed.
 3. Categorize into: 新功能/New Features, 优化/Improvements, 修复/Fixes.
 4. Find contributors: cross-reference `git log --format="%an"` with `gh api repos/.../commits/<sha> --jq '.author.login'`. Inline credit in the relevant section (e.g., "修复鼠标中键映射问题, 感谢 @GonzFC"), NOT in a separate section.
 5. Match tone of `CHANGELOG.md` — bilingual (Chinese first, `---` separator, then English).

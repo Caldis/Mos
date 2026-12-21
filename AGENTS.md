@@ -31,6 +31,7 @@
 - 开发过程仅专注于当前会话自身的任务范围，不修改无关文件，也不回滚或清理其他 agent 的未提交改动。
 - 留意其他 agent 改动带来的上下文变化与合并冲突；编辑或提交前重新核对目标文件状态，妥善合并冲突而非直接覆盖。
 - 改动及时提交，且仅暂存与提交当前会话自身的改动范围（显式指定文件路径，禁止使用 `git add -A` 或 `git add .` 携带其他 agent 的文件改动）。
+- 修复 GitHub Issue 的 commit 统一使用 `Ref #N` 关联（禁止在未发版的 `master` 提交中使用 `Fixes #N` / `Closes #N` / `Resolves #N` 触发提前关闭）；push 与正式发布后的标签流转、双语通知及关闭由 `.github/workflows/issue-lifecycle.yml` 自动完成。
 - 开发过程中禁止主动执行 `git push`。用户说「收尾」即明确授权将本次任务的提交推送到 `origin/master`，无需再次询问。其他推送须按用户明确授权的范围执行。正式发布仍遵循下方「人类确认边界」与 `release-preparation` skill。
 - 完成阶段性任务时主动提示用户是否需要提交；整个任务收尾时必须提交并推送当前会话自身的全部改动。
 - 当用户明确要求「收尾」时，必须完成推送：先完成相关验证与文档交叉一致性核对，仅精准提交当前会话自身的改动，随后拉取最新 `origin/master`、妥善变基或合并并行改动（保留工作区中其他并行 agent 的未提交改动）并复验通过后再执行 `git push` 并回读远端分支状态。
@@ -80,6 +81,7 @@ scripts/qa/check-hotkey-pipeline.sh --auto
 - 用户可见的行为变更、CLI registry 变更与发版，必须按 `knowledge-sync` skill（`.agents/skills/knowledge-sync/SKILL.md`）同步官网知识库（en+zh）；`MosTests/CLIKnowledgeSyncTests` 与 `website` 的 `npm run check:kb` 是守门。
 - 准备发布、更新 appcast、签名/notarization 或创建 GitHub release draft 时，必须使用 `release-preparation` skill，不要自行拼接发布流程。正式发布流程（Team `N7Z52F27XK`、Developer ID 云端签名、`com.apple.developer.hid.virtual.device`、Sparkle appcast 签名及 `Caldis/Mos` GitHub Release）仅限项目维护者（`@Caldis`）；外部贡献者或普通 clone 用户仅需默认 `Debug` 构建，无需也不可执行发布流程，受限能力缺失时按 `Config/MosDebug.xcconfig` 自动降级。
 - 处理社区 PR（评估/审查/合并/关闭/批量扫描）与发版后回访 issue 时，必须使用 `community-pr-loop` skill（`.agents/skills/community-pr-loop/SKILL.md`），不要自行拼接处理流程。
+- 追踪待修/待发版/Beta 验证中的 GitHub Issue、发版前核对已修 Issue 清单、或批量分诊历史积压 Issue 时，必须使用 `issue-lifecycle` skill（`.agents/skills/issue-lifecycle/SKILL.md`），不在本地留存任何状态文件。
 
 - 最终汇报只列出已执行的相关验证、与本次改动直接相关但无法执行的验证，以及真实剩余风险。
 - 当用户要求「可视化」改动内容、架构变更、事件流水线调整或性能优化（特别是用于宏观验收而非逐行审代码）时：禁止退化成“结构化文字卡片 / 列表套壳”；必须以一秒可读懂的图形和动态表达为主体——优先使用交互式图表、SVG/Canvas 动画线框图（如事件包沿流水线流动、旧链卡死节点与新链自愈分流对比、热路径开销/时序可视化对比），文字仅作简短标签与注脚，并在图面直接高亮改动边界、薄弱环节与核心取舍，便于维护者从宏观层面快速发现潜在问题。
