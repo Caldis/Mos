@@ -87,11 +87,11 @@ export function buildReleaseCommentMarker(tagName) {
 export function buildBetaComment(tagName, htmlUrl) {
   const marker = buildReleaseCommentMarker(tagName);
   return [
-    `此问题的修复已包含在测试版 [${tagName}](${htmlUrl}) 中，欢迎下载升级并反馈是否已解决。如果仍有问题，请直接在此回复并附上版本号与复现情况。`,
+    `测试版 [${tagName}](${htmlUrl}) 已包含此修复，升级后如仍有问题请回复版本号和复现情况。`,
     '',
     '---',
     '',
-    `A fix for this issue is included in prerelease [${tagName}](${htmlUrl}). Please update and let us know if it resolves the problem. If it still reproduces, reply here with your Mos version and details.`,
+    `Included in prerelease [${tagName}](${htmlUrl}). If it still reproduces after updating, reply with your Mos version and details.`,
     '',
     marker,
   ].join('\n');
@@ -100,11 +100,11 @@ export function buildBetaComment(tagName, htmlUrl) {
 export function buildStableComment(tagName, htmlUrl) {
   const marker = buildReleaseCommentMarker(tagName);
   return [
-    `此问题的修复已随正式版 [${tagName}](${htmlUrl}) 发布，请升级到最新版本。如在 ${tagName} 上仍可复现，请直接回复并附上环境信息，我们会重新打开跟进。`,
+    `已在 [${tagName}](${htmlUrl}) 发布修复。如在 ${tagName} 上仍复现，直接回复环境信息，我们会重新打开。`,
     '',
     '---',
     '',
-    `A fix for this issue has been shipped in [${tagName}](${htmlUrl}). Please update to the latest version. If it still reproduces on ${tagName}, reply here with your environment details and we will reopen it.`,
+    `Shipped in [${tagName}](${htmlUrl}). If it still reproduces on ${tagName}, reply with your environment details and we will reopen this.`,
     '',
     marker,
   ].join('\n');
@@ -112,11 +112,11 @@ export function buildStableComment(tagName, htmlUrl) {
 
 export function buildNeedsInfoCloseComment(staleDays = DEFAULT_STALE_DAYS) {
   return [
-    `由于在等待补充信息超过 ${staleDays} 天后未收到进一步反馈，本 Issue 将先关闭。如果你在最新版 Mos 上仍然遇到此问题，随时补充环境与复现信息并回复，我们可以重新打开处理。`,
+    `等待补充信息超过 ${staleDays} 天暂无回复，先关闭。后续如在最新版仍遇到，补充信息后回复即可重开。`,
     '',
     '---',
     '',
-    `Closing this issue after ${staleDays} days without additional details. If you still experience this on the latest version of Mos, feel free to reply with the requested information and we can reopen it.`,
+    `Closing after ${staleDays} days without follow-up. Reply with the requested details if it still happens on the latest version and we can reopen it.`,
     '',
     '<!-- mos-needs-info-close -->',
   ].join('\n');
@@ -313,7 +313,16 @@ export async function runReleaseMode({
   const htmlUrl = release.html_url;
   const isPrerelease = Boolean(release.prerelease);
   const marker = buildReleaseCommentMarker(tagName);
-  const issueNumbers = await collectIssueNumbersFromMessages(messages, gh);
+  const commitIssueNumbers = await collectIssueNumbersFromMessages(messages, gh);
+  const trackedFixed = await gh.listOpenIssuesByLabel(LABEL_FIXED_UNRELEASED);
+  const trackedInBeta = isPrerelease ? [] : await gh.listOpenIssuesByLabel(LABEL_IN_BETA);
+  const issueSet = new Set(commitIssueNumbers);
+  for (const item of [...trackedFixed, ...trackedInBeta]) {
+    if (!item.pull_request && Number.isInteger(item.number)) {
+      issueSet.add(item.number);
+    }
+  }
+  const issueNumbers = [...issueSet].sort((a, b) => a - b);
   const processed = [];
 
   for (const number of issueNumbers) {

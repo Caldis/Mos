@@ -177,6 +177,37 @@ test('runReleaseMode closes tracked issues on stable, notifies closed PR issues,
   assert.equal(gh.comments.get(32).length, 1);
 });
 
+test('runReleaseMode also transitions manually labeled issues when commit omitted Ref #N', async () => {
+  const gh = createFakeGitHub({
+    issues: {
+      35: { number: 35, state: 'open', labels: [{ name: LABEL_FIXED_UNRELEASED }] },
+      36: { number: 36, state: 'open', labels: [{ name: LABEL_IN_BETA }] },
+    },
+  });
+
+  const betaRelease = {
+    tag_name: '4.5.0-beta-20261222.1',
+    html_url: 'https://github.com/Caldis/Mos/releases/tag/4.5.0-beta-20261222.1',
+    prerelease: true,
+    draft: false,
+  };
+  await runReleaseMode({ gh, release: betaRelease, messages: ['fix(ui): minor polish'], delayMs: 0, log: () => {} });
+  assert.deepEqual(gh.issues.get(35).labels.map((l) => l.name), [LABEL_IN_BETA]);
+  assert.equal(gh.issues.get(35).state, 'open');
+
+  const stableRelease = {
+    tag_name: '4.5.0',
+    html_url: 'https://github.com/Caldis/Mos/releases/tag/4.5.0',
+    prerelease: false,
+    draft: false,
+  };
+  await runReleaseMode({ gh, release: stableRelease, messages: ['chore: release 4.5.0'], delayMs: 0, log: () => {} });
+  assert.equal(gh.issues.get(35).state, 'closed');
+  assert.equal(gh.issues.get(35).state_reason, 'completed');
+  assert.equal(gh.issues.get(36).state, 'closed');
+  assert.equal(gh.issues.get(36).state_reason, 'completed');
+});
+
 test('evaluateNeedsInfoIssue and runStaleNeedsInfoMode close inactive issues and clear label on reporter reply', async () => {
   const nowMs = Date.parse('2026-12-21T00:00:00Z');
   const gh = createFakeGitHub({
