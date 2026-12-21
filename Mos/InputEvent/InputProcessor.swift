@@ -433,6 +433,56 @@ class InputProcessor: ModifierFlagsProviding {
         return distance <= Self.mosScrollTapReplayMovementTolerance
     }
 
+    /// 当用户删除或禁用某个虚拟修饰键绑定时，立即释放对应的孤儿虚拟修饰键会话，
+    /// 避免在先前丢失 Up 事件后即使移除绑定也仍持续向键盘事件注入修饰键 (#1055)。
+    func releaseOrphanedVirtualModifierSessions() {
+        assertMainThread()
+        guard activeModifierFlags != 0 else { return }
+        let hadPending = hasPendingSessions
+        let previousFlags = activeModifierFlags
+
+        let allEnabledBindings = Self.allEnabledButtonBindingsAcrossScopes()
+        var orphaned: [(PressSessionKey, UInt16)] = []
+        for (key, session) in activeBindings {
+            guard let modCode = Self.virtualModifierKeyCode(for: session.action) else { continue }
+            let stillConfigured = allEnabledBindings.contains { binding in
+                guard binding.triggerEvent.type == key.type,
+                      binding.triggerEvent.code == key.code,
+                      let resolved = ShortcutExecutor.shared.resolveAction(
+                        named: binding.systemShortcutName,
+                        binding: binding
+                      ) else {
+                    return false
+                }
+                return Self.virtualModifierKeyCode(for: resolved) == modCode
+            }
+            if !stillConfigured {
+                orphaned.append((key, modCode))
+            }
+        }
+        guard !orphaned.isEmpty else { return }
+
+        var lastModifierCode: UInt16?
+        for (key, modCode) in orphaned {
+            activeBindings.removeValue(forKey: key)
+            lastModifierCode = modCode
+        }
+        recomputeActiveModifierFlags()
+        if let modCode = lastModifierCode, activeModifierFlags != previousFlags {
+            ShortcutExecutor.shared.postVirtualModifierFlagsChanged(keyCode: modCode, flags: activeModifierFlags)
+        }
+        notifyIfDrained(hadPending: hadPending)
+    }
+
+    private static func allEnabledButtonBindingsAcrossScopes() -> [ButtonBinding] {
+        var result = Options.shared.buttons.binding.filter(\.isEnabled)
+        for app in Options.shared.application.applications.allElements {
+            guard app.buttonMode == .custom else { continue }
+            result.append(contentsOf: app.buttons.binding.filter(\.isEnabled))
+        }
+        return result
+    }
+
     private static func isMouseButtonPressed(_ buttonNumber: Int64) -> Bool {
         guard buttonNumber >= 0,
               buttonNumber < Int64(Int.bitWidth) else {

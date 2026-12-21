@@ -1213,4 +1213,50 @@ final class InputProcessorTests: XCTestCase {
         XCTAssertTrue(trigger.matchesInput(event))
     }
 
+    /// Regression test for #1055: removing or disabling a Back -> Function binding
+    /// after a dropped mouseUp must immediately release the orphaned virtual Fn state
+    /// so subsequent letter keys no longer receive maskSecondaryFn.
+    func testRemovingVirtualFunctionBindingReleasesOrphanedFnState() {
+        let trigger = RecordedEvent(type: .mouse, code: 3, modifiers: 0, displayComponents: ["🖱4"], deviceFilter: nil)
+        let fnBinding = ButtonBinding(triggerEvent: trigger, systemShortcutName: "custom::63:0", isEnabled: true)
+        Options.shared.buttons.binding = [fnBinding]
+        ButtonUtils.shared.invalidateCache()
+
+        var emittedFlags: [UInt64] = []
+        let prevObserver = ShortcutExecutor.shared.testingKeyboardEventObserver
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { event in
+            if event.type == .flagsChanged {
+                emittedFlags.append(event.flags.rawValue)
+            }
+        }
+        defer {
+            ShortcutExecutor.shared.testingKeyboardEventObserver = prevObserver
+            InputProcessor.shared.clearActiveBindings(reason: .cancelConfigChange)
+        }
+
+        let mouseDown = CGEvent(
+            mouseEventSource: nil,
+            mouseType: .otherMouseDown,
+            mouseCursorPosition: CGPoint(x: 50, y: 50),
+            mouseButton: .center
+        )!
+        mouseDown.setIntegerValueField(.mouseEventButtonNumber, value: 3)
+        let proxy = CGEventTapProxy(bitPattern: 1)!
+        XCTAssertNil(ButtonCore.shared.buttonEventCallBack(proxy, .otherMouseDown, mouseDown, nil))
+        XCTAssertEqual(InputProcessor.shared.activeModifierFlags, CGEventFlags.maskSecondaryFn.rawValue)
+
+        // Remove the Back -> Function binding without receiving otherMouseUp.
+        Options.shared.buttons.binding = []
+        ButtonUtils.shared.invalidateCache()
+        InputProcessor.shared.releaseOrphanedVirtualModifierSessions()
+
+        let letterDown = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
+        let output = ButtonCore.shared.buttonEventCallBack(proxy, .keyDown, letterDown, nil)
+        XCTAssertNotNil(output)
+        XCTAssertFalse(letterDown.flags.contains(.maskSecondaryFn), "Removing the Fn binding must stop injecting maskSecondaryFn")
+        XCTAssertEqual(InputProcessor.shared.activeModifierFlags, 0)
+        XCTAssertFalse(InputProcessor.shared.hasPendingSessions)
+        XCTAssertTrue(emittedFlags.contains(0), "Releasing orphaned virtual Fn must emit flagsChanged(flags: 0)")
+    }
+
 }

@@ -106,6 +106,7 @@ class ButtonCore {
             // policy compilation invalidates prior to tap plan reconciliation.
             _ = ButtonUtils.shared
             Options.shared.observe([.buttons, .application]) { [weak self] _ in
+                InputProcessor.shared.releaseOrphanedVirtualModifierSessions()
                 self?.reconcileTapLifecycle()
             }
             InputProcessor.shared.onPendingSessionsDrained = { [weak self] in
