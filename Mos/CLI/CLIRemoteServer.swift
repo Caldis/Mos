@@ -355,7 +355,7 @@ enum CLILiveBridge {
             return options[keyPath: path]
         case let .bool(_, _, path):
             return options[keyPath: path]
-        case let .double(_, _, path):
+        case let .double(_, _, _, path):
             return options[keyPath: path]
         case let .hotkey(_, _, path):
             guard let hotkey = options[keyPath: path],
@@ -385,7 +385,7 @@ enum CLILiveBridge {
             guard let flag = canonical as? Bool else { return "\(setting.keyPath): internal type mismatch" }
             options[keyPath: path] = flag
             return nil
-        case let .double(_, _, path):
+        case let .double(_, _, _, path):
             guard let number = canonical as? Double else { return "\(setting.keyPath): internal type mismatch" }
             options[keyPath: path] = number
             return nil

@@ -83,7 +83,7 @@ struct CLIOfflineStore {
                 break
             case let .bool(key, _, path):
                 defaults.set(fresh[keyPath: path], forKey: key)
-            case let .double(key, _, path):
+            case let .double(key, _, _, path):
                 defaults.set(fresh[keyPath: path], forKey: key)
             case let .hotkey(key, _, path):
                 OptionsCodec.saveScrollHotkey(fresh[keyPath: path], to: defaults, forKey: key)
@@ -111,8 +111,11 @@ struct CLIOfflineStore {
             return LoginServiceKit.isExistLoginItems(at: Bundle.main.bundlePath)
         case let .bool(key, whenMissing, _):
             return defaults.object(forKey: key) == nil ? whenMissing : defaults.bool(forKey: key)
-        case let .double(key, whenMissing, _):
-            return defaults.object(forKey: key) as? Double ?? whenMissing()
+        case let .double(key, whenMissing, isValid, _):
+            if let stored = defaults.object(forKey: key) as? Double, isValid(stored) {
+                return stored
+            }
+            return whenMissing()
         case let .hotkey(key, defaultValue, _):
             guard let hotkey = OptionsCodec.loadScrollHotkey(from: defaults, forKey: key, default: defaultValue()),
                   let canonical = CLIOptionRegistry.canonicalJSON(of: hotkey) else {
@@ -148,7 +151,7 @@ struct CLIOfflineStore {
             guard let flag = canonical as? Bool else { return "\(setting.keyPath): internal type mismatch" }
             defaults.set(flag, forKey: key)
             return nil
-        case let .double(key, _, _):
+        case let .double(key, _, _, _):
             guard let number = canonical as? Double else { return "\(setting.keyPath): internal type mismatch" }
             defaults.set(number, forKey: key)
             return nil

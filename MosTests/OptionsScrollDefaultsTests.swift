@@ -60,6 +60,40 @@ final class OptionsScrollDefaultsTests: XCTestCase {
                        "a real stored speed must not be overwritten by the default")
     }
 
+    // MARK: - Legacy persisted zero / invalid values fall back to defaults (#1113)
+
+    func testReadOptions_restoresDefaults_whenLegacyZeroValuesStored() {
+        snapshotUserDefaultsAndSet(OptionItem.General.OptionsExist, to: "optionsExist")
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Step, to: 0.0)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Speed, to: 0.0)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Duration, to: 0.0)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.DeadZone, to: 0.0)
+        Options.shared.readOptions()
+
+        XCTAssertEqual(Options.shared.scroll.step, expectedStep, accuracy: 1e-9,
+                       "legacy stored step == 0.0 must fall back to default")
+        XCTAssertEqual(Options.shared.scroll.speed, expectedSpeed, accuracy: 1e-9,
+                       "legacy stored speed == 0.0 must fall back to default")
+        XCTAssertEqual(Options.shared.scroll.duration, expectedDuration, accuracy: 1e-9,
+                       "legacy stored duration == 0.0 must fall back to default")
+        XCTAssertEqual(Options.shared.scroll.deadZone, 0.0, accuracy: 1e-9,
+                       "deadZone == 0.0 is valid and must be preserved")
+    }
+
+    func testReadOptions_restoresDefaults_whenNegativeOrNonFiniteValuesStored() {
+        snapshotUserDefaultsAndSet(OptionItem.General.OptionsExist, to: "optionsExist")
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Step, to: Double.nan)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Speed, to: -2.0)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Duration, to: Double.infinity)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.DeadZone, to: -5.0)
+        Options.shared.readOptions()
+
+        XCTAssertEqual(Options.shared.scroll.step, expectedStep, accuracy: 1e-9)
+        XCTAssertEqual(Options.shared.scroll.speed, expectedSpeed, accuracy: 1e-9)
+        XCTAssertEqual(Options.shared.scroll.duration, expectedDuration, accuracy: 1e-9)
+        XCTAssertEqual(Options.shared.scroll.deadZone, OPTIONS_SCROLL_DEFAULT().deadZone, accuracy: 1e-9)
+    }
+
     // MARK: - Invariant: a missing speed key must never deaden scrolling
 
     func testReadOptions_doesNotDeadenScrolling_whenSpeedKeyMissing() {

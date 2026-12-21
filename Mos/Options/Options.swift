@@ -258,8 +258,12 @@ extension Options {
             self[keyPath: path] = LoginServiceKit.isExistLoginItems(at: Bundle.main.bundlePath)
         case let .bool(key, whenMissing, path):
             self[keyPath: path] = defaults.object(forKey: key) == nil ? whenMissing : defaults.bool(forKey: key)
-        case let .double(key, whenMissing, path):
-            self[keyPath: path] = defaults.object(forKey: key) as? Double ?? whenMissing()
+        case let .double(key, whenMissing, isValid, path):
+            if let stored = defaults.object(forKey: key) as? Double, isValid(stored) {
+                self[keyPath: path] = stored
+            } else {
+                self[keyPath: path] = whenMissing()
+            }
         case let .hotkey(key, defaultValue, path):
             self[keyPath: path] = OptionsCodec.loadScrollHotkey(from: defaults, forKey: key, default: defaultValue())
         case .buttonBindings:
@@ -297,7 +301,7 @@ extension Options {
             break // 状态源是系统登录项 (GeneralOptionsEffects 对账), 不写 UserDefaults
         case let .bool(key, _, path):
             defaults.set(self[keyPath: path], forKey: key)
-        case let .double(key, _, path):
+        case let .double(key, _, _, path):
             defaults.set(self[keyPath: path], forKey: key)
         case let .hotkey(key, _, path):
             OptionsCodec.saveScrollHotkey(self[keyPath: path], to: defaults, forKey: key)

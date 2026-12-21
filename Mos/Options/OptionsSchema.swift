@@ -15,8 +15,8 @@ enum OptionsSchema {
     enum Storage {
         /// 普通 Bool (whenMissing 保持各键历史语义: 早期键缺失视为 false, 后加键缺失回退默认)
         case bool(key: String, whenMissing: Bool, path: ReferenceWritableKeyPath<Options, Bool>)
-        /// 普通 Double (缺失回退容器默认)
-        case double(key: String, whenMissing: () -> Double, path: ReferenceWritableKeyPath<Options, Double>)
+        /// 普通 Double (缺失或非法值回退容器默认)
+        case double(key: String, whenMissing: () -> Double, isValid: (Double) -> Bool, path: ReferenceWritableKeyPath<Options, Double>)
         /// 滚动热键 (Data JSON; 旧版 Int 自动迁移; 配置已存在但键缺失表示用户主动清除 → nil)
         case hotkey(key: String, defaultValue: () -> ScrollHotkey?, path: ReferenceWritableKeyPath<Options, ScrollHotkey?>)
         /// 按钮绑定 blob (容错解码, 未知元素经 preservedUnknownBindings 往返保留)
@@ -50,10 +50,10 @@ enum OptionsSchema {
         Entry(group: .scroll, name: "dash", storage: .hotkey(key: OptionItem.Scroll.Dash, defaultValue: { OPTIONS_SCROLL_DEFAULT().dash }, path: \Options.scroll.dash)),
         Entry(group: .scroll, name: "toggle", storage: .hotkey(key: OptionItem.Scroll.Toggle, defaultValue: { OPTIONS_SCROLL_DEFAULT().toggle }, path: \Options.scroll.toggle)),
         Entry(group: .scroll, name: "block", storage: .hotkey(key: OptionItem.Scroll.Block, defaultValue: { OPTIONS_SCROLL_DEFAULT().block }, path: \Options.scroll.block)),
-        Entry(group: .scroll, name: "step", storage: .double(key: OptionItem.Scroll.Step, whenMissing: { OPTIONS_SCROLL_DEFAULT().step }, path: \Options.scroll.step)),
-        Entry(group: .scroll, name: "speed", storage: .double(key: OptionItem.Scroll.Speed, whenMissing: { OPTIONS_SCROLL_DEFAULT().speed }, path: \Options.scroll.speed)),
-        Entry(group: .scroll, name: "duration", storage: .double(key: OptionItem.Scroll.Duration, whenMissing: { OPTIONS_SCROLL_DEFAULT().duration }, path: \Options.scroll.duration)),
-        Entry(group: .scroll, name: "deadZone", storage: .double(key: OptionItem.Scroll.DeadZone, whenMissing: { OPTIONS_SCROLL_DEFAULT().deadZone }, path: \Options.scroll.deadZone)),
+        Entry(group: .scroll, name: "step", storage: .double(key: OptionItem.Scroll.Step, whenMissing: { OPTIONS_SCROLL_DEFAULT().step }, isValid: { $0.isFinite && $0 > 0 }, path: \Options.scroll.step)),
+        Entry(group: .scroll, name: "speed", storage: .double(key: OptionItem.Scroll.Speed, whenMissing: { OPTIONS_SCROLL_DEFAULT().speed }, isValid: { $0.isFinite && $0 > 0 }, path: \Options.scroll.speed)),
+        Entry(group: .scroll, name: "duration", storage: .double(key: OptionItem.Scroll.Duration, whenMissing: { OPTIONS_SCROLL_DEFAULT().duration }, isValid: { $0.isFinite && $0 > 0 }, path: \Options.scroll.duration)),
+        Entry(group: .scroll, name: "deadZone", storage: .double(key: OptionItem.Scroll.DeadZone, whenMissing: { OPTIONS_SCROLL_DEFAULT().deadZone }, isValid: { $0.isFinite && $0 >= 0 }, path: \Options.scroll.deadZone)),
         Entry(group: .scroll, name: "smoothSimTrackpad", storage: .bool(key: OptionItem.Scroll.SmoothSimTrackpad, whenMissing: false, path: \Options.scroll.smoothSimTrackpad)),
         Entry(group: .scroll, name: "smoothVertical", storage: .bool(key: OptionItem.Scroll.SmoothVertical, whenMissing: true, path: \Options.scroll.smoothVertical)),
         Entry(group: .scroll, name: "smoothHorizontal", storage: .bool(key: OptionItem.Scroll.SmoothHorizontal, whenMissing: true, path: \Options.scroll.smoothHorizontal)),

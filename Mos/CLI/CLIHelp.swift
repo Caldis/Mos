@@ -392,7 +392,7 @@ extension CLIOptionRegistry {
             return fresh[keyPath: path]
         case let .bool(_, _, path):
             return fresh[keyPath: path]
-        case let .double(_, _, path):
+        case let .double(_, _, _, path):
             return fresh[keyPath: path]
         case let .hotkey(_, _, path):
             guard let hotkey = fresh[keyPath: path], let canonical = canonicalJSON(of: hotkey) else { return NSNull() }
