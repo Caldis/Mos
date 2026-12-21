@@ -1,4 +1,3 @@
-import Script from "next/script";
 // Self-hosted fonts via Fontsource so CI/Pages builds never depend on live
 // Google Fonts CSS responses (which intermittently break Next.js Turbopack
 // next/font/google on extensionless /l/font?kit= URLs; vercel/next.js#99114).
@@ -207,24 +206,22 @@ export default function RootLayout({
           // JSON-LD should be static, machine-readable, and identical for bots & users.
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
+        <script
+          async
+          src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
+        />
+        <script
+          id="ga4"
+          dangerouslySetInnerHTML={{
+            __html: `window.dataLayer = window.dataLayer || [];function gtag(){dataLayer.push(arguments);}gtag('js', new Date());gtag('config', '${GA_ID}');`,
+          }}
+        />
         <noscript>
           <style>{`html.js .reveal{opacity:1!important;transform:none!important;filter:none!important}`}</style>
         </noscript>
       </head>
       <body className="antialiased">
         <Providers>{children}</Providers>
-        <Script
-          src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
-          strategy="afterInteractive"
-        />
-        <Script id="ga4" strategy="afterInteractive">
-          {`
-            window.dataLayer = window.dataLayer || [];
-            function gtag(){dataLayer.push(arguments);}
-            gtag('js', new Date());
-            gtag('config', '${GA_ID}');
-          `}
-        </Script>
       </body>
     </html>
   );
