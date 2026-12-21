@@ -1191,7 +1191,7 @@ class LogiDebugPanel: NSObject {
 
     @objc private func selfTestClicked() {
         #if DEBUG
-        LogiSelfTestWizard.shared.show()
+        LogiSelfTestWizard.shared.show(anchoredTo: window)
         #endif
     }
 

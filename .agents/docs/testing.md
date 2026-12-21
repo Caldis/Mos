@@ -111,13 +111,32 @@ python3 scripts/qa/mouse-input-qa.py stop "$qa_session"
 
 ## 真实设备测试
 
-真实 Logi 设备测试前必须先向用户确认设备已连接：
+Logitech HID++ 端到端验证按三层互补:
+
+1. 非交互实机硬件套件 (`scripts/qa/test-logi-device.sh`): 运行前先向用户确认设备已连接且期间不操作鼠标. 自动退出常规版 `Mos.app` 并在结束后恢复、仅跑 `DebugWithDevice` 实体设备类、阻断全跳过假绿, 覆盖拓扑、divert 回读、BLE 原生保护、`stop()` 硬件恢复、分应用静态 divert、录制模式恢复、多键差分 divert、DPI 与 SmartShift (`0x2111`/`0x2110`) 硬件往返
+2. 可选无人值守虚拟 HID 内核重放 (`MosTests/LogiVirtualHIDReplayTests`, 仅在修改 HID++ 或输入流水线后按需显式开启 `LOGI_VHID_REPLAY=1` / `scripts/qa/test-logi-device.sh --vhid`): 仅存在于 `MosTests/` 测试目标, 零代码进入生产版 `Mos.app`, 且默认 `xcodebuild test`、CI 与社区开发者环境无副作用秒级跳过. 显式开启时依赖 macOS 15+ 与 `com.apple.developer.hid.virtual.device` (本地 `MosDebug.local.xcconfig` 已具备, 无授权环境自动 `XCTSkip`), 通过 `CoreHID.HIDVirtualDevice` 发布纯 Vendor Page (`0xFF43`) 虚拟接收器, 不干扰桌面光标/窗口, 在真实内核 `IOHIDManager` / `IOHIDDeviceSetReport` / `IOHIDDeviceRegisterInputReportCallback` 链上重放单键与多键组合按下/松开报文. 注: macOS CoreHID 会把虚拟设备的 `kIOHIDTransportKey` 固定标为 `Virtual`, 无法替代真实蓝牙直连 (`Bluetooth Low Energy`) 物理开关验证
+3. 人工交互式物理按键验证 (`scripts/qa/test-logi-device.sh --interactive` 或 HID++ Debug 面板 `Self-Test…`): 自动串联四阶段全链路验证 — 前置 divert 写入与 `GetControlReporting` 硬件回读 (HID++ `bit0=1` 且 BLE 原生键 `bit0=0`), HID++ 物理按键按下/松开与下游 `LogiIntegrationBridge` / `InputProcessor` 无残留验证, BLE 原生标准键 (`Middle #2`, `Back #3`, `Forward #4`, 临时 `.defaultTap` 拦截防误触) 验证, 后置 divert 解除归零 (`bit0=0`) 回读与用户原绑定恢复. 紧凑浮动互动 HUD (`LogiSelfTestWizard`) 随状态实时更新并自动推进, 同时持续原子写入实时进度 JSON 到 `~/Library/Logs/Mos/hidpp-interactive-test-status.json` (`MOS_INTERACTIVE_TEST_STATUS_PATH` 可重定向) 供 agent 与测试脚本实时读取监控
 
 ```bash
+# 1. 默认非交互硬件套件
+scripts/qa/test-logi-device.sh
+
+# 2. 可选无人值守 CoreHID VHID 内核重放（修改 HID++ / 流水线后按需执行，默认 test 跳过）
+scripts/qa/test-logi-device.sh --vhid
+# 或等价环境变量入口：
+LOGI_VHID_REPLAY=1 TEST_RUNNER_LOGI_VHID_REPLAY=1 xcodebuild -scheme Debug -destination 'platform=macOS' test -only-testing:MosTests/LogiVirtualHIDReplayTests
+
+# 3. 交互式物理按键测试（自动弹出浮动 HUD 并持续刷新进度 JSON）
+scripts/qa/test-logi-device.sh --interactive
+
+# 仅跑单个测试类或用例
+scripts/qa/test-logi-device.sh --only LogiFeatureActionDeviceTests
+
+# 原始 xcodebuild 入口（与脚本等价，注意先手动退出常规版 Mos.app）
 LOGI_REAL_DEVICE=1 xcodebuild -scheme Debug -testPlan DebugWithDevice -destination 'platform=macOS' test
 ```
 
-不要把真实设备失败和普通单测失败混为一谈。先确认环境、设备连接、权限，再判断代码行为。
+不要把真实设备失败和普通单测失败混为一谈。先确认环境、设备连接、输入监听权限，再判断代码行为。
 
 ## 回归测试规则
 

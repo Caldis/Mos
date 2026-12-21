@@ -23,6 +23,11 @@
   },
   "testTargets" : [
     {
+      "selectedTests" : [
+        "LogiBridgeDeviceTests",
+        "LogiCenterDeviceIntegrationTests",
+        "LogiFeatureActionDeviceTests"
+      ],
       "target" : {
         "containerPath" : "container:Mos.xcodeproj",
         "identifier" : "62CD1674CBD9855CE2042C81",

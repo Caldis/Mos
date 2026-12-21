@@ -865,4 +865,204 @@ final class UILayoutSmokeTests: XCTestCase {
         XCTAssertTrue(customApp.buttons.binding.isEmpty)
         XCTAssertEqual(controller.tableView.numberOfRows, 0)
     }
+
+    func testLogiSelfTestWizardHUDLayout() throws {
+        func makeStep(
+            _ index: Int,
+            kind: InteractiveStepKind,
+            title: String,
+            channel: String,
+            cid: String,
+            mosCode: UInt16 = 0,
+            nativeButton: UInt16? = nil,
+            state: InteractiveStepState,
+            down: Bool = false,
+            up: Bool = false,
+            bridgeResult: String? = nil,
+            cleanRelease: Bool? = nil,
+            durationMs: Int? = nil,
+            note: String? = nil
+        ) -> InteractiveStepSnapshot {
+            InteractiveStepSnapshot(
+                index: index,
+                kind: kind,
+                title: title,
+                channel: channel,
+                cid: cid,
+                mosCode: mosCode,
+                nativeButton: nativeButton,
+                state: state,
+                downObserved: down,
+                upObserved: up,
+                bridgeResult: bridgeResult,
+                cleanRelease: cleanRelease,
+                durationMs: durationMs,
+                note: note
+            )
+        }
+
+        let autoSteps = [
+            makeStep(1, kind: .autoDivertVerify, title: LogiInteractiveCopy.autoDivertVerifyTitle, channel: "AUTO", cid: "--", state: .runningAuto),
+            makeStep(2, kind: .hidppButton, title: "Smart Shift", channel: "HID++", cid: "0x00C4", mosCode: 1001, state: .pending),
+            makeStep(3, kind: .nativeMouseButton, title: "Middle", channel: "Native #2", cid: "0x0052", mosCode: 1005, nativeButton: 2, state: .pending),
+            makeStep(4, kind: .nativeMouseButton, title: "Back", channel: "Native #3", cid: "0x0053", mosCode: 1006, nativeButton: 3, state: .pending),
+            makeStep(5, kind: .nativeMouseButton, title: "Forward", channel: "Native #4", cid: "0x0056", mosCode: 1007, nativeButton: 4, state: .pending),
+            makeStep(6, kind: .autoDivertRestore, title: LogiInteractiveCopy.autoDivertRestoreTitle, channel: "AUTO", cid: "--", state: .pending),
+        ]
+        let autoSnapshot = InteractiveSessionProgressSnapshot(
+            sessionId: "preview-auto",
+            status: .running,
+            deviceName: "MX Anywhere 3S",
+            connectionMode: "ble-direct",
+            currentStepIndex: 1,
+            totalSteps: 6,
+            passedCount: 0,
+            failedCount: 0,
+            skippedCount: 0,
+            promptText: LogiInteractiveCopy.autoDivertVerifyTitle,
+            liveFeedback: LogiInteractiveCopy.autoDivertVerifyFeedback(),
+            remainingSeconds: 10,
+            timeoutSeconds: 10,
+            lastObservedEvent: nil,
+            updatedAt: "2026-12-21T12:00:00.000+08:00",
+            steps: autoSteps
+        )
+
+        let waitingSteps = [
+            makeStep(1, kind: .autoDivertVerify, title: LogiInteractiveCopy.autoDivertVerifyTitle, channel: "AUTO", cid: "--", state: .passed, durationMs: 840, note: "HID++ bit0=1 · BLE Native bit0=0"),
+            makeStep(2, kind: .hidppButton, title: "Smart Shift", channel: "HID++", cid: "0x00C4", mosCode: 1001, state: .waitingDown),
+            makeStep(3, kind: .nativeMouseButton, title: "Middle", channel: "Native #2", cid: "0x0052", mosCode: 1005, nativeButton: 2, state: .pending),
+            makeStep(4, kind: .nativeMouseButton, title: "Back", channel: "Native #3", cid: "0x0053", mosCode: 1006, nativeButton: 3, state: .pending),
+            makeStep(5, kind: .nativeMouseButton, title: "Forward", channel: "Native #4", cid: "0x0056", mosCode: 1007, nativeButton: 4, state: .pending),
+            makeStep(6, kind: .autoDivertRestore, title: LogiInteractiveCopy.autoDivertRestoreTitle, channel: "AUTO", cid: "--", state: .pending),
+        ]
+        let waitingSnapshot = InteractiveSessionProgressSnapshot(
+            sessionId: "preview-waiting",
+            status: .running,
+            deviceName: "MX Anywhere 3S",
+            connectionMode: "ble-direct",
+            currentStepIndex: 2,
+            totalSteps: 6,
+            passedCount: 1,
+            failedCount: 0,
+            skippedCount: 0,
+            promptText: LogiInteractiveCopy.pressPrompt(button: "Smart Shift"),
+            liveFeedback: LogiInteractiveCopy.waitingFeedback(kind: .hidppButton),
+            remainingSeconds: 26,
+            timeoutSeconds: 30,
+            lastObservedEvent: nil,
+            updatedAt: "2026-12-21T12:00:02.000+08:00",
+            steps: waitingSteps
+        )
+
+        let pressedNativeSteps = [
+            makeStep(1, kind: .autoDivertVerify, title: LogiInteractiveCopy.autoDivertVerifyTitle, channel: "AUTO", cid: "--", state: .passed, durationMs: 840, note: "HID++ bit0=1 · BLE Native bit0=0"),
+            makeStep(2, kind: .hidppButton, title: "Smart Shift", channel: "HID++", cid: "0x00C4", mosCode: 1001, state: .passed, down: true, up: true, bridgeResult: "consumed", cleanRelease: true, durationMs: 128, note: "bridge:consumed · 无残留"),
+            makeStep(3, kind: .nativeMouseButton, title: "Middle", channel: "Native #2", cid: "0x0052", mosCode: 1005, nativeButton: 2, state: .passed, down: true, up: true, bridgeResult: "native-cgevent", cleanRelease: true, durationMs: 96, note: "Native CGEvent · 无残留"),
+            makeStep(4, kind: .nativeMouseButton, title: "Back", channel: "Native #3", cid: "0x0053", mosCode: 1006, nativeButton: 3, state: .pressedDown, down: true),
+            makeStep(5, kind: .nativeMouseButton, title: "Forward", channel: "Native #4", cid: "0x0056", mosCode: 1007, nativeButton: 4, state: .pending),
+            makeStep(6, kind: .autoDivertRestore, title: LogiInteractiveCopy.autoDivertRestoreTitle, channel: "AUTO", cid: "--", state: .pending),
+        ]
+        let pressedNativeSnapshot = InteractiveSessionProgressSnapshot(
+            sessionId: "preview-native",
+            status: .running,
+            deviceName: "MX Anywhere 3S",
+            connectionMode: "ble-direct",
+            currentStepIndex: 4,
+            totalSteps: 6,
+            passedCount: 3,
+            failedCount: 0,
+            skippedCount: 0,
+            promptText: LogiInteractiveCopy.pressedDownPrompt(button: "Back"),
+            liveFeedback: LogiInteractiveCopy.pressedDownPrompt(button: "Back"),
+            remainingSeconds: 18,
+            timeoutSeconds: 30,
+            lastObservedEvent: InteractiveObservedEvent(
+                channel: "Native #3",
+                cid: "0x0053",
+                mosCode: 1006,
+                nativeButton: 3,
+                name: "Back",
+                phase: "down",
+                bridgeResult: "intercepted",
+                timestamp: "2026-12-21T12:00:05.000+08:00"
+            ),
+            updatedAt: "2026-12-21T12:00:05.000+08:00",
+            steps: pressedNativeSteps
+        )
+
+        let partialSteps = [
+            makeStep(1, kind: .autoDivertVerify, title: LogiInteractiveCopy.autoDivertVerifyTitle, channel: "AUTO", cid: "--", state: .passed, durationMs: 840),
+            makeStep(2, kind: .hidppButton, title: "Smart Shift", channel: "HID++", cid: "0x00C4", mosCode: 1001, state: .passed, down: true, up: true, bridgeResult: "consumed", cleanRelease: true, durationMs: 116),
+            makeStep(3, kind: .nativeMouseButton, title: "Middle", channel: "Native #2", cid: "0x0052", mosCode: 1005, nativeButton: 2, state: .skipped, note: "skipped"),
+            makeStep(4, kind: .nativeMouseButton, title: "Back", channel: "Native #3", cid: "0x0053", mosCode: 1006, nativeButton: 3, state: .passed, down: true, up: true, bridgeResult: "native-cgevent", cleanRelease: true, durationMs: 92),
+            makeStep(5, kind: .nativeMouseButton, title: "Forward", channel: "Native #4", cid: "0x0056", mosCode: 1007, nativeButton: 4, state: .passed, down: true, up: true, bridgeResult: "native-cgevent", cleanRelease: true, durationMs: 88),
+            makeStep(6, kind: .autoDivertRestore, title: LogiInteractiveCopy.autoDivertRestoreTitle, channel: "AUTO", cid: "--", state: .passed, durationMs: 620),
+        ]
+        let partialSnapshot = InteractiveSessionProgressSnapshot(
+            sessionId: "preview-partial",
+            status: .partial,
+            deviceName: "MX Anywhere 3S",
+            connectionMode: "ble-direct",
+            currentStepIndex: 0,
+            totalSteps: 6,
+            passedCount: 5,
+            failedCount: 0,
+            skippedCount: 1,
+            promptText: LogiInteractiveCopy.completedPrompt(passed: 5, total: 6, skipped: 1, failed: 0),
+            liveFeedback: "",
+            remainingSeconds: 0,
+            timeoutSeconds: 30,
+            lastObservedEvent: nil,
+            updatedAt: "2026-12-21T12:00:08.000+08:00",
+            steps: partialSteps
+        )
+
+        let doneSteps = [
+            makeStep(1, kind: .autoDivertVerify, title: LogiInteractiveCopy.autoDivertVerifyTitle, channel: "AUTO", cid: "--", state: .passed, durationMs: 840),
+            makeStep(2, kind: .hidppButton, title: "Smart Shift", channel: "HID++", cid: "0x00C4", mosCode: 1001, state: .passed, down: true, up: true, bridgeResult: "consumed", cleanRelease: true, durationMs: 128),
+            makeStep(3, kind: .nativeMouseButton, title: "Middle", channel: "Native #2", cid: "0x0052", mosCode: 1005, nativeButton: 2, state: .passed, down: true, up: true, bridgeResult: "native-cgevent", cleanRelease: true, durationMs: 96),
+            makeStep(4, kind: .nativeMouseButton, title: "Back", channel: "Native #3", cid: "0x0053", mosCode: 1006, nativeButton: 3, state: .passed, down: true, up: true, bridgeResult: "native-cgevent", cleanRelease: true, durationMs: 91),
+            makeStep(5, kind: .nativeMouseButton, title: "Forward", channel: "Native #4", cid: "0x0056", mosCode: 1007, nativeButton: 4, state: .passed, down: true, up: true, bridgeResult: "native-cgevent", cleanRelease: true, durationMs: 85),
+            makeStep(6, kind: .autoDivertRestore, title: LogiInteractiveCopy.autoDivertRestoreTitle, channel: "AUTO", cid: "--", state: .passed, durationMs: 615),
+        ]
+        let doneSnapshot = InteractiveSessionProgressSnapshot(
+            sessionId: "preview-done",
+            status: .passed,
+            deviceName: "MX Anywhere 3S",
+            connectionMode: "ble-direct",
+            currentStepIndex: 0,
+            totalSteps: 6,
+            passedCount: 6,
+            failedCount: 0,
+            skippedCount: 0,
+            promptText: LogiInteractiveCopy.completedPrompt(passed: 6, total: 6, skipped: 0, failed: 0),
+            liveFeedback: "",
+            remainingSeconds: 0,
+            timeoutSeconds: 30,
+            lastObservedEvent: nil,
+            updatedAt: "2026-12-21T12:00:10.000+08:00",
+            steps: doneSteps
+        )
+
+        let cases: [(String, InteractiveSessionProgressSnapshot)] = [
+            ("logi-interactive-hud-auto", autoSnapshot),
+            ("logi-interactive-hud-waiting", waitingSnapshot),
+            ("logi-interactive-hud-native", pressedNativeSnapshot),
+            ("logi-interactive-hud-partial", partialSnapshot),
+            ("logi-interactive-hud-done", doneSnapshot),
+        ]
+
+        for (name, snap) in cases {
+            let view = LogiSelfTestWizard.makeContentViewForPreview(snapshot: snap)
+            let window = layoutInWindow(view, width: 356)
+            window.appearance = NSAppearance(named: .vibrantDark)
+            view.layoutSubtreeIfNeeded()
+            assertNoAmbiguity(in: view)
+            assertNoCollapsedText(in: view)
+            XCTAssertGreaterThan(view.frame.height, 260)
+            XCTAssertLessThan(view.frame.height, 480)
+            try writePNG(view, window: window, name: name)
+        }
+    }
 }

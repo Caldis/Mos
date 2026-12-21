@@ -22,10 +22,46 @@ class StatusItemManager: NSMenu, NSMenuDelegate {
         }
         // 设置图标/行为
         item.button?.image = #imageLiteral(resourceName: "AppStatusBarIcon")
+        #if DEBUG
+        if let button = item.button {
+            Self.attachDebugBadge(to: button)
+        }
+        #endif
         // 设置事件响应
         item.menu = self
         item.menu?.delegate = self
     }
+
+    #if DEBUG
+    private final class DebugBadgeDotView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    private static func attachDebugBadge(to button: NSStatusBarButton) {
+        let badgeID = NSUserInterfaceItemIdentifier("MosDebugStatusBadge")
+        guard !button.subviews.contains(where: { $0.identifier == badgeID }) else { return }
+
+        button.toolTip = "Mos Debug"
+        let dotSize: CGFloat = 5.5
+        let dot = DebugBadgeDotView()
+        dot.identifier = badgeID
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = dotSize / 2
+        dot.layer?.backgroundColor = NSColor(calibratedRed: 1.0, green: 0.58, blue: 0.0, alpha: 1.0).cgColor
+        dot.layer?.borderWidth = 0.75
+        dot.layer?.borderColor = NSColor(calibratedWhite: 0.0, alpha: 0.35).cgColor
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        button.addSubview(dot)
+
+        // Centered 16x16 icon's top-right shoulder (diagonally opposite Mos logo's bottom-left dot).
+        NSLayoutConstraint.activate([
+            dot.widthAnchor.constraint(equalToConstant: dotSize),
+            dot.heightAnchor.constraint(equalToConstant: dotSize),
+            dot.centerXAnchor.constraint(equalTo: button.centerXAnchor, constant: 7.5),
+            dot.centerYAnchor.constraint(equalTo: button.centerYAnchor, constant: -6.5),
+        ])
+    }
+    #endif
     
 }
 
