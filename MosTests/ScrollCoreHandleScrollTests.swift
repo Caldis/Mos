@@ -74,10 +74,14 @@ final class ScrollCoreHandleScrollTests: XCTestCase {
             Options.shared.scroll.speed = 3.0
             Options.shared.scroll.duration = 3.9
         }
+        ScrollUtils.shared.remoteSourceResolverForTests = nil
+        ScrollUtils.shared.resetRemoteSourceCacheForTests()
         resetTrackpadSampling()
     }
 
     override func tearDown() {
+        ScrollUtils.shared.remoteSourceResolverForTests = nil
+        ScrollUtils.shared.resetRemoteSourceCacheForTests()
         Options.shared.withReadingLockForTests {
             Options.shared.scroll = savedScroll
             Options.shared.scrollNormalizeTiming = savedNormalize
@@ -329,5 +333,107 @@ final class ScrollCoreHandleScrollTests: XCTestCase {
         // Even in unoptimized Debug (-Onone) on shared CI runners, steady-state handleScroll must stay well under 1.5 ms
         XCTAssertLessThan(p95, 1500.0,
                           "Upstream handleScroll p95 synchronous latency regressed: p50=\(String(format: "%.1f", p50))µs p95=\(String(format: "%.1f", p95))µs")
+    }
+
+    // MARK: - 9. Remote desktop source detection & skipping double-reversal
+
+    func testRemoteControlProcessClassificationCoversHelperExecutablesAndBundleIDs() {
+        XCTAssertTrue(
+            ScrollUtils.isRemoteControlProcess(
+                bundleIdentifier: "com.netease.uuremote",
+                executablePath: "/Applications/UURemote.app/Contents/MacOS/UURemote"
+            )
+        )
+        XCTAssertTrue(
+            ScrollUtils.isRemoteControlProcess(
+                bundleIdentifier: nil,
+                executablePath: "/Applications/UURemote.app/Contents/Helpers/UURemoteServer"
+            ),
+            "UURemoteServer helper process has nil bundleIdentifier and must still be matched via executable path"
+        )
+        XCTAssertTrue(
+            ScrollUtils.isRemoteControlProcess(
+                bundleIdentifier: nil,
+                executablePath: "/Applications/UURemote.app/Contents/MacOS/UURemoteDaemon"
+            )
+        )
+        XCTAssertTrue(
+            ScrollUtils.isRemoteControlProcess(
+                bundleIdentifier: nil,
+                executablePath: "/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/MacOS/ARDAgent"
+            )
+        )
+        XCTAssertTrue(
+            ScrollUtils.isRemoteControlProcess(
+                bundleIdentifier: "com.parsec.www",
+                executablePath: nil
+            )
+        )
+        XCTAssertFalse(
+            ScrollUtils.isRemoteControlProcess(
+                bundleIdentifier: "com.apple.Safari",
+                executablePath: "/Applications/Safari.app/Contents/MacOS/Safari"
+            )
+        )
+        XCTAssertFalse(
+            ScrollUtils.isRemoteControlProcess(
+                bundleIdentifier: nil,
+                executablePath: nil
+            )
+        )
+    }
+
+    func testDiscreteRemoteWheelEventSkipsDoubleReversalWhileLocalWheelStillReverses() {
+        Options.shared.withReadingLockForTests {
+            Options.shared.scroll.smooth = false
+            Options.shared.scroll.reverse = true
+            Options.shared.scroll.reverseVertical = true
+            Options.shared.scroll.reverseHorizontal = true
+        }
+        let remotePID: pid_t = 42424
+        ScrollUtils.shared.remoteSourceResolverForTests = { $0 == remotePID }
+        let h = makeHarness()
+
+        // Local physical mouse wheel (eventSourceUnixProcessID == 0) still reverses both axes
+        let localEvent = makeMouseWheelEvent(y: 4, x: -3)
+        resetTrackpadSampling()
+        let localResult = h.core.handleScroll(localEvent, route: .standard)
+        XCTAssertNotNil(localResult)
+        XCTAssertEqual(localEvent.getIntegerValueField(.scrollWheelEventDeltaAxis1), -4)
+        XCTAssertEqual(localEvent.getIntegerValueField(.scrollWheelEventDeltaAxis2), 3)
+
+        // Discrete wheel event injected by a remote desktop process must not be reversed again
+        let remoteEvent = makeMouseWheelEvent(y: 4, x: -3)
+        remoteEvent.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(remotePID))
+        remoteEvent.setDoubleValueField(.scrollWheelEventIsContinuous, value: 0.0)
+        resetTrackpadSampling()
+        let remoteResult = h.core.handleScroll(remoteEvent, route: .standard)
+        XCTAssertNotNil(remoteResult)
+        XCTAssertEqual(h.clock.startCount, 0)
+        XCTAssertEqual(remoteEvent.getIntegerValueField(.scrollWheelEventDeltaAxis1), 4)
+        XCTAssertEqual(remoteEvent.getIntegerValueField(.scrollWheelEventDeltaAxis2), -3)
+    }
+
+    func testContinuousRemoteWheelEventBypassesBothSmoothingAndReversal() {
+        Options.shared.withReadingLockForTests {
+            Options.shared.scroll.smooth = true
+            Options.shared.scroll.smoothVertical = true
+            Options.shared.scroll.reverse = true
+            Options.shared.scroll.reverseVertical = true
+        }
+        let remotePID: pid_t = 42425
+        ScrollUtils.shared.remoteSourceResolverForTests = { $0 == remotePID }
+        let h = makeHarness()
+
+        let remoteEvent = makeMouseWheelEvent(y: 5, x: -2)
+        remoteEvent.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(remotePID))
+        remoteEvent.setDoubleValueField(.scrollWheelEventIsContinuous, value: 1.0)
+        resetTrackpadSampling()
+
+        let result = h.core.handleScroll(remoteEvent, route: .standard)
+        XCTAssertNotNil(result, "Continuous remote scroll events must pass through untouched")
+        XCTAssertEqual(h.clock.startCount, 0, "Continuous remote scroll events must not start ScrollPoster")
+        XCTAssertEqual(remoteEvent.getIntegerValueField(.scrollWheelEventDeltaAxis1), 5)
+        XCTAssertEqual(remoteEvent.getIntegerValueField(.scrollWheelEventDeltaAxis2), -2)
     }
 }
