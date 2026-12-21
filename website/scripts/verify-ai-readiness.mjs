@@ -287,11 +287,14 @@ for (const expected of [
   "/kb/zh/",
   "/kb/en/cli/",
   "/kb/zh/cli/",
-  "/kb/en/faq.md",
-  "/kb/en/cli.md",
-  "/kb/llms.txt",
 ]) {
   assertIncludes(sitemapXml, expected, "sitemap KB coverage");
+}
+if (sitemapXml.includes("<loc>https://mos.caldis.me/kb/</loc>")) {
+  fail("sitemap.xml must not list noindex redirect page /kb/");
+}
+if (/\/kb\/[^<]+\.md<\/loc>/.test(sitemapXml)) {
+  fail("sitemap.xml must not duplicate KB .md mirrors (exposed via /kb/llms.txt)");
 }
 
 console.log("AI readiness static checks passed");

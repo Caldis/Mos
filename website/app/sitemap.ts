@@ -8,38 +8,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const siteOrigin = SITE_URL.toString().replace(/\/$/, "");
   const now = new Date();
 
-  // Knowledge Base: 两语言全部页面 (fumadocs source 为单一信源)
-  const kbEntries: MetadataRoute.Sitemap = [
-    {
-      url: `${siteOrigin}/kb/`,
+  // Knowledge Base: 两语言全部 HTML 页面 (fumadocs source 为单一信源)
+  // /kb/ 是 noindex 语言跳转页, .md 镜像与 /kb/llms.txt 由 llms.txt 暴露给 AI 爬虫, 均不放入传统 sitemap
+  const kbEntries: MetadataRoute.Sitemap = (["en", "zh"] as const).flatMap((lang) =>
+    source.getPages(lang).map((page) => ({
+      url: `${siteOrigin}${page.url}${page.url.endsWith("/") ? "" : "/"}`,
       lastModified: now,
       changeFrequency: "weekly" as const,
-      priority: 0.8,
-    },
-    ...(["en", "zh"] as const).flatMap((lang) =>
-      source.getPages(lang).flatMap((page) => [
-        {
-          url: `${siteOrigin}${page.url}${page.url.endsWith("/") ? "" : "/"}`,
-          lastModified: now,
-          changeFrequency: "weekly" as const,
-          priority: 0.7,
-        },
-        // gen-kb-md.mjs 在 build 时为每页产出的 Markdown 镜像
-        {
-          url: `${siteOrigin}${page.url.replace(/\/$/, "")}.md`,
-          lastModified: now,
-          changeFrequency: "weekly" as const,
-          priority: 0.5,
-        },
-      ]),
-    ),
-    {
-      url: `${siteOrigin}/kb/llms.txt`,
-      lastModified: now,
-      changeFrequency: "weekly" as const,
-      priority: 0.6,
-    },
-  ];
+      priority: page.url === `/kb/${lang}` ? 0.8 : 0.7,
+    })),
+  );
 
   return [
     ...kbEntries,
