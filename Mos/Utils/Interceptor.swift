@@ -17,9 +17,69 @@ final class Interceptor {
         return history.filter { $0 > windowStart }.count >= autoRestartLimit
     }
 
+    /// Serializes tap enable/disable/invalidation across the owner run loop and
+    /// `InputPermissionMonitor`'s background `permission-scheduler` queue so
+    /// concurrent `release` and `stop`/`deinit` cannot race into `SLEventTapEnable`.
+    final class TapResources {
+        private let lock = NSLock()
+        let tap: CFMachPort
+        let source: CFRunLoopSource
+        private let ownerRunLoop: CFRunLoop?
+        private var isInvalidated = false
+
+        init(tap: CFMachPort, source: CFRunLoopSource, ownerRunLoop: CFRunLoop?) {
+            self.tap = tap
+            self.source = source
+            self.ownerRunLoop = ownerRunLoop
+        }
+
+        func activate() {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !isInvalidated, CFMachPortIsValid(tap) else { return }
+            CFRunLoopAddSource(ownerRunLoop, source, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+        }
+
+        func pause() {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !isInvalidated, CFMachPortIsValid(tap) else { return }
+            CGEvent.tapEnable(tap: tap, enable: false)
+        }
+
+        func isEnabled() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !isInvalidated, CFMachPortIsValid(tap) else { return false }
+            return CGEvent.tapIsEnabled(tap: tap)
+        }
+
+        var isValid: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return !isInvalidated && CFMachPortIsValid(tap)
+        }
+
+        func teardown() {
+            lock.lock()
+            guard !isInvalidated else {
+                lock.unlock()
+                return
+            }
+            isInvalidated = true
+            if CFMachPortIsValid(tap) {
+                CGEvent.tapEnable(tap: tap, enable: false)
+                CFMachPortInvalidate(tap)
+            }
+            CFRunLoopRemoveSource(ownerRunLoop, source, .commonModes)
+            CFRunLoopSourceInvalidate(source)
+            lock.unlock()
+        }
+    }
+
     private var registration: UUID?
-    private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
+    private var resources: TapResources?
     private let ownerRunLoop = CFRunLoopGetCurrent()
     typealias Handler = (CGEventTapProxy, CGEventType, CGEvent, UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>?
     private let handler: Handler
@@ -27,8 +87,8 @@ final class Interceptor {
     var onRestart: (() -> Void)?
     var shouldRestart: (() -> Bool)?
 
-    var eventTapRef: CFMachPort? { tap }
-    var runLoopSourceRef: CFRunLoopSource? { source }
+    var eventTapRef: CFMachPort? { resources?.tap }
+    var runLoopSourceRef: CFRunLoopSource? { resources?.source }
 
     enum InterceptorError: Error {
         case eventTapCreationFailed
@@ -51,12 +111,11 @@ final class Interceptor {
             throw InterceptorError.eventTapCreationFailed
         }
         CGEvent.tapEnable(tap: created, enable: false)
-        tap = created
         guard let createdSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0) else {
             CFMachPortInvalidate(created)
             throw InterceptorError.eventTapCreationFailed
         }
-        source = createdSource
+        resources = TapResources(tap: created, source: createdSource, ownerRunLoop: ownerRunLoop)
         try start()
     }
 
@@ -64,21 +123,18 @@ final class Interceptor {
 
     func start() throws {
         keeper?.invalidate()
-        guard let tap = tap, let source = source, CFMachPortIsValid(tap) else {
+        guard let resources = resources, resources.isValid else {
             throw InterceptorError.eventTapEnableFailed
         }
         if let id = registration { gate.remove(id) }
         registration = nil
         // Registration and enable share the lease lock with revocation.
         registration = gate.register(activate: {
-            CFRunLoopAddSource(ownerRunLoop, source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
+            resources.activate()
         }, release: {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-            CFRunLoopSourceInvalidate(source)
+            resources.teardown()
         })
-        guard registration != nil, gate.isAuthorized, CFMachPortIsValid(tap) else {
+        guard registration != nil, gate.isAuthorized, resources.isValid else {
             throw InterceptorError.eventTapEnableFailed
         }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
@@ -100,31 +156,23 @@ final class Interceptor {
         keeper = nil
         if let id = registration { gate.remove(id) }
         registration = nil
-        if let tap = tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-        }
-        if let source = source {
-            CFRunLoopRemoveSource(ownerRunLoop, source, .commonModes)
-            CFRunLoopSourceInvalidate(source)
-        }
-        source = nil
-        tap = nil
+        resources?.teardown()
+        resources = nil
     }
 
     func pause() {
         keeper?.invalidate()
         keeper = nil
-        if let tap = tap { CGEvent.tapEnable(tap: tap, enable: false) }
+        resources?.pause()
     }
 
     func isRunning() -> Bool {
-        guard let tap = tap, CFMachPortIsValid(tap) else { return false }
-        return gate.isAuthorized && CGEvent.tapIsEnabled(tap: tap)
+        guard let resources = resources else { return false }
+        return gate.isAuthorized && resources.isEnabled()
     }
 
     func restart() {
-        guard gate.isAuthorized, let tap = tap, CFMachPortIsValid(tap) else {
+        guard gate.isAuthorized, let resources = resources, resources.isValid else {
             stop()
             onRestart?()
             return
