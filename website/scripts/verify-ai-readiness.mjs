@@ -166,8 +166,6 @@ for (const page of [
 
 for (const expected of [
   "Content-Signal: search=yes, ai-input=yes, ai-train=no",
-  "User-agent: CCBot",
-  "User-agent: ByteSpider",
   "Schemamap: https://mos.caldis.me/schema-map.xml",
 ]) {
   assertIncludes(robots, expected, "robots.txt");

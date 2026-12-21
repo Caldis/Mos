@@ -11,11 +11,5 @@ Allow: /
 User-agent: PerplexityBot
 Allow: /
 
-User-agent: CCBot
-Disallow: /
-
-User-agent: ByteSpider
-Disallow: /
-
 Sitemap: https://mos.caldis.me/sitemap.xml
 Schemamap: https://mos.caldis.me/schema-map.xml
