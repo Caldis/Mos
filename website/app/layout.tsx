@@ -206,6 +206,7 @@ export default function RootLayout({
           // JSON-LD should be static, machine-readable, and identical for bots & users.
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
+        <meta name="msvalidate.01" content="E182B038499CB421D9CADCAAED0DBE28" />
         <script
           async
           src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
