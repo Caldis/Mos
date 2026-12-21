@@ -31,12 +31,14 @@ jobs:
     outputs:
       appcast_sha256: ${{ steps.appcast.outputs.sha256 }}
       appcast_url: ${{ steps.appcast.outputs.url }}
+      indexnow_urls: ${{ steps.indexnow.outputs.urls }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           ref: master
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v6
@@ -52,8 +54,8 @@ jobs:
         run: npm ci
         working-directory: website
 
-      - name: Test release notes and appcast generation
-        run: npm run test:appcast
+      - name: Test release notes, appcast, and IndexNow scripts
+        run: npm run test:appcast && npm run test:indexnow
         working-directory: website
 
       - name: Build website artifact
@@ -69,6 +71,20 @@ jobs:
           # Authenticated build-time fetch of the latest release (5000/hr) so the
           # version number is baked into the static page; see app/page.tsx.
           GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Compute changed URLs for IndexNow
+        id: indexnow
+        run: |
+          curl --silent --show-error --location --max-time 15 "https://mos.caldis.me/sitemap.xml" -o "$RUNNER_TEMP/prev-sitemap.xml" || true
+          URLS="$(node website/scripts/indexnow-notify.mjs \
+            --compute-only \
+            --prev-sitemap "$RUNNER_TEMP/prev-sitemap.xml" \
+            --next-sitemap website/out/sitemap.xml \
+            --before "${{ github.event.before }}" \
+            --after "${{ github.sha }}" \
+            --event "${{ github.event_name }}")"
+          echo "urls=$URLS" >> "$GITHUB_OUTPUT"
+          echo "IndexNow changed URLs: $URLS"
 
       - name: Record the validated appcast checksum
         id: appcast
@@ -111,3 +127,44 @@ jobs:
           done
           echo "::error::Public appcast differs from the validated Pages artifact"
           exit 1
+
+      - name: Notify IndexNow of changed URLs
+        continue-on-error: true
+        env:
+          INDEXNOW_URLS: ${{ needs.build.outputs.indexnow_urls }}
+          INDEXNOW_KEY: "36395c93f1f9441089fd8d37b0935dbe"
+        run: |
+          set -euo pipefail
+          if [[ -z "${INDEXNOW_URLS}" || "${INDEXNOW_URLS}" == "[]" ]]; then
+            echo "No added, updated, or deleted page URLs to submit to IndexNow."
+            exit 0
+          fi
+          KEY_URL="https://mos.caldis.me/${INDEXNOW_KEY}.txt"
+          KEY_CONTENT="$(curl --fail --silent --show-error --location --max-time 15 "${KEY_URL}?deployment=${GITHUB_RUN_ID}")"
+          if [[ "${KEY_CONTENT}" != "${INDEXNOW_KEY}" ]]; then
+            echo "::warning::IndexNow key file verification failed at ${KEY_URL}"
+            exit 1
+          fi
+          PAYLOAD="$(python3 -c '
+          import json, os
+          key = os.environ["INDEXNOW_KEY"]
+          print(json.dumps({
+              "host": "mos.caldis.me",
+              "key": key,
+              "keyLocation": f"https://mos.caldis.me/{key}.txt",
+              "urlList": json.loads(os.environ["INDEXNOW_URLS"]),
+          }))
+          ')"
+          HTTP_STATUS="$(curl --silent --show-error --max-time 20 \
+            -o "$RUNNER_TEMP/indexnow-response.txt" \
+            -w "%{http_code}" \
+            -X POST "https://api.indexnow.org/indexnow" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            -d "${PAYLOAD}")"
+          echo "IndexNow POST -> HTTP ${HTTP_STATUS}"
+          cat "$RUNNER_TEMP/indexnow-response.txt" || true
+          echo ""
+          if [[ "${HTTP_STATUS}" != "200" && "${HTTP_STATUS}" != "202" ]]; then
+            echo "::warning::IndexNow returned unexpected HTTP ${HTTP_STATUS}"
+            exit 1
+          fi
