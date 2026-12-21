@@ -2568,7 +2568,7 @@ Remove Mos from the list first, and then re-add Mos to authorize. (You can also 
         <!--Scroll Reverse Detail Settings Popover View Controller-->
         <scene sceneID="Bqh-wS-uAC">
             <objects>
-                <viewController id="LBo-ML-z89" customClass="ScrollReverseDetailSettingsPopoverViewController" customModule="Mos" customModuleProvider="target" sceneMemberID="viewController">
+                <viewController storyboardIdentifier="reverseDetails" id="LBo-ML-z89" customClass="ScrollReverseDetailSettingsPopoverViewController" customModule="Mos" customModuleProvider="target" sceneMemberID="viewController">
                     <view key="view" id="WvQ-ub-c9c">
                         <rect key="frame" x="0.0" y="0.0" width="215" height="78"/>
                         <autoresizingMask key="autoresizingMask"/>
@@ -2606,6 +2606,7 @@ Remove Mos from the list first, and then re-add Mos to authorize. (You can also 
                     </view>
                     <connections>
                         <outlet property="horizontalReverseCheckBox" destination="8a7-bc-h9m" id="ZdF-VD-uUu"/>
+                        <outlet property="horizontalBottom" destination="JYp-3Y-gsM" id="LMp-Ex-Rv9"/>
                         <outlet property="verticalReverseCheckBox" destination="TFF-pD-Z2q" id="PdB-uz-mY2"/>
                     </connections>
                 </viewController>

@@ -13,6 +13,7 @@ final class CLIRegistryRoundTripTests: XCTestCase {
         OptionItem.General.OptionsExist,
         OptionItem.General.SchemaVersion,
         OptionItem.General.HideStatusItem,
+        OptionItem.General.ReverseLocalMouseOnly,
         OptionItem.Update.CheckOnAppStart,
         OptionItem.Update.IncludingBetaVersion,
         OptionItem.Scroll.Smooth, OptionItem.Scroll.Reverse,
@@ -52,6 +53,16 @@ final class CLIRegistryRoundTripTests: XCTestCase {
             fatalError()
         }
         return setting
+    }
+
+    func testLocalMouseReversalIsOptInAndGlobal() throws {
+        UserDefaults.standard.removeObject(forKey: OptionItem.General.ReverseLocalMouseOnly)
+        let key = "general.reverseLocalMouseOnly"
+        let entry = try XCTUnwrap(CLIOptionRegistry.globalSetting(named: key))
+        XCTAssertNil(CLIOptionRegistry.appSetting(named: key))
+        XCTAssertEqual(store.readValue(for: entry) as? Bool, false)
+        XCTAssertNil(store.writeValue(true, for: entry))
+        XCTAssertEqual(store.readValue(for: entry) as? Bool, true)
     }
 
     /// 每个可离线写入的全局条目: 写非默认值 → 读回一致
