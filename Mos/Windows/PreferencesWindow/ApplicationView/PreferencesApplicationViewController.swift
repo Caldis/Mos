@@ -463,7 +463,8 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
                 let cell = makeOrReuseActionButtonCell(
                     in: tableView,
                     identifier: tableColumnIdentifier,
-                    imageName: "SF.button.horizontal.top.press"
+                    imageName: "SF.button.horizontal.top.press",
+                    verticalOpticalOffset: -1.5
                 )
                 if let button = cell.subviews.first as? NSButton {
                     button.tag = row
@@ -486,7 +487,8 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
     private func makeOrReuseActionButtonCell(
         in tableView: NSTableView,
         identifier: NSUserInterfaceItemIdentifier,
-        imageName: String
+        imageName: String,
+        verticalOpticalOffset: CGFloat = 0
     ) -> NSTableCellView {
         if let existing = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView {
             return existing
@@ -508,7 +510,7 @@ extension PreferencesApplicationViewController: NSTableViewDelegate, NSTableView
             button.widthAnchor.constraint(equalToConstant: 39),
             button.heightAnchor.constraint(equalToConstant: 22),
             button.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
-            button.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            button.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: verticalOpticalOffset),
         ])
         return cell
     }

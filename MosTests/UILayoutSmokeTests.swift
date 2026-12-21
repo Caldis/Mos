@@ -631,22 +631,27 @@ final class UILayoutSmokeTests: XCTestCase {
             Options.shared.buttons.binding = sampleGlobal
         }
 
-        let cases: [(name: String, mode: ButtonAppPolicyMode, bindings: [ButtonBinding])] = [
-            ("app-buttons-popover-inherit", .inherit, []),
-            ("app-buttons-popover-custom", .custom, [
+        let cases: [(name: String, mode: ButtonAppPolicyMode, globalBindings: [ButtonBinding], appBindings: [ButtonBinding], expectCenteredEmpty: Bool)] = [
+            ("app-buttons-popover-inherit", .inherit, sampleGlobal, [], false),
+            ("app-buttons-popover-inherit-empty", .inherit, [], [], true),
+            ("app-buttons-popover-custom", .custom, sampleGlobal, [
                 ButtonBinding(
                     triggerEvent: RecordedEvent(type: .mouse, code: 3, modifiers: 0, deviceFilter: nil),
                     systemShortcutName: "custom::8:1048576",
                     isEnabled: true
                 ),
-            ]),
-            ("app-buttons-popover-disabled", .disabled, sampleGlobal),
+            ], false),
+            ("app-buttons-popover-custom-empty", .custom, sampleGlobal, [], false),
+            ("app-buttons-popover-disabled", .disabled, sampleGlobal, sampleGlobal, true),
         ]
 
         for entry in cases {
+            Options.shared.withReadingLockForTests {
+                Options.shared.buttons.binding = entry.globalBindings
+            }
             let app = Application(
                 path: "/Applications/Xcode.app",
-                buttons: OPTIONS_BUTTONS_DEFAULT(binding: entry.bindings),
+                buttons: OPTIONS_BUTTONS_DEFAULT(binding: entry.appBindings),
                 buttonMode: entry.mode
             )
             app.displayName = "Xcode"
@@ -661,6 +666,23 @@ final class UILayoutSmokeTests: XCTestCase {
             XCTAssert((360...460).contains(height), "\(entry.name) height \(height) out of sane range")
             assertNoAmbiguity(in: view)
             assertNoCollapsedText(in: view)
+            if let buttonsVC = controller.currentContentViewController, !buttonsVC.tableEmpty.isHidden {
+                let emptyMidY = buttonsVC.tableEmpty.convert(buttonsVC.tableEmpty.bounds, to: buttonsVC.view).midY
+                let contentMidY = buttonsVC.view.bounds.midY
+                if entry.expectCenteredEmpty {
+                    XCTAssertLessThanOrEqual(
+                        abs(emptyMidY - contentMidY),
+                        1.0,
+                        "\(entry.name): read-only empty state must be vertically centered in embedded content area (emptyMidY=\(emptyMidY), contentMidY=\(contentMidY))"
+                    )
+                } else {
+                    XCTAssertGreaterThan(
+                        emptyMidY,
+                        contentMidY + 20.0,
+                        "\(entry.name): editable empty state with createButton must sit above vertical center (emptyMidY=\(emptyMidY), contentMidY=\(contentMidY))"
+                    )
+                }
+            }
             try writePNG(view, window: window, name: entry.name)
         }
     }

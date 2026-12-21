@@ -31,6 +31,8 @@ class PreferencesButtonsViewController: NSViewController, ButtonOptionsContextPr
     private var pendingRecordedCommitAction: (() -> Void)?
     private weak var emptyTitleLabel: NSTextField?
     private weak var emptySubtitleLabel: NSTextField?
+    private var tableEmptyTopConstraint: NSLayoutConstraint?
+    private var tableEmptyCenterYConstraint: NSLayoutConstraint?
     private var defaultEmptyTitle: String = ""
     private var defaultEmptySubtitle: String = ""
     private lazy var rowContextMenu: NSMenu = {
@@ -79,6 +81,7 @@ class PreferencesButtonsViewController: NSViewController, ButtonOptionsContextPr
         super.viewDidLoad()
         // 缓存空态标题/副标题的原始 Storyboard 本地化文案, 供全局与自定义空态恢复
         captureEmptyStateLabels()
+        captureEmptyStateConstraints()
         // 设置代理与右键菜单
         recorder.delegate = self
         tableView.delegate = self
@@ -246,6 +249,26 @@ extension PreferencesButtonsViewController {
             emptySubtitleLabel = labels[1]
             defaultEmptyTitle = labels[0].stringValue
             defaultEmptySubtitle = labels[1].stringValue
+        }
+    }
+
+    private func captureEmptyStateConstraints() {
+        tableEmptyTopConstraint = view.constraints.first { constraint in
+            (constraint.firstItem === tableEmpty && constraint.firstAttribute == .top)
+                || (constraint.secondItem === tableEmpty && constraint.secondAttribute == .top)
+        }
+        tableEmptyCenterYConstraint = tableEmpty.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+    }
+
+    private func updateEmptyStateVerticalAlignment(centered: Bool) {
+        guard let topConstraint = tableEmptyTopConstraint,
+              let centerYConstraint = tableEmptyCenterYConstraint else { return }
+        if centered {
+            topConstraint.isActive = false
+            centerYConstraint.isActive = true
+        } else {
+            centerYConstraint.isActive = false
+            topConstraint.isActive = true
         }
     }
 
@@ -452,10 +475,12 @@ extension PreferencesButtonsViewController: NSTableViewDelegate, NSTableViewData
     func toggleNoDataHint() {
         let hasData = !buttonBindings.isEmpty
         let canEdit = canEditButtonBindings()
-        updateViewVisibility(view: createButton, visible: !hasData && canEdit)
+        let showsCreateButton = !hasData && canEdit
+        updateViewVisibility(view: createButton, visible: showsCreateButton)
         updateViewVisibility(view: tableEmpty, visible: !hasData)
         updateViewVisibility(view: tableHead, visible: hasData)
         updateViewVisibility(view: tableFoot, visible: hasData)
+        updateEmptyStateVerticalAlignment(centered: !hasData && !showsCreateButton)
     }
     private func updateViewVisibility(view: NSView, visible: Bool) {
         view.isHidden = !visible
