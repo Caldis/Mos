@@ -126,11 +126,41 @@ class LogiDeviceSession {
     private var reportBufferPtr: UnsafeMutablePointer<UInt8>?
     private static let reportBufferSize = 64
 
-    // MARK: - Async Discovery
-    private var pendingDiscovery: [UInt16: (UInt8?) -> Void] = [:]
+    // MARK: - Async Discovery (strictly serialized FIFO; IRoot.getFeature responses do not echo featureId)
+    private struct PendingDiscoveryRequest {
+        let featureId: UInt16
+        var callbacks: [(UInt8?) -> Void]
+    }
+    private var activeDiscovery: PendingDiscoveryRequest?
+    private var queuedDiscoveries: [PendingDiscoveryRequest] = []
+    private var isCompletingDiscovery: Bool = false
+    private var hasPendingDiscovery: Bool {
+        activeDiscovery != nil || !queuedDiscoveries.isEmpty
+    }
     private var discoveryTimer: Timer?
     private static let discoveryTimeout: TimeInterval = 5.0
     private var pendingCacheValidation: UInt8? = nil  // 等待 ping 响应验证缓存
+
+    #if DEBUG
+    struct DebugDPIProbeResult {
+        let supported: Bool
+        let currentDPI: UInt16
+        let steps: [UInt16]
+        let stepSize: UInt16
+    }
+    struct DebugSmartShiftProbeResult {
+        let supported: Bool
+        let enhanced: Bool
+        let mode: UInt8   // 1 = freewheel, 2 = ratchet, 0 = unknown
+    }
+    private var pendingDebugDPIListProbe: (featureIndex: UInt8, completion: (DebugDPIProbeResult) -> Void)?
+    private var pendingDebugDPIReadProbe: (featureIndex: UInt8, completion: (DebugDPIProbeResult) -> Void)?
+    private var pendingDebugDPISetProbe: (featureIndex: UInt8, targetDPI: UInt16, completion: (Bool) -> Void)?
+    private var debugDPIProbeTimer: Timer?
+    private var pendingDebugSmartShiftReadProbe: (featureIndex: UInt8, enhanced: Bool, completion: (DebugSmartShiftProbeResult) -> Void)?
+    private var pendingDebugSmartShiftSetProbe: (featureIndex: UInt8, enhanced: Bool, targetMode: UInt8, completion: (Bool) -> Void)?
+    private var debugSmartShiftProbeTimer: Timer?
+    #endif
 
     // MARK: - Query Timeouts (防止 Bolt receiver 上 HID++ 响应丢包 / 错误导致 query 链路卡死)
     private var controlInfoQueryTimer: Timer?
@@ -155,8 +185,12 @@ class LogiDeviceSession {
         // 按键按下/抬起状态跟踪: 必须按 slot 独立, 否则同型号两只鼠标 (CID 相同) 的
         // 交错报文会互相污染 press/release delta.
         var buttonStateTracker = LogiButtonStateTracker()
+        enum PendingSmartShiftToggle {
+            case legacy(featureIndex: UInt8)    // 0x2110: fn0 get -> fn1 set [mode]
+            case enhanced(featureIndex: UInt8)  // 0x2111: fn1 get -> fn2 set [mode, 0, 0]
+        }
         // Logi 硬件动作异步状态与 DPI 档位缓存: 按 slot 隔离, 避免接收器两只鼠标互相覆写
-        var pendingSmartShiftToggle: UInt8? = nil
+        var pendingSmartShiftToggle: PendingSmartShiftToggle? = nil
         var pendingDPICycle: (featureIndex: UInt8, direction: Direction)? = nil
         var pendingDPIListQuery: (featureIndex: UInt8, direction: Direction)? = nil
         var currentDPI: UInt16 = 0
@@ -307,27 +341,75 @@ class LogiDeviceSession {
     internal static var featureCacheKeyForTests: String { return featureCacheKey }
     #endif
 
+    /// Validates HID++ 2.0 feature index bijection: index 0 is reserved for IRoot, and every
+    /// non-zero feature index maps to at most one feature ID. Returns nil on corrupted maps
+    /// (e.g. duplicate indices caused by legacy concurrent discovery races) so callers purge and rediscover.
+    private static func sanitizeFeatureIndexMap(_ map: [UInt16: UInt8]) -> [UInt16: UInt8]? {
+        var seenIndices: Set<UInt8> = []
+        for (_, idx) in map {
+            guard idx != 0 else { return nil }
+            guard seenIndices.insert(idx).inserted else { return nil }
+        }
+        return map
+    }
+
+    #if DEBUG
+    internal static func sanitizeFeatureIndexMapForTests(_ map: [UInt16: UInt8]) -> [UInt16: UInt8]? {
+        return sanitizeFeatureIndexMap(map)
+    }
+    #endif
+
     private static func loadCachedFeatureIndex(for productId: UInt16) -> [UInt16: UInt8]? {
         guard let data = UserDefaults.standard.data(forKey: featureCacheKey),
-              let cache = try? JSONDecoder().decode([UInt16: [UInt16: UInt8]].self, from: data) else { return nil }
-        return cache[productId]
+              var cache = try? JSONDecoder().decode([UInt16: [UInt16: UInt8]].self, from: data),
+              let raw = cache[productId] else { return nil }
+        if let clean = sanitizeFeatureIndexMap(raw) {
+            return clean
+        }
+        // Auto-heal corrupted cache entry so future sessions rediscover cleanly.
+        cache.removeValue(forKey: productId)
+        if let updated = try? JSONEncoder().encode(cache) {
+            UserDefaults.standard.set(updated, forKey: featureCacheKey)
+        }
+        LogiDebugPanel.log("[LogitechHID] Discarded corrupted feature cache for PID 0x\(String(format: "%04X", productId)) (duplicate or zero feature index)")
+        return nil
     }
 
     private static func saveCachedFeatureIndex(for productId: UInt16, featureMap: [UInt16: UInt8]) {
+        guard let cleanMap = sanitizeFeatureIndexMap(featureMap) else { return }
         var cache: [UInt16: [UInt16: UInt8]] = [:]
         if let data = UserDefaults.standard.data(forKey: featureCacheKey),
            let existing = try? JSONDecoder().decode([UInt16: [UInt16: UInt8]].self, from: data) {
             cache = existing
         }
-        cache[productId] = featureMap
+        cache[productId] = cleanMap
         if let data = try? JSONEncoder().encode(cache) {
             UserDefaults.standard.set(data, forKey: featureCacheKey)
+        }
+    }
+
+    /// Records a live IRoot.getFeature discovery result while preserving 1-to-1 bijection
+    /// (evicting any stale feature ID that previously held the same index).
+    private func recordDiscoveredFeature(_ featureId: UInt16, at index: UInt8, persistCache: Bool) {
+        guard index != 0 else { return }
+        var updated = featureIndex
+        for (existingId, existingIdx) in updated where existingIdx == index && existingId != featureId {
+            updated.removeValue(forKey: existingId)
+        }
+        updated[featureId] = index
+        featureIndex = updated
+        // Receiver USB PIDs (e.g. 0xC548) host multiple heterogeneous paired devices across slots 1..6
+        // and never read from PID cache; persist only for direct-connected devices.
+        if persistCache && connectionMode != .receiver {
+            Self.saveCachedFeatureIndex(for: deviceInfo.productId, featureMap: updated)
         }
     }
 
     // MARK: - HID++ Constants
     private static let featureIRoot: UInt16 = 0x0000
     private static let featureReprogV4: UInt16 = 0x1B04
+    private static let featureSmartShift: UInt16 = 0x2110
+    private static let featureAdjustableDPI: UInt16 = 0x2201
     private static let featureHiResWheel: UInt16 = 0x2121
     private static let featureThumbWheel: UInt16 = 0x2150
     private static let featurePointerSpeed: UInt16 = 0x2205
@@ -967,6 +1049,10 @@ class LogiDeviceSession {
     var debugReprogInitComplete: Bool { reprogInitComplete }
     var debugHandshakeComplete: Bool { handshakeComplete }
     var debugDiscoveryInFlight: Bool { discoveryInFlight }
+    var debugActiveButtonCount: Int { buttonStateTracker.activeCIDs.count }
+    var debugCurrentDPI: UInt16 { currentDPI }
+    var debugDPISteps: [UInt16] { dpiSteps }
+    var debugDPIStepSize: UInt16 { dpiStepSize }
     var debugIsReceiver: Bool { connectionMode == .receiver }
     var debugCurrentReceiverTargetIsConnected: Bool { currentReceiverTargetIsConnected }
     var debugDeviceIndex: UInt8 { deviceIndex }
@@ -1184,13 +1270,15 @@ class LogiDeviceSession {
         receiverOptionalProbedSlots.removeAll()
         receiverTakeoverDebounce.values.forEach { $0.cancel() }
         receiverTakeoverDebounce.removeAll()
-        discoveryTimer?.invalidate()
-        discoveryTimer = nil
+        clearPendingDiscoveries()
+        #if DEBUG
+        cancelDebugDPIProbes()
+        cancelDebugSmartShiftProbes()
+        #endif
         controlInfoQueryTimer?.invalidate()
         controlInfoQueryTimer = nil
         reportingQueryTimer?.invalidate()
         reportingQueryTimer = nil
-        pendingDiscovery.removeAll()
         cancelDivertReassertion()
         cancelPrimaryUndivertRetries()
         cancelBLEStandardUndivertGuard()
@@ -1232,6 +1320,9 @@ class LogiDeviceSession {
     /// Receiver: TODO - 可能需要不同格式, 待 Bolt/Unifying 测试后实现
     @discardableResult
     private func sendRequest(featureIndex: UInt8, functionId: UInt8, params: [UInt8] = []) -> Bool {
+        #if DEBUG
+        assert(functionId <= 0x0F, "HID++ 2.0 functionId must be a 4-bit value 0...15 (got 0x\(String(format: "%02X", functionId)))")
+        #endif
         var report: [UInt8]
         let result: IOReturn
 
@@ -1327,10 +1418,8 @@ class LogiDeviceSession {
                 self.receiverSlotDiscoveryDidFinish(didDivert: false)
                 return
             }
-            self.featureIndex[Self.featureReprogV4] = index
+            self.recordDiscoveredFeature(Self.featureReprogV4, at: index, persistCache: true)
             LogiDebugPanel.log("\(tag) REPROG_CONTROLS_V4 at index \(String(format: "0x%02X", index))")
-            // 缓存 feature index
-            Self.saveCachedFeatureIndex(for: self.deviceInfo.productId, featureMap: self.featureIndex)
             self.sendGetControlCount(featureIndex: index)
         }
     }
@@ -1383,19 +1472,65 @@ class LogiDeviceSession {
     }
 
     private func discoverFeature(featureId: UInt16, completion: @escaping (UInt8?) -> Void) {
+        if var active = activeDiscovery, active.featureId == featureId {
+            active.callbacks.append(completion)
+            activeDiscovery = active
+            return
+        }
+        if let idx = queuedDiscoveries.firstIndex(where: { $0.featureId == featureId }) {
+            queuedDiscoveries[idx].callbacks.append(completion)
+            return
+        }
+        queuedDiscoveries.append(PendingDiscoveryRequest(featureId: featureId, callbacks: [completion]))
+        if !isCompletingDiscovery {
+            startNextDiscoveryIfNeeded()
+        }
+    }
+
+    private func startNextDiscoveryIfNeeded() {
+        guard activeDiscovery == nil, !queuedDiscoveries.isEmpty else { return }
+        let next = queuedDiscoveries.removeFirst()
+        activeDiscovery = next
+        let featureId = next.featureId
         let params: [UInt8] = [UInt8(featureId >> 8), UInt8(featureId & 0xFF)]
         sendRequest(featureIndex: 0x00, functionId: 0, params: params)
-        pendingDiscovery[featureId] = completion
 
         discoveryTimer?.invalidate()
         discoveryTimer = Timer.scheduledTimer(withTimeInterval: Self.discoveryTimeout, repeats: false) { [weak self] _ in
             guard let self = self else { return }
             self.discoveryTimer = nil  // 一次性 timer 已触发, 置 nil 以免 anyDiscoveryInFlight 误判为在飞
-            if let pending = self.pendingDiscovery.removeValue(forKey: featureId) {
-                LogiDebugPanel.log("[\(self.deviceInfo.name)] Feature discovery timed out for \(String(format: "0x%04X", featureId))")
-                pending(nil)
+            guard self.activeDiscovery?.featureId == featureId else { return }
+            LogiDebugPanel.log("[\(self.deviceInfo.name)] Feature discovery timed out for \(String(format: "0x%04X", featureId))")
+            self.finishActiveDiscovery(with: nil)
+        }
+    }
+
+    private func finishActiveDiscovery(with index: UInt8?) {
+        discoveryTimer?.invalidate()
+        discoveryTimer = nil
+        guard let completed = activeDiscovery else { return }
+        activeDiscovery = nil
+
+        let wasCompleting = isCompletingDiscovery
+        isCompletingDiscovery = true
+        for callback in completed.callbacks {
+            callback(index)
+        }
+        isCompletingDiscovery = wasCompleting
+
+        if !isCompletingDiscovery {
+            startNextDiscoveryIfNeeded()
+            if !hasPendingDiscovery {
+                pumpPendingDivertQueue()
             }
         }
+    }
+
+    private func clearPendingDiscoveries() {
+        discoveryTimer?.invalidate()
+        discoveryTimer = nil
+        activeDiscovery = nil
+        queuedDiscoveries.removeAll()
     }
 
     // MARK: - REPROG_CONTROLS_V4 Flow
@@ -1714,10 +1849,13 @@ class LogiDeviceSession {
     /// 只清 dict 不主动触发 callback(nil): 旧响应到达时找不到 callback 自然被忽略,
     /// 避免触发 markHandshakeComplete 造成 ready→init 的 UI 闪烁.
     private func cancelInflightDiscovery() {
-        discoveryTimer?.invalidate(); discoveryTimer = nil
+        clearPendingDiscoveries()
+        #if DEBUG
+        cancelDebugDPIProbes()
+        cancelDebugSmartShiftProbes()
+        #endif
         controlInfoQueryTimer?.invalidate(); controlInfoQueryTimer = nil
         reportingQueryTimer?.invalidate(); reportingQueryTimer = nil
-        pendingDiscovery.removeAll()
         pendingCacheValidation = nil
         controlInfoRetryCounts.removeAll()
         // P1-11: 单槽位 rediscovery / setTargetSlot 仅清理当前槽位的 reassert 与 pending ACK, 不误伤其他槽位
@@ -1842,7 +1980,7 @@ class LogiDeviceSession {
         setDiscoveryInFlight(false)
         // 可选功能每个 slot 只探一次, 且仅在空闲时(避免每次切都重探; 本接收器 getFeature 可能
         // 超时, 重探会拖慢并让后续点击撞上在飞探测). 未探过 + 空闲才 reset+探.
-        let idle = !receiverSweepActive && pendingDiscovery.isEmpty
+        let idle = !receiverSweepActive && !hasPendingDiscovery
             && discoveryTimer == nil && controlInfoQueryTimer == nil && reportingQueryTimer == nil
         if idle && !receiverOptionalProbedSlots.contains(slot) {
             receiverOptionalProbedSlots.insert(slot)
@@ -1992,11 +2130,8 @@ class LogiDeviceSession {
 
         // 只处理来自当前目标设备的 feature discovery 错误
         // (receiver 自身的 register 错误 devIdx=0xFF 不应影响设备的 feature discovery)
-        if devIdx == deviceIndex {
-            for (featureId, callback) in pendingDiscovery {
-                callback(nil)
-                pendingDiscovery.removeValue(forKey: featureId)
-            }
+        if devIdx == deviceIndex, activeDiscovery != nil {
+            finishActiveDiscovery(with: nil)
         }
     }
 
@@ -2395,7 +2530,7 @@ class LogiDeviceSession {
         guard !receiverSweepActive, !pendingDivertSlots.isEmpty else { return }
         // getFeature 在飞用 pendingDiscovery(权威集)判定, 不用 discoveryTimer != nil ——
         // 后者曾因完成后漏置 nil 变成"已失效但非 nil"永远误判在飞, 把 pump 毒死(见 29f3bd1).
-        let anyDiscoveryInFlight = !pendingDiscovery.isEmpty
+        let anyDiscoveryInFlight = hasPendingDiscovery
             || controlInfoQueryTimer != nil || reportingQueryTimer != nil
         guard !anyDiscoveryInFlight else { return }
         LogiDebugPanel.log("[\(deviceInfo.name)] Draining takeover queue \(pendingDivertSlots)")
@@ -2452,6 +2587,20 @@ class LogiDeviceSession {
                 } ?? "?"
                 return "HAPTIC.PlayWaveform(\(name))"
             default: return "HAPTIC.func\(functionId)"
+            }
+        }
+        if let dpiIdx = self.featureIndex[Self.featureAdjustableDPI], featureIndex == dpiIdx {
+            switch functionId {
+            case 0: return "DPI.GetSensorCount()"
+            case 1: return "DPI.GetSensorDpiList()"
+            case 2: return "DPI.GetSensorDpi()"
+            case 3:
+                if params.count >= 3 {
+                    let target = (UInt16(params[1]) << 8) | UInt16(params[2])
+                    return "DPI.SetSensorDpi(\(target))"
+                }
+                return "DPI.SetSensorDpi"
+            default: return "DPI.func\(functionId)"
             }
         }
         return "Feature[0x\(String(format: "%02X", featureIndex))].func\(functionId)"
@@ -2634,7 +2783,7 @@ class LogiDeviceSession {
 
     // MARK: - Logi Action Execution (按 slot 隔离存放在 PerSlotState 中)
 
-    private var pendingSmartShiftToggle: UInt8? {
+    private var pendingSmartShiftToggle: PerSlotState.PendingSmartShiftToggle? {
         get { slotStates[deviceIndex]?.pendingSmartShiftToggle }
         set { slotStates[deviceIndex, default: PerSlotState()].pendingSmartShiftToggle = newValue }
     }
@@ -2675,38 +2824,51 @@ class LogiDeviceSession {
         set { slotStates[deviceIndex, default: PerSlotState()].pendingPointerSpeedCycle = newValue }
     }
 
-    /// SmartShift 切换
+    /// SmartShift 切换: 优先使用 0x2111 (SmartShift Enhanced, MX Anywhere 3/3S, MX Master 3S/4),
+    /// 不支持时回退 0x2110 (传统 SmartShift).
     func executeSmartShiftToggle() {
-        // SmartShift feature ID = 0x2110
-        let smartShiftFeatureId: UInt16 = 0x2110
-        if let idx = featureIndex[smartShiftFeatureId] {
-            // 已知 feature index, 直接切换
-            toggleSmartShift(featureIndex: idx)
-        } else {
-            // 先发现 feature
-            discoverFeature(featureId: smartShiftFeatureId) { [weak self] idx in
-                guard let self = self, let idx = idx else {
+        if let idx = featureIndex[Self.featureSmartShiftEnhanced] {
+            toggleSmartShiftEnhanced(featureIndex: idx)
+            return
+        }
+        if let idx = featureIndex[Self.featureSmartShift] {
+            toggleSmartShiftLegacy(featureIndex: idx)
+            return
+        }
+        discoverFeature(featureId: Self.featureSmartShiftEnhanced) { [weak self] enhancedIdx in
+            guard let self else { return }
+            if let enhancedIdx {
+                self.recordDiscoveredFeature(Self.featureSmartShiftEnhanced, at: enhancedIdx, persistCache: true)
+                self.toggleSmartShiftEnhanced(featureIndex: enhancedIdx)
+                return
+            }
+            self.discoverFeature(featureId: Self.featureSmartShift) { [weak self] legacyIdx in
+                guard let self, let legacyIdx else {
                     LogiDebugPanel.log("[\(self?.deviceInfo.name ?? "?")] SmartShift feature not supported")
                     return
                 }
-                self.featureIndex[smartShiftFeatureId] = idx
-                self.toggleSmartShift(featureIndex: idx)
+                self.recordDiscoveredFeature(Self.featureSmartShift, at: legacyIdx, persistCache: true)
+                self.toggleSmartShiftLegacy(featureIndex: legacyIdx)
             }
         }
     }
 
-    private func toggleSmartShift(featureIndex: UInt8) {
-        // getRatchetControlMode: function 0
-        // 响应: byte[4] = wheelMode (1=freewheel, 2=ratchet)
+    private func toggleSmartShiftLegacy(featureIndex: UInt8) {
+        // 0x2110 getRatchetControlMode: function 0 -> byte[4] = wheelMode (1=freewheel, 2=ratchet)
+        pendingSmartShiftToggle = .legacy(featureIndex: featureIndex)
         sendRequest(featureIndex: featureIndex, functionId: 0)
-        // 响应在 handleInputReport 中处理 -> handleSmartShiftResponse
-        pendingSmartShiftToggle = featureIndex
+    }
+
+    private func toggleSmartShiftEnhanced(featureIndex: UInt8) {
+        // 0x2111 getRatchetControlMode: function 1 -> byte[4] = wheelMode (1=freewheel, 2=ratchet)
+        pendingSmartShiftToggle = .enhanced(featureIndex: featureIndex)
+        sendRequest(featureIndex: featureIndex, functionId: 1)
     }
 
     /// DPI 循环
     func executeDPICycle(direction: Direction) {
         // AdjustableDPI feature ID = 0x2201
-        let dpiFeatureId: UInt16 = 0x2201
+        let dpiFeatureId = Self.featureAdjustableDPI
         if let idx = featureIndex[dpiFeatureId] {
             cycleDPI(featureIndex: idx, direction: direction)
         } else {
@@ -2715,11 +2877,285 @@ class LogiDeviceSession {
                     LogiDebugPanel.log("[\(self?.deviceInfo.name ?? "?")] AdjustableDPI feature not supported")
                     return
                 }
-                self.featureIndex[dpiFeatureId] = idx
+                self.recordDiscoveredFeature(dpiFeatureId, at: idx, persistCache: true)
                 self.cycleDPI(featureIndex: idx, direction: direction)
             }
         }
     }
+
+    private static func parseSensorDPIList(_ report: UnsafeBufferPointer<UInt8>) -> (steps: [UInt16], stepSize: UInt16) {
+        // 从 byte[5] 开始读取 UInt16 值序列 (byte[4]=sensorIdx)
+        // Solaar 规则: 值 > 0xE000 是步进标记 (step = value - 0xE000)
+        // 格式: [minDPI, 0xE000+step, maxDPI, 0x0000(end)]
+        // 或: [dpi1, dpi2, dpi3, ..., 0x0000] (离散列表)
+        var values: [UInt16] = []
+        var step: UInt16 = 0
+        var offset = 5
+        while offset + 1 < report.count {
+            let val = (UInt16(report[offset]) << 8) | UInt16(report[offset + 1])
+            if val == 0 { break }
+            if val > 0xE000 {
+                step = val - 0xE000
+            } else {
+                values.append(val)
+            }
+            offset += 2
+        }
+
+        if step > 0 && values.count >= 2 {
+            let dpiMin = values[0]
+            let dpiMax = values[1]
+            var expanded: [UInt16] = []
+            if dpiMin <= dpiMax {
+                expanded.reserveCapacity(Int((dpiMax - dpiMin) / step) + 1)
+                var dpi = dpiMin
+                while dpi <= dpiMax {
+                    expanded.append(dpi)
+                    if dpi > dpiMax - step { break }
+                    dpi += step
+                }
+            }
+            return (expanded, step)
+        }
+        return (values, 0)
+    }
+
+    private static func parseSensorDPI(_ report: UnsafeBufferPointer<UInt8>) -> UInt16? {
+        guard report.count >= 7 else { return nil }
+        return (UInt16(report[5]) << 8) | UInt16(report[6])
+    }
+
+    #if DEBUG
+    internal static func parseSensorDPIListForTests(_ bytes: [UInt8]) -> (steps: [UInt16], stepSize: UInt16) {
+        return bytes.withUnsafeBufferPointer { parseSensorDPIList($0) }
+    }
+
+    internal func discoverFeatureForTests(featureId: UInt16, completion: @escaping (UInt8?) -> Void) {
+        discoverFeature(featureId: featureId, completion: completion)
+    }
+
+    /// Non-mutating hardware DPI probe for real-device integration tests.
+    /// Reads sensor DPI list (if not cached) and fresh current DPI from hardware (0x2201 fn1/fn2).
+    internal func probeDPIStateForTests(
+        timeout: TimeInterval = 5.0,
+        completion: @escaping (DebugDPIProbeResult) -> Void
+    ) {
+        cancelDebugDPIProbes()
+        let dpiFeatureId = Self.featureAdjustableDPI
+        let beginProbe: (UInt8) -> Void = { [weak self] idx in
+            guard let self else {
+                completion(DebugDPIProbeResult(supported: false, currentDPI: 0, steps: [], stepSize: 0))
+                return
+            }
+            self.scheduleDebugDPIProbeTimeout(timeout) { [weak self] in
+                guard let self else { return }
+                let listCompletion = self.pendingDebugDPIListProbe?.completion
+                let readCompletion = self.pendingDebugDPIReadProbe?.completion
+                self.pendingDebugDPIListProbe = nil
+                self.pendingDebugDPIReadProbe = nil
+                let fallback = DebugDPIProbeResult(
+                    supported: true,
+                    currentDPI: self.currentDPI,
+                    steps: self.dpiSteps,
+                    stepSize: self.dpiStepSize
+                )
+                listCompletion?(fallback)
+                readCompletion?(fallback)
+            }
+            if self.dpiSteps.isEmpty {
+                self.pendingDebugDPIListProbe = (idx, completion)
+                self.sendRequest(featureIndex: idx, functionId: 1, params: [0x00])
+            } else {
+                self.pendingDebugDPIReadProbe = (idx, completion)
+                self.sendRequest(featureIndex: idx, functionId: 2, params: [0x00])
+            }
+        }
+
+        if let idx = featureIndex[dpiFeatureId] {
+            beginProbe(idx)
+        } else {
+            discoverFeature(featureId: dpiFeatureId) { [weak self] idx in
+                guard let self, let idx else {
+                    completion(DebugDPIProbeResult(supported: false, currentDPI: 0, steps: [], stepSize: 0))
+                    return
+                }
+                self.recordDiscoveredFeature(dpiFeatureId, at: idx, persistCache: true)
+                beginProbe(idx)
+            }
+        }
+    }
+
+    /// Directly writes sensor DPI (0x2201 fn3) and waits for hardware ACK (used as safety restore in real-device tests).
+    internal func setDPIForTests(
+        _ dpi: UInt16,
+        timeout: TimeInterval = 5.0,
+        completion: @escaping (Bool) -> Void
+    ) {
+        cancelDebugDPIProbes()
+        let dpiFeatureId = Self.featureAdjustableDPI
+        let sendSet: (UInt8) -> Void = { [weak self] idx in
+            guard let self else {
+                completion(false)
+                return
+            }
+            self.pendingDebugDPISetProbe = (idx, dpi, completion)
+            self.scheduleDebugDPIProbeTimeout(timeout) { [weak self] in
+                guard let self else { return }
+                let pending = self.pendingDebugDPISetProbe
+                self.pendingDebugDPISetProbe = nil
+                pending?.completion(false)
+            }
+            let ok = self.sendRequest(
+                featureIndex: idx,
+                functionId: 3,
+                params: [0x00, UInt8(dpi >> 8), UInt8(dpi & 0xFF)]
+            )
+            if ok {
+                self.currentDPI = dpi
+            } else {
+                self.debugDPIProbeTimer?.invalidate()
+                self.debugDPIProbeTimer = nil
+                let pending = self.pendingDebugDPISetProbe
+                self.pendingDebugDPISetProbe = nil
+                pending?.completion(false)
+            }
+        }
+
+        if let idx = featureIndex[dpiFeatureId] {
+            sendSet(idx)
+        } else {
+            discoverFeature(featureId: dpiFeatureId) { [weak self] idx in
+                guard let self, let idx else {
+                    completion(false)
+                    return
+                }
+                self.recordDiscoveredFeature(dpiFeatureId, at: idx, persistCache: true)
+                sendSet(idx)
+            }
+        }
+    }
+
+    private func scheduleDebugDPIProbeTimeout(_ timeout: TimeInterval, onTimeout: @escaping () -> Void) {
+        debugDPIProbeTimer?.invalidate()
+        debugDPIProbeTimer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
+            self?.debugDPIProbeTimer = nil
+            onTimeout()
+        }
+    }
+
+    private func cancelDebugDPIProbes() {
+        debugDPIProbeTimer?.invalidate()
+        debugDPIProbeTimer = nil
+        pendingDebugDPIListProbe = nil
+        pendingDebugDPIReadProbe = nil
+        pendingDebugDPISetProbe = nil
+    }
+
+    /// Non-mutating SmartShift mode probe (supports both 0x2111 Enhanced and 0x2110 legacy).
+    internal func probeSmartShiftModeForTests(
+        timeout: TimeInterval = 5.0,
+        completion: @escaping (DebugSmartShiftProbeResult) -> Void
+    ) {
+        cancelDebugSmartShiftProbes()
+        let beginProbe: (UInt8, Bool) -> Void = { [weak self] idx, enhanced in
+            guard let self else {
+                completion(DebugSmartShiftProbeResult(supported: false, enhanced: false, mode: 0))
+                return
+            }
+            self.pendingDebugSmartShiftReadProbe = (idx, enhanced, completion)
+            self.scheduleDebugSmartShiftProbeTimeout(timeout) { [weak self] in
+                guard let self else { return }
+                let pending = self.pendingDebugSmartShiftReadProbe
+                self.pendingDebugSmartShiftReadProbe = nil
+                pending?.completion(DebugSmartShiftProbeResult(supported: true, enhanced: enhanced, mode: 0))
+            }
+            self.sendRequest(featureIndex: idx, functionId: enhanced ? 1 : 0)
+        }
+
+        if let idx = featureIndex[Self.featureSmartShiftEnhanced] {
+            beginProbe(idx, true)
+        } else if let idx = featureIndex[Self.featureSmartShift] {
+            beginProbe(idx, false)
+        } else {
+            discoverFeature(featureId: Self.featureSmartShiftEnhanced) { [weak self] enhancedIdx in
+                guard let self else {
+                    completion(DebugSmartShiftProbeResult(supported: false, enhanced: false, mode: 0))
+                    return
+                }
+                if let enhancedIdx {
+                    self.recordDiscoveredFeature(Self.featureSmartShiftEnhanced, at: enhancedIdx, persistCache: true)
+                    beginProbe(enhancedIdx, true)
+                    return
+                }
+                self.discoverFeature(featureId: Self.featureSmartShift) { [weak self] legacyIdx in
+                    guard let self, let legacyIdx else {
+                        completion(DebugSmartShiftProbeResult(supported: false, enhanced: false, mode: 0))
+                        return
+                    }
+                    self.recordDiscoveredFeature(Self.featureSmartShift, at: legacyIdx, persistCache: true)
+                    beginProbe(legacyIdx, false)
+                }
+            }
+        }
+    }
+
+    internal func setSmartShiftModeForTests(
+        _ mode: UInt8,
+        timeout: TimeInterval = 5.0,
+        completion: @escaping (Bool) -> Void
+    ) {
+        cancelDebugSmartShiftProbes()
+        let sendSet: (UInt8, Bool) -> Void = { [weak self] idx, enhanced in
+            guard let self else {
+                completion(false)
+                return
+            }
+            self.pendingDebugSmartShiftSetProbe = (idx, enhanced, mode, completion)
+            self.scheduleDebugSmartShiftProbeTimeout(timeout) { [weak self] in
+                guard let self else { return }
+                let pending = self.pendingDebugSmartShiftSetProbe
+                self.pendingDebugSmartShiftSetProbe = nil
+                pending?.completion(false)
+            }
+            let ok: Bool
+            if enhanced {
+                ok = self.sendRequest(featureIndex: idx, functionId: 2, params: [mode, 0x00, 0x00])
+            } else {
+                ok = self.sendRequest(featureIndex: idx, functionId: 1, params: [mode])
+            }
+            if !ok {
+                self.debugSmartShiftProbeTimer?.invalidate()
+                self.debugSmartShiftProbeTimer = nil
+                let pending = self.pendingDebugSmartShiftSetProbe
+                self.pendingDebugSmartShiftSetProbe = nil
+                pending?.completion(false)
+            }
+        }
+
+        if let idx = featureIndex[Self.featureSmartShiftEnhanced] {
+            sendSet(idx, true)
+        } else if let idx = featureIndex[Self.featureSmartShift] {
+            sendSet(idx, false)
+        } else {
+            completion(false)
+        }
+    }
+
+    private func scheduleDebugSmartShiftProbeTimeout(_ timeout: TimeInterval, onTimeout: @escaping () -> Void) {
+        debugSmartShiftProbeTimer?.invalidate()
+        debugSmartShiftProbeTimer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
+            self?.debugSmartShiftProbeTimer = nil
+            onTimeout()
+        }
+    }
+
+    private func cancelDebugSmartShiftProbes() {
+        debugSmartShiftProbeTimer?.invalidate()
+        debugSmartShiftProbeTimer = nil
+        pendingDebugSmartShiftReadProbe = nil
+        pendingDebugSmartShiftSetProbe = nil
+    }
+    #endif
 
     private func cycleDPI(featureIndex: UInt8, direction: Direction) {
         if dpiSteps.isEmpty {
@@ -2753,7 +3189,7 @@ class LogiDeviceSession {
                     LogiDebugPanel.log("[\(self?.deviceInfo.name ?? "?")] ChangeHost feature not supported")
                     return
                 }
-                self.featureIndex[changeHostFeatureId] = idx
+                self.recordDiscoveredFeature(changeHostFeatureId, at: idx, persistCache: true)
                 self.switchToHost(featureIndex: idx, hostIndex: hostIndex)
             }
         }
@@ -2772,7 +3208,7 @@ class LogiDeviceSession {
                     LogiDebugPanel.log("[\(self?.deviceInfo.name ?? "?")] ChangeHost feature not supported")
                     return
                 }
-                self.featureIndex[changeHostFeatureId] = idx
+                self.recordDiscoveredFeature(changeHostFeatureId, at: idx, persistCache: true)
                 self.sendRequest(featureIndex: idx, functionId: 0)
                 self.pendingHostCycle = idx
             }
@@ -2792,17 +3228,17 @@ class LogiDeviceSession {
     private func executeHiResScrollToggle() {
         if let idx = featureIndex[Self.featureHiResWheel] {
             pendingHiResScrollToggle = true
-            // Get current mode (function 0x10)
-            sendRequest(featureIndex: idx, functionId: 0x10, params: [])
+            // getWheelMode: function 1
+            sendRequest(featureIndex: idx, functionId: 1, params: [])
         } else {
             discoverFeature(featureId: Self.featureHiResWheel) { [weak self] idx in
                 guard let self = self, let idx = idx else {
                     self?.showFeatureNotAvailable("Hi-Res Scroll")
                     return
                 }
-                self.featureIndex[Self.featureHiResWheel] = idx
+                self.recordDiscoveredFeature(Self.featureHiResWheel, at: idx, persistCache: true)
                 self.pendingHiResScrollToggle = true
-                self.sendRequest(featureIndex: idx, functionId: 0x10, params: [])
+                self.sendRequest(featureIndex: idx, functionId: 1, params: [])
             }
         }
     }
@@ -2811,16 +3247,16 @@ class LogiDeviceSession {
     private func executeScrollInvertToggle() {
         if let idx = featureIndex[Self.featureHiResWheel] {
             pendingScrollInvertToggle = true
-            sendRequest(featureIndex: idx, functionId: 0x10, params: [])
+            sendRequest(featureIndex: idx, functionId: 1, params: [])
         } else {
             discoverFeature(featureId: Self.featureHiResWheel) { [weak self] idx in
                 guard let self = self, let idx = idx else {
                     self?.showFeatureNotAvailable("Scroll Invert")
                     return
                 }
-                self.featureIndex[Self.featureHiResWheel] = idx
+                self.recordDiscoveredFeature(Self.featureHiResWheel, at: idx, persistCache: true)
                 self.pendingScrollInvertToggle = true
-                self.sendRequest(featureIndex: idx, functionId: 0x10, params: [])
+                self.sendRequest(featureIndex: idx, functionId: 1, params: [])
             }
         }
     }
@@ -2829,16 +3265,16 @@ class LogiDeviceSession {
     private func executeThumbWheelToggle() {
         if let idx = featureIndex[Self.featureThumbWheel] {
             pendingThumbWheelToggle = true
-            sendRequest(featureIndex: idx, functionId: 0x10, params: [])
+            sendRequest(featureIndex: idx, functionId: 1, params: [])
         } else {
             discoverFeature(featureId: Self.featureThumbWheel) { [weak self] idx in
                 guard let self = self, let idx = idx else {
                     self?.showFeatureNotAvailable("Thumb Wheel")
                     return
                 }
-                self.featureIndex[Self.featureThumbWheel] = idx
+                self.recordDiscoveredFeature(Self.featureThumbWheel, at: idx, persistCache: true)
                 self.pendingThumbWheelToggle = true
-                self.sendRequest(featureIndex: idx, functionId: 0x10, params: [])
+                self.sendRequest(featureIndex: idx, functionId: 1, params: [])
             }
         }
     }
@@ -2847,16 +3283,16 @@ class LogiDeviceSession {
     private func executePointerSpeedCycle() {
         if let idx = featureIndex[Self.featurePointerSpeed] {
             pendingPointerSpeedCycle = true
-            sendRequest(featureIndex: idx, functionId: 0x00, params: [])
+            sendRequest(featureIndex: idx, functionId: 0, params: [])
         } else {
             discoverFeature(featureId: Self.featurePointerSpeed) { [weak self] idx in
                 guard let self = self, let idx = idx else {
                     self?.showFeatureNotAvailable("Pointer Speed")
                     return
                 }
-                self.featureIndex[Self.featurePointerSpeed] = idx
+                self.recordDiscoveredFeature(Self.featurePointerSpeed, at: idx, persistCache: true)
                 self.pendingPointerSpeedCycle = true
-                self.sendRequest(featureIndex: idx, functionId: 0x00, params: [])
+                self.sendRequest(featureIndex: idx, functionId: 0, params: [])
             }
         }
     }
@@ -2928,8 +3364,7 @@ class LogiDeviceSession {
             discoverFeature(featureId: fid) { [weak self] idx in
                 guard let self = self else { return }
                 if let idx = idx {
-                    self.featureIndex[fid] = idx
-                    Self.saveCachedFeatureIndex(for: self.deviceInfo.productId, featureMap: self.featureIndex)
+                    self.recordDiscoveredFeature(fid, at: idx, persistCache: true)
                     LogiDebugPanel.log("[\(self.deviceInfo.name)] feature \(String(format: "0x%04X", fid)) at index \(String(format: "0x%02X", idx))")
                     self.postOptionalFeatureNotification(fid)
                     if fid == Self.featureDeviceNameType { self.requestDeviceTypeIfNeeded() }
@@ -3040,8 +3475,7 @@ class LogiDeviceSession {
                     self?.showFeatureNotAvailable("Haptic")
                     return
                 }
-                self.featureIndex[Self.featureHaptic] = idx
-                Self.saveCachedFeatureIndex(for: self.deviceInfo.productId, featureMap: self.featureIndex)
+                self.recordDiscoveredFeature(Self.featureHaptic, at: idx, persistCache: true)
                 body(idx)
             }
         }
@@ -3127,8 +3561,7 @@ class LogiDeviceSession {
                     self?.showFeatureNotAvailable("Scroll Force")
                     return
                 }
-                self.featureIndex[Self.featureSmartShiftEnhanced] = idx
-                Self.saveCachedFeatureIndex(for: self.deviceInfo.productId, featureMap: self.featureIndex)
+                self.recordDiscoveredFeature(Self.featureSmartShiftEnhanced, at: idx, persistCache: true)
                 body(idx)
             }
         }
@@ -3220,8 +3653,7 @@ class LogiDeviceSession {
                     self?.showFeatureNotAvailable("Force Sensing")
                     return
                 }
-                self.featureIndex[Self.featureForceSensing] = idx
-                Self.saveCachedFeatureIndex(for: self.deviceInfo.productId, featureMap: self.featureIndex)
+                self.recordDiscoveredFeature(Self.featureForceSensing, at: idx, persistCache: true)
                 body(idx)
             }
         }
@@ -3626,10 +4058,33 @@ class LogiDeviceSession {
             let errorCode = report.count > 6 ? report[6] : 0
             LogiDebugPanel.log("[\(deviceInfo.name)] HID++ Error: feat=\(String(format: "0x%02X", originalFeatureIdx)) func=\(originalFuncId) err=\(String(format: "0x%02X", errorCode))")
 
-            // Feature discovery pending callbacks
-            for (featureId, callback) in pendingDiscovery {
-                callback(nil)
-                pendingDiscovery.removeValue(forKey: featureId)
+            // Feature discovery pending callback (only when IRoot.getFeature errored)
+            if originalFeatureIdx == 0x00 && originalFuncId == 0 && activeDiscovery != nil {
+                finishActiveDiscovery(with: nil)
+            }
+
+            // AdjustableDPI (0x2201) error cleanup
+            if let dpiIdx = featureIndex[Self.featureAdjustableDPI],
+               originalFeatureIdx == dpiIdx {
+                if originalFuncId == 1 { pendingDPIListQuery = nil }
+                if originalFuncId == 2 { pendingDPICycle = nil }
+                #if DEBUG
+                if let pending = pendingDebugDPIListProbe {
+                    debugDPIProbeTimer?.invalidate(); debugDPIProbeTimer = nil
+                    pendingDebugDPIListProbe = nil
+                    pending.completion(DebugDPIProbeResult(supported: false, currentDPI: 0, steps: [], stepSize: 0))
+                }
+                if let pending = pendingDebugDPIReadProbe {
+                    debugDPIProbeTimer?.invalidate(); debugDPIProbeTimer = nil
+                    pendingDebugDPIReadProbe = nil
+                    pending.completion(DebugDPIProbeResult(supported: false, currentDPI: 0, steps: [], stepSize: 0))
+                }
+                if let pending = pendingDebugDPISetProbe {
+                    debugDPIProbeTimer?.invalidate(); debugDPIProbeTimer = nil
+                    pendingDebugDPISetProbe = nil
+                    pending.completion(false)
+                }
+                #endif
             }
 
             // REPROG_V4 query 错误: 跳过该 CID 继续下一个, 防止 Bolt receiver 上 query 链路卡死
@@ -3658,7 +4113,7 @@ class LogiDeviceSession {
                 sendGetControlCount(featureIndex: reprogIdx)
                 return
             }
-            if !pendingDiscovery.isEmpty {
+            if functionId == 0, activeDiscovery != nil {
                 handleDiscoveryResponse(report)
             }
             return
@@ -3756,7 +4211,7 @@ class LogiDeviceSession {
             return
         }
 
-        // Scroll Force (0x2111) responses: fn0=Capabilities, fn1=Status; fn2 仅为 ACK
+        // Scroll Force / SmartShift Enhanced (0x2111) responses: fn0=Capabilities, fn1=Status; fn2=SetState ACK
         if let scrollForceIdx = featureIndex[Self.featureSmartShiftEnhanced], featureIdx == scrollForceIdx {
             switch functionId {
             case 0:
@@ -3769,8 +4224,34 @@ class LogiDeviceSession {
                 scrollForceStatus = status
                 LogiDebugPanel.log("[\(deviceInfo.name)] ScrollForce status: mode=\(status.mode), torque=\(status.torque)")
                 NotificationCenter.default.post(name: Self.scrollForceStateDidChangeNotification, object: self)
+                if case .enhanced(let ssIdx) = pendingSmartShiftToggle, ssIdx == scrollForceIdx {
+                    pendingSmartShiftToggle = nil
+                    let newMode: UInt8 = (status.mode == 2) ? 1 : 2
+                    LogiDebugPanel.log("[\(deviceInfo.name)] SmartShift Enhanced: \(status.mode == 2 ? "ratchet" : "freewheel") -> \(newMode == 2 ? "ratchet" : "freewheel")")
+                    if sendRequest(featureIndex: scrollForceIdx, functionId: 2, params: [newMode, 0x00, 0x00]) {
+                        scrollForceStatus = ScrollForceStatus(mode: newMode, torque: status.torque)
+                        NotificationCenter.default.post(name: Self.scrollForceStateDidChangeNotification, object: self)
+                    }
+                }
+                #if DEBUG
+                if let probe = pendingDebugSmartShiftReadProbe, probe.enhanced && probe.featureIndex == scrollForceIdx {
+                    pendingDebugSmartShiftReadProbe = nil
+                    debugSmartShiftProbeTimer?.invalidate()
+                    debugSmartShiftProbeTimer = nil
+                    probe.completion(DebugSmartShiftProbeResult(supported: true, enhanced: true, mode: status.mode))
+                }
+                #endif
+            case 2:
+                #if DEBUG
+                if let probe = pendingDebugSmartShiftSetProbe, probe.enhanced && probe.featureIndex == scrollForceIdx {
+                    pendingDebugSmartShiftSetProbe = nil
+                    debugSmartShiftProbeTimer?.invalidate()
+                    debugSmartShiftProbeTimer = nil
+                    probe.completion(true)
+                }
+                #endif
             default:
-                break  // SetState 的 ACK
+                break
             }
             return
         }
@@ -3794,8 +4275,8 @@ class LogiDeviceSession {
             return
         }
 
-        // SmartShift response (pending toggle)
-        if let smartShiftIdx = pendingSmartShiftToggle, featureIdx == smartShiftIdx && functionId == 0 {
+        // Legacy SmartShift (0x2110) response (pending toggle or debug probe)
+        if case .legacy(let smartShiftIdx) = pendingSmartShiftToggle, featureIdx == smartShiftIdx && functionId == 0 {
             pendingSmartShiftToggle = nil
             let currentMode = report[4]  // 1=freewheel, 2=ratchet
             let newMode: UInt8 = (currentMode == 2) ? 1 : 2
@@ -3804,51 +4285,32 @@ class LogiDeviceSession {
             sendRequest(featureIndex: smartShiftIdx, functionId: 1, params: [newMode])
             return
         }
+        #if DEBUG
+        if let probe = pendingDebugSmartShiftReadProbe, !probe.enhanced && featureIdx == probe.featureIndex && functionId == 0 {
+            pendingDebugSmartShiftReadProbe = nil
+            debugSmartShiftProbeTimer?.invalidate()
+            debugSmartShiftProbeTimer = nil
+            probe.completion(DebugSmartShiftProbeResult(supported: true, enhanced: false, mode: report[4]))
+            return
+        }
+        if let probe = pendingDebugSmartShiftSetProbe, !probe.enhanced && featureIdx == probe.featureIndex && functionId == 1 {
+            pendingDebugSmartShiftSetProbe = nil
+            debugSmartShiftProbeTimer?.invalidate()
+            debugSmartShiftProbeTimer = nil
+            probe.completion(true)
+            return
+        }
+        #endif
 
         // DPI list response (getSensorDpiList, function 1)
         if let listQuery = pendingDPIListQuery, featureIdx == listQuery.featureIndex && functionId == 1 {
             pendingDPIListQuery = nil
-            dpiSteps.removeAll()
-            dpiStepSize = 0
-
-            // 从 byte[5] 开始读取 UInt16 值序列 (byte[4]=sensorIdx)
-            // Solaar 规则: 值 > 0xE000 是步进标记 (step = value - 0xE000)
-            // 格式: [minDPI, 0xE000+step, maxDPI, 0x0000(end)]
-            // 或: [dpi1, dpi2, dpi3, ..., 0x0000] (离散列表)
-            var values: [UInt16] = []
-            var step: UInt16 = 0
-            var offset = 5
-            while offset + 1 < report.count {
-                let val = (UInt16(report[offset]) << 8) | UInt16(report[offset + 1])
-                if val == 0 { break }
-                if val > 0xE000 {
-                    step = val - 0xE000
-                } else {
-                    values.append(val)
-                }
-                offset += 2
-            }
-
-            if step > 0 && values.count >= 2 {
-                // 范围模式: values[0]=min, values[1]=max
-                let dpiMin = values[0]
-                let dpiMax = values[1]
-                dpiStepSize = step
-                var expanded: [UInt16] = []
-                if dpiMin <= dpiMax {
-                    expanded.reserveCapacity(Int((dpiMax - dpiMin) / step) + 1)
-                }
-                var dpi = dpiMin
-                while dpi <= dpiMax {
-                    expanded.append(dpi)
-                    if dpi > dpiMax - step { break }
-                    dpi += step
-                }
-                dpiSteps = expanded
-                LogiDebugPanel.log("[\(deviceInfo.name)] DPI range: \(dpiMin)-\(dpiMax) step \(step) (\(dpiSteps.count) levels)")
+            let parsed = Self.parseSensorDPIList(report)
+            dpiSteps = parsed.steps
+            dpiStepSize = parsed.stepSize
+            if parsed.stepSize > 0, let first = parsed.steps.first, let last = parsed.steps.last {
+                LogiDebugPanel.log("[\(deviceInfo.name)] DPI range: \(first)-\(last) step \(parsed.stepSize) (\(parsed.steps.count) levels)")
             } else {
-                // 离散列表模式
-                dpiSteps = values
                 LogiDebugPanel.log("[\(deviceInfo.name)] DPI list: \(dpiSteps)")
             }
 
@@ -3861,8 +4323,7 @@ class LogiDeviceSession {
         // DPI response (pending cycle)
         if let dpiInfo = pendingDPICycle, featureIdx == dpiInfo.featureIndex && functionId == 2 {
             pendingDPICycle = nil
-            // byte[4]=sensorIdx, byte[5-6]=currentDPI (big-endian)
-            let curDPI = (UInt16(report[5]) << 8) | UInt16(report[6])
+            guard let curDPI = Self.parseSensorDPI(report) else { return }
             currentDPI = curDPI
 
             // Find next/prev DPI step
@@ -3877,9 +4338,59 @@ class LogiDeviceSession {
             if newDPI != curDPI {
                 LogiDebugPanel.log("[\(deviceInfo.name)] DPI: \(curDPI) -> \(newDPI)")
                 // setSensorDpi: function 3, params: sensorIdx(1) + dpi(2)
-                sendRequest(featureIndex: dpiInfo.featureIndex, functionId: 3, params: [0x00, UInt8(newDPI >> 8), UInt8(newDPI & 0xFF)])
+                if sendRequest(featureIndex: dpiInfo.featureIndex, functionId: 3, params: [0x00, UInt8(newDPI >> 8), UInt8(newDPI & 0xFF)]) {
+                    currentDPI = newDPI
+                }
             } else {
                 LogiDebugPanel.log("[\(deviceInfo.name)] DPI: \(curDPI) (already at limit)")
+            }
+            return
+        }
+
+        #if DEBUG
+        if let probe = pendingDebugDPIListProbe, featureIdx == probe.featureIndex && functionId == 1 {
+            pendingDebugDPIListProbe = nil
+            let parsed = Self.parseSensorDPIList(report)
+            dpiSteps = parsed.steps
+            dpiStepSize = parsed.stepSize
+            pendingDebugDPIReadProbe = (probe.featureIndex, probe.completion)
+            sendRequest(featureIndex: probe.featureIndex, functionId: 2, params: [0x00])
+            return
+        }
+
+        if let probe = pendingDebugDPIReadProbe, featureIdx == probe.featureIndex && functionId == 2 {
+            pendingDebugDPIReadProbe = nil
+            debugDPIProbeTimer?.invalidate()
+            debugDPIProbeTimer = nil
+            let curDPI = Self.parseSensorDPI(report) ?? 0
+            currentDPI = curDPI
+            probe.completion(DebugDPIProbeResult(
+                supported: true,
+                currentDPI: curDPI,
+                steps: dpiSteps,
+                stepSize: dpiStepSize
+            ))
+            return
+        }
+
+        if let probe = pendingDebugDPISetProbe, featureIdx == probe.featureIndex && functionId == 3 {
+            pendingDebugDPISetProbe = nil
+            debugDPIProbeTimer?.invalidate()
+            debugDPIProbeTimer = nil
+            if let applied = Self.parseSensorDPI(report), applied > 0 {
+                currentDPI = applied
+            } else {
+                currentDPI = probe.targetDPI
+            }
+            probe.completion(true)
+            return
+        }
+        #endif
+
+        // AdjustableDPI (0x2201) setSensorDpi ACK (function 3): keep cached currentDPI in sync with hardware echo
+        if let dpiIdx = featureIndex[Self.featureAdjustableDPI], featureIdx == dpiIdx && functionId == 3 {
+            if let applied = Self.parseSensorDPI(report), applied > 0 {
+                currentDPI = applied
             }
             return
         }
@@ -3888,6 +4399,7 @@ class LogiDeviceSession {
         if let hostIdx = pendingHostCycle, featureIdx == hostIdx && functionId == 0 {
             pendingHostCycle = nil
             let hostCount = report[4]
+            guard hostCount > 0 else { return }
             let currentHost = report[5]
             let nextHost = (currentHost + 1) % hostCount
             LogiDebugPanel.log("[\(deviceInfo.name)] Host: \(currentHost + 1)/\(hostCount) -> \(nextHost + 1)")
@@ -3897,18 +4409,18 @@ class LogiDeviceSession {
 
         // HiResWheel response (pending HiRes toggle or ScrollInvert toggle)
         if let hiresIdx = featureIndex[Self.featureHiResWheel], featureIdx == hiresIdx {
-            if pendingHiResScrollToggle && functionId == 1 {  // response to function 0x10 (0x10 >> 4 = 1)
+            if pendingHiResScrollToggle && functionId == 1 {  // getWheelMode response (function 1)
                 let currentMode = report[4]
                 let newMode = currentMode ^ 0x02  // Toggle bit 1 (resolution)
-                sendRequest(featureIndex: hiresIdx, functionId: 0x20, params: [newMode])
+                sendRequest(featureIndex: hiresIdx, functionId: 2, params: [newMode])
                 pendingHiResScrollToggle = false
                 LogiDebugPanel.log("[\(deviceInfo.name)] HiResScroll: \((newMode & 0x02) != 0 ? "ON" : "OFF")")
                 return
             }
-            if pendingScrollInvertToggle && functionId == 1 {  // response to function 0x10 (0x10 >> 4 = 1)
+            if pendingScrollInvertToggle && functionId == 1 {  // getWheelMode response (function 1)
                 let currentMode = report[4]
                 let newMode = currentMode ^ 0x04  // Toggle bit 2 (invert)
-                sendRequest(featureIndex: hiresIdx, functionId: 0x20, params: [newMode])
+                sendRequest(featureIndex: hiresIdx, functionId: 2, params: [newMode])
                 pendingScrollInvertToggle = false
                 LogiDebugPanel.log("[\(deviceInfo.name)] ScrollInvert: \((newMode & 0x04) != 0 ? "ON" : "OFF")")
                 return
@@ -3917,11 +4429,11 @@ class LogiDeviceSession {
 
         // ThumbWheel response
         if let thumbIdx = featureIndex[Self.featureThumbWheel], featureIdx == thumbIdx {
-            if pendingThumbWheelToggle && functionId == 1 {  // response to function 0x10 (0x10 >> 4 = 1)
+            if pendingThumbWheelToggle && functionId == 1 {  // getThumbWheelStatus response (function 1)
                 let byte1 = report[4]
                 let byte2 = report[5]
                 let newByte1 = byte1 ^ 0x01  // Toggle bit 0 (divert mode)
-                sendRequest(featureIndex: thumbIdx, functionId: 0x20, params: [newByte1, byte2])
+                sendRequest(featureIndex: thumbIdx, functionId: 2, params: [newByte1, byte2])
                 pendingThumbWheelToggle = false
                 LogiDebugPanel.log("[\(deviceInfo.name)] ThumbWheel: \((newByte1 & 0x01) != 0 ? "DIVERT" : "NORMAL")")
                 return
@@ -3930,7 +4442,7 @@ class LogiDeviceSession {
 
         // PointerSpeed response
         if let speedIdx = featureIndex[Self.featurePointerSpeed], featureIdx == speedIdx {
-            if pendingPointerSpeedCycle && functionId == 0 {  // response to function 0x00 (0x00 >> 4 = 0)
+            if pendingPointerSpeedCycle && functionId == 0 {  // getPointerSpeed response (function 0)
                 let currentHi = report[4]
                 let currentLo = report[5]
                 let currentSpeed = (UInt16(currentHi) << 8) | UInt16(currentLo)
@@ -3944,7 +4456,7 @@ class LogiDeviceSession {
                     nextSpeed = presets[0]  // Wrap around to 0.5x
                 }
 
-                sendRequest(featureIndex: speedIdx, functionId: 0x10,
+                sendRequest(featureIndex: speedIdx, functionId: 1,
                             params: [UInt8(nextSpeed >> 8), UInt8(nextSpeed & 0xFF)])
                 pendingPointerSpeedCycle = false
                 let speedStr = String(format: "%.1fx", Double(nextSpeed) / 256.0)
@@ -3957,12 +4469,7 @@ class LogiDeviceSession {
     private func handleDiscoveryResponse(_ report: UnsafeBufferPointer<UInt8>) {
         let discoveredIndex = report[4]
         LogiDebugPanel.log("[\(deviceInfo.name)] IRoot response: discoveredIndex=\(String(format: "0x%02X", discoveredIndex))")
-        if let (featureId, callback) = pendingDiscovery.first {
-            discoveryTimer?.invalidate()
-            discoveryTimer = nil  // 置 nil: 否则 anyDiscoveryInFlight 会因已失效但非 nil 的 timer 永远误判在飞, 毒死 pump
-            pendingDiscovery.removeValue(forKey: featureId)
-            callback(discoveredIndex == 0 ? nil : discoveredIndex)
-        }
+        finishActiveDiscovery(with: discoveredIndex == 0 ? nil : discoveredIndex)
     }
 
     private func handleGetControlCountResponse(_ report: UnsafeBufferPointer<UInt8>) {
@@ -4519,10 +5026,22 @@ class LogiDeviceSession {
             allowNativeStandardReplay: allowNativeStandardReplay
         )
         #if DEBUG
+        let dispatchLabel = debugDispatchResultLabel(result)
         LogiDebugPanel.log(
             device: deviceInfo.name,
             type: .buttonEvent,
-            message: "Button DISPATCH: CID \(String(format: "0x%04X", cid)) code=\(event.code) phase=\(isDown ? "down" : "up") result=\(debugDispatchResultLabel(result))"
+            message: "Button DISPATCH: CID \(String(format: "0x%04X", cid)) code=\(event.code) phase=\(isDown ? "down" : "up") result=\(dispatchLabel)"
+        )
+        NotificationCenter.default.post(
+            name: LogiCenter.debugButtonDispatchCompleted,
+            object: nil,
+            userInfo: [
+                "mosCode": event.code,
+                "cid": cid,
+                "phase": isDown ? "down" : "up",
+                "result": dispatchLabel,
+                "activeCIDCount": buttonStateTracker.activeCIDs.count,
+            ]
         )
         #endif
         switch result {
@@ -4562,6 +5081,10 @@ class LogiDeviceSession {
     }
 
     #if DEBUG
+    internal func executeLogiActionForTests(_ name: String) {
+        executeLogiAction(name)
+    }
+
     internal func configureSlotForTests(
         slot: UInt8,
         reprogFeatureIndex: UInt8 = 0x09,
