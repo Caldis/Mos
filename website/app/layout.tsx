@@ -207,6 +207,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
         <meta name="msvalidate.01" content="E182B038499CB421D9CADCAAED0DBE28" />
+        <meta name="baidu-site-verification" content="codeva-N9yC1r1y32" />
         <script
           async
           src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
