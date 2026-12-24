@@ -52,6 +52,10 @@
 import Cocoa
 
 public final class LoginServiceKit: NSObject {
+    /// Prevent LaunchServices from mounting stale network volumes (AFP/SMB) or popping
+    /// authentication dialogs while inspecting existing session login items (#1028).
+    static let resolveURLFlags: UInt32 = UInt32(kLSSharedFileListNoUserInteraction | kLSSharedFileListDoNotMountVolumes)
+
     private static var snapshot: (list: LSSharedFileList, items: [LSSharedFileListItem])? {
         guard let list = LSSharedFileListCreate(nil, kLSSharedFileListSessionLoginItems.takeRetainedValue(), nil)?.takeRetainedValue() else {
             return nil
@@ -84,7 +88,7 @@ public final class LoginServiceKit: NSObject {
             return false
         }
         return items.filter({
-            LSSharedFileListItemCopyResolvedURL($0, 0, nil)?.takeRetainedValue() == (URL(fileURLWithPath: path) as CFURL) }
+            LSSharedFileListItemCopyResolvedURL($0, resolveURLFlags, nil)?.takeRetainedValue() == (URL(fileURLWithPath: path) as CFURL) }
         ).allSatisfy {
             LSSharedFileListItemRemove(list, $0) == noErr
         }
@@ -92,7 +96,7 @@ public final class LoginServiceKit: NSObject {
 
     private static func loginItem(at path: String) -> LSSharedFileListItem? {
         return snapshot?.items.first { item in
-            guard let url = LSSharedFileListItemCopyResolvedURL(item, 0, nil)?.takeRetainedValue() else {
+            guard let url = LSSharedFileListItemCopyResolvedURL(item, resolveURLFlags, nil)?.takeRetainedValue() else {
                 return false
             }
             return URL(fileURLWithPath: path).absoluteString == (url as URL).absoluteString

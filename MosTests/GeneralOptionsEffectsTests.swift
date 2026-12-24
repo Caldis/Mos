@@ -23,4 +23,12 @@ final class GeneralOptionsEffectsTests: XCTestCase {
         container.autoLaunch = true
         XCTAssertEqual(received, [.general, .general])
     }
+
+    /// Regression test for #1028: resolving session login items must skip mounting
+    /// stale network volumes (AFP/SMB) and suppress interactive mount dialogs.
+    func testLoginServiceKitResolveURLFlagsPreventVolumeMountingAndUserInteraction() {
+        let flags = LoginServiceKit.resolveURLFlags
+        XCTAssertNotEqual(flags & UInt32(kLSSharedFileListNoUserInteraction), 0)
+        XCTAssertNotEqual(flags & UInt32(kLSSharedFileListDoNotMountVolumes), 0)
+    }
 }
