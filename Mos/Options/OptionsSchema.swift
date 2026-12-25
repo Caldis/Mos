@@ -58,6 +58,9 @@ enum OptionsSchema {
         Entry(group: .scroll, name: "smoothVertical", storage: .bool(key: OptionItem.Scroll.SmoothVertical, whenMissing: true, path: \Options.scroll.smoothVertical)),
         Entry(group: .scroll, name: "smoothHorizontal", storage: .bool(key: OptionItem.Scroll.SmoothHorizontal, whenMissing: true, path: \Options.scroll.smoothHorizontal)),
         // 按钮绑定
+        Entry(group: .buttons, name: "debounceMs", storage: .double(
+            key: OptionItem.Button.DebounceMs, whenMissing: { OPTIONS_BUTTONS_DEFAULT().debounceMs },
+            isValid: { OPTIONS_BUTTONS_DEFAULT.debounceRange.contains($0) }, path: \Options.buttons.debounceMs)),
         Entry(group: .buttons, name: "binding", storage: .buttonBindings(key: OptionItem.Button.Bindings)),
         // 应用
         Entry(group: .application, name: "allowlist", storage: .bool(key: OptionItem.Application.Allowlist, whenMissing: false, path: \Options.application.allowlist)),

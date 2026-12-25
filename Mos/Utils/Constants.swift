@@ -106,6 +106,13 @@ class OPTIONS_UPDATE_DEFAULT {
 
 // 按键
 class OPTIONS_BUTTONS_DEFAULT: Codable {
+    // 防抖是全局设置。分应用的 buttons JSON 仍然只保存绑定。
+    private enum CodingKeys: String, CodingKey { case binding }
+    static let debounceRange = 0.0...100.0
+    var debounceMs = 0.0 {
+        didSet { Options.shared.markChanged(buttonsContainer: self) }
+    }
+
     var binding:[ButtonBinding] = [] {
         // 容器被全局/per-app 复用, 由 Options 按引用身份路由归属组
         didSet { Options.shared.markChanged(buttonsContainer: self) }
@@ -116,6 +123,7 @@ class OPTIONS_BUTTONS_DEFAULT: Codable {
     }
 
     init(copying other: OPTIONS_BUTTONS_DEFAULT) {
+        self.debounceMs = other.debounceMs
         self.binding = other.binding
     }
 
