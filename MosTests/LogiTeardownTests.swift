@@ -307,6 +307,22 @@ final class LogiTeardownTests: XCTestCase {
         ))
     }
 
+    func test_shouldAttachSession_skipsBLEKeyboardProductIdsEvenWithMouseCollection() {
+        func attaches(_ productId: Int) -> Bool {
+            return LogiSessionManager.shouldAttachSession(
+                usagePage: 0x0001, usage: 0x0006, isBLE: true, productId: productId, hasMouseCollection: true
+            )
+        }
+        // #948: Logitech BLE keyboard PID range stays skipped.
+        XCTAssertFalse(attaches(0xB300))
+        XCTAssertFalse(attaches(0xB3FF))
+        // Neighbouring PIDs, M720 and MX Master 3 still attach.
+        XCTAssertTrue(attaches(0xB2FF))
+        XCTAssertTrue(attaches(0xB400))
+        XCTAssertTrue(attaches(0xB015))
+        XCTAssertTrue(attaches(0xB023))
+    }
+
     func test_isHIDPPCandidate_acceptsBLEMouseWithKeyboardPrimaryUsage() {
         XCTAssertTrue(LogiDeviceSession.isHIDPPCandidate(
             isBLE: true, usagePage: 0x0001, usage: 0x0006, hasMouseCollection: true))

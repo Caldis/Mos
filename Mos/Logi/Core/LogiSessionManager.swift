@@ -125,6 +125,7 @@ internal class LogiSessionManager {
             usagePage: usagePage,
             usage: usage,
             isBLE: transport.lowercased().contains("bluetooth"),
+            productId: productId,
             hasMouseCollection: Self.hasMouseCollection(
                 IOHIDDeviceGetProperty(device, kIOHIDDeviceUsagePairsKey as CFString)
             )
@@ -151,15 +152,24 @@ internal class LogiSessionManager {
     /// 例外: 部分 BLE 鼠标 (如 M720 Triathlon) 的 PrimaryUsage 是 Keyboard, 但同一
     /// 接口的 `DeviceUsagePairs` 还含 Mouse collection 与 HID++ 通道, 它们是真正的
     /// HID++ 目标, 必须挂会话。纯键盘 (无 Mouse collection) 仍然跳过。
+    /// Logitech 蓝牙键盘 PID 段即使带 Mouse collection 也跳过, 以保留 #948 的休眠保护。
     static func shouldAttachSession(
         usagePage: Int,
         usage: Int,
         isBLE: Bool = false,
+        productId: Int = 0,
         hasMouseCollection: Bool = false
     ) -> Bool {
         // Generic Desktop (0x0001) Keyboard (0x0006)
-        if usagePage == 0x0001 && usage == 0x0006 { return isBLE && hasMouseCollection }
+        if usagePage == 0x0001 && usage == 0x0006 {
+            return isBLE && hasMouseCollection && !isLogitechBLEKeyboardProductId(productId)
+        }
         return true
+    }
+
+    /// Logitech 蓝牙键盘 PID 段 (`0xB300...0xB3FF`).
+    static func isLogitechBLEKeyboardProductId(_ productId: Int) -> Bool {
+        return (0xB300...0xB3FF).contains(productId)
     }
 
     /// `DeviceUsagePairs` 是否含 Generic Desktop (0x0001) Mouse (0x0002) collection.
