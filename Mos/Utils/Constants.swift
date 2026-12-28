@@ -73,6 +73,7 @@ struct REMOTE_CONTROL_APPLICATION {
         "com.realvnc.vncviewer",
         "com.tigervnc.vncviewer",
         "com.netease.uuremote",  // UU 远程桌面
+        "com.rc.remote-control",  // Remote Control
     ]
 }
 

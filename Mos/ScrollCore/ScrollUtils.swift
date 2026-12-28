@@ -199,6 +199,21 @@ class ScrollUtils {
     private var lastSourcePID: pid_t = 0
     private var lastSourceIsRemoteControl: Bool = false
 
+    /// 纯匹配判断: 可执行路径关键词或 Bundle Identifier 是否命中已知远程桌面应用
+    static func matchesRemoteControlApplication(executablePath: String?, bundleIdentifier: String?) -> Bool {
+        if let path = executablePath {
+            for keyword in REMOTE_CONTROL_APPLICATION.executableKeywords {
+                if path.contains(keyword) {
+                    return true
+                }
+            }
+        }
+        if let bundleId = bundleIdentifier {
+            return REMOTE_CONTROL_APPLICATION.bundleIdentifiers.contains(bundleId)
+        }
+        return false
+    }
+
     /// 检测事件来源是否为远程桌面应用
     func isFromRemoteApplication(_ event: CGEvent) -> Bool {
         let sourcePID = pid_t(event.getIntegerValueField(.eventSourceUnixProcessID))
@@ -209,19 +224,10 @@ class ScrollUtils {
             lastSourceIsRemoteControl = false
 
             if let app = NSRunningApplication(processIdentifier: sourcePID) {
-                // 检查可执行文件路径（系统守护进程）
-                if let path = app.executableURL?.path {
-                    for keyword in REMOTE_CONTROL_APPLICATION.executableKeywords {
-                        if path.contains(keyword) {
-                            lastSourceIsRemoteControl = true
-                            break
-                        }
-                    }
-                }
-                // 检查 Bundle Identifier（第三方应用）
-                if !lastSourceIsRemoteControl, let bundleId = app.bundleIdentifier {
-                    lastSourceIsRemoteControl = REMOTE_CONTROL_APPLICATION.bundleIdentifiers.contains(bundleId)
-                }
+                lastSourceIsRemoteControl = Self.matchesRemoteControlApplication(
+                    executablePath: app.executableURL?.path,
+                    bundleIdentifier: app.bundleIdentifier
+                )
             }
         }
         return lastSourceIsRemoteControl
