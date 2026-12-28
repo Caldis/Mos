@@ -72,11 +72,47 @@ public final class LoginServiceKit: NSObject {
         guard isExistLoginItems(at: path) == false else {
             return false
         }
+        // Clear stale entries left behind after moving or migrating Mos.app (#981, #989);
+        // macOS deduplicates per-app login items, so inserting while a dead entry exists
+        // silently keeps the old path.
+        removeStaleLoginItems(at: path)
         guard let (list, items) = snapshot else {
             return false
         }
-        let item = unsafeBitCast(items.last, to: LSSharedFileListItem.self)
-        return LSSharedFileListInsertItemURL(list, item, nil, nil, URL(fileURLWithPath: path) as CFURL, nil, nil) != nil
+        let anchor = items.last ?? kLSSharedFileListItemLast.takeUnretainedValue()
+        return LSSharedFileListInsertItemURL(list, anchor, nil, nil, URL(fileURLWithPath: path) as CFURL, nil, nil) != nil
+    }
+
+    /// Removes login items for this app whose target path no longer resolves (e.g. after a move).
+    /// Always resolves with `resolveURLFlags` so stale network volumes are never mounted (#1028).
+    @discardableResult
+    static func removeStaleLoginItems(at path: String) -> Int {
+        guard let (list, items) = snapshot else {
+            return 0
+        }
+        var removed = 0
+        for item in items {
+            let displayName = LSSharedFileListItemCopyDisplayName(item).takeRetainedValue() as String
+            let resolvedPath = (LSSharedFileListItemCopyResolvedURL(item, resolveURLFlags, nil)?.takeRetainedValue() as URL?)?.path
+            if isStaleEntry(displayName: displayName, resolvedPath: resolvedPath, appPath: path),
+               LSSharedFileListItemRemove(list, item) == noErr {
+                removed += 1
+            }
+        }
+        return removed
+    }
+
+    /// An entry is stale only when its display name matches this app bundle and its URL cannot resolve.
+    /// Resolvable copies (e.g. another live installation) and unrelated apps are left untouched.
+    static func isStaleEntry(displayName: String, resolvedPath: String?, appPath: String) -> Bool {
+        guard resolvedPath == nil else {
+            return false
+        }
+        let appName = URL(fileURLWithPath: appPath).deletingPathExtension().lastPathComponent
+        guard !appName.isEmpty else {
+            return false
+        }
+        return displayName == appName || displayName == appName + ".app"
     }
 
     @discardableResult
