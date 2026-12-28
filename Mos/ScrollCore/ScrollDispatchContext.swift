@@ -75,6 +75,7 @@ final class ScrollDispatchContext {
     private var workingEvent: CGEvent?
     private var workingEventHasPhase = false
     private var workingEventHasDevice = false
+    private var workingEventAlignedHorizontal = false
     // The active series belongs to the process and sender that received its first companion.
     private var gestureCompanions = TrackpadGestureCompanions()
     private var gestureDestination: (pid: pid_t, sender: Int64)?
@@ -308,10 +309,12 @@ final class ScrollDispatchContext {
         }
         let hasPhase = request.phaseValues != nil
         let hasDevice = request.trackpadSender != nil
+        let alignHorizontal = request.alignHorizontalWheel
         let event: CGEvent
         if cachedTemplateRevision == context.templateRevision,
            workingEventHasPhase == hasPhase,
            workingEventHasDevice == hasDevice,
+           workingEventAlignedHorizontal == alignHorizontal,
            let reusable = workingEvent {
             event = reusable
         } else {
@@ -322,6 +325,7 @@ final class ScrollDispatchContext {
             cachedTemplateRevision = context.templateRevision
             workingEventHasPhase = hasPhase
             workingEventHasDevice = hasDevice
+            workingEventAlignedHorizontal = alignHorizontal
             event = cloned
         }
         if let phase = request.phaseValues {
@@ -330,7 +334,7 @@ final class ScrollDispatchContext {
         }
         event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: request.y)
         event.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: request.x)
-        if request.alignHorizontalWheel {
+        if alignHorizontal {
             Self.alignHorizontalWheelFields(event)
         }
         if let sender = request.trackpadSender {

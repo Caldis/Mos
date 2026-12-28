@@ -87,6 +87,7 @@ class ScrollPoster {
     private var lastManualEventTime: CFTimeInterval = 0.0
     private var manualInputEnded = true
     private var momentumActive = false
+    private var trackingGestureOpen = false
     private var momentumEndScheduledTime: CFTimeInterval? = nil
     private var trackingEndScheduledTime: CFTimeInterval? = nil
     // 阈值: 鼠标滚轮事件间隔低于 continuationThreshold 视为持续跟随
@@ -115,8 +116,8 @@ class ScrollPoster {
         var trackpadSender: Int64?
         var deadZone: Double
         var normalizesTiming = false
-        // Capture Toggle at input time for single-axis wheels. Adapters and
-        // simulated trackpads keep their existing live modifier handling.
+        // Capture Toggle at input time for single-axis process-route wheels so
+        // releasing the modifier lets the current scroll finish horizontally.
         var convertWheelToHorizontal: Bool?
     }
     private var config = ConfigSnapshot(simTrackpadEnabled: false, deadZone: 1.0)
@@ -172,7 +173,7 @@ extension ScrollPoster {
         // 捕获本次手势的配置快照 (主线程读 Options/ScrollCore, 帧时钟线程只读)
         let wasConverted = config.convertWheelToHorizontal == true
         captureConfigSnapshotLocked()
-        if isProcessRoute, !config.simTrackpadEnabled, (y != 0) != (x != 0) {
+        if isProcessRoute, (y != 0) != (x != 0) {
             let convert = shifting && y != 0
             config.convertWheelToHorizontal = convert
             if wasConverted != convert {
@@ -206,7 +207,7 @@ extension ScrollPoster {
         let separated = manualInputEnded || separatedByTime || separatedPhase
         if separated { pointAccumulator = ScrollPointAccumulator() }
         let plan = scrollPhase.onManualInputDetected(isSeparated: separated)
-        collectPlan(plan, emitTargetImmediately: false, into: &pendingFrames)
+        collectPlan(plan, emitTargetImmediately: false, deferTrackingBegin: true, into: &pendingFrames)
         lastManualEventTime = now
         manualInputEnded = false
         momentumActive = false
@@ -291,6 +292,7 @@ extension ScrollPoster {
         scrollPhase.reset()
         manualInputEnded = true
         momentumActive = false
+        trackingGestureOpen = false
         lastManualEventTime = 0.0
         momentumEndScheduledTime = nil
         trackingEndScheduledTime = nil
@@ -533,23 +535,43 @@ private extension ScrollPoster {
     }
 
     func collectPlan(_ plan: ScrollPhase.TransitionPlan, emitTargetImmediately: Bool,
+                     deferTrackingBegin: Bool = false,
                      delta: (y: Double, x: Double) = (0.0, 0.0), into batch: inout PendingFrameBatch) {
         if plan.queue.isEmpty && plan.target == nil {
             return
         }
         for item in plan.queue {
+            // Deferring TrackingBegin to the first non-zero movement frame prevents
+            // nested scroll views (such as Finder Column View) from locking onto the
+            // vertical axis on an opening (0, 0) event.
+            if deferTrackingBegin && item.0 == .TrackingBegin && delta.y == 0.0 && delta.x == 0.0 {
+                trackingGestureOpen = false
+                scrollPhase.apply(phase: item.0, autoAdvance: item.1)
+                continue
+            }
             collectPhase(item, delta: delta, into: &batch)
         }
         if let target = plan.target {
             if emitTargetImmediately {
                 collectPhase(target, delta: delta, into: &batch)
+            } else if deferTrackingBegin && target.0 == .TrackingOngoing && scrollPhase.phase == .TrackingBegin && !trackingGestureOpen {
+                // Keep TrackingBegin armed until the first movement frame actually delivers it.
             } else {
+                if deferTrackingBegin && target.0 == .TrackingBegin {
+                    trackingGestureOpen = false
+                }
                 scrollPhase.apply(phase: target.0, autoAdvance: target.1)
             }
         }
     }
 
     func collectPhase(_ item: (Phase, Phase?), delta: (y: Double, x: Double), into batch: inout PendingFrameBatch) {
+        let isZeroDelta = delta.y == 0.0 && delta.x == 0.0
+        if item.0 == .TrackingEnd && isZeroDelta && !trackingGestureOpen {
+            // Avoid emitting a dangling TrackingEnd when TrackingBegin never produced a frame.
+            scrollPhase.apply(phase: item.1 ?? .Idle, autoAdvance: nil)
+            return
+        }
         scrollPhase.apply(phase: item.0, autoAdvance: item.1)
         if activeTargetPID != 0 {
             let phaseVals = config.simTrackpadEnabled ? item.0.wheelPhaseValues : nil
@@ -561,6 +583,11 @@ private extension ScrollPoster {
                 trackpadSender: config.trackpadSender,
                 alignHorizontalWheel: config.convertWheelToHorizontal == true
             ))
+        }
+        if item.0 == .TrackingBegin {
+            trackingGestureOpen = true
+        } else if item.0 == .TrackingEnd {
+            trackingGestureOpen = false
         }
         scrollPhase.didDeliverFrame()
     }
@@ -681,16 +708,23 @@ private extension ScrollPoster {
                 } else {
                     emitDelta = shiftedValue
                 }
-                let phaseVals = config.simTrackpadEnabled ? scrollPhase.phase.wheelPhaseValues : nil
-                pendingFrames.append(ScrollDispatchContext.FrameRequest(
-                    y: emitDelta.y,
-                    x: emitDelta.x,
-                    phaseValues: phaseVals,
-                    includesGestureCompanions: config.simTrackpadEnabled,
-                    trackpadSender: config.trackpadSender,
-                    alignHorizontalWheel: config.convertWheelToHorizontal == true
-                ))
-                scrollPhase.didDeliverFrame()
+                let emitsNonZeroPixel = Int64(emitDelta.y) != 0 || Int64(emitDelta.x) != 0
+                let gestureStarted = trackingGestureOpen || momentumActive
+                if !activeIsProcessRoute || gestureStarted || emitsNonZeroPixel {
+                    let phaseVals = config.simTrackpadEnabled ? scrollPhase.phase.wheelPhaseValues : nil
+                    pendingFrames.append(ScrollDispatchContext.FrameRequest(
+                        y: emitDelta.y,
+                        x: emitDelta.x,
+                        phaseValues: phaseVals,
+                        includesGestureCompanions: config.simTrackpadEnabled,
+                        trackpadSender: config.trackpadSender,
+                        alignHorizontalWheel: config.convertWheelToHorizontal == true
+                    ))
+                    if !momentumActive {
+                        trackingGestureOpen = true
+                    }
+                    scrollPhase.didDeliverFrame()
+                }
             }
         }
 
