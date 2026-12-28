@@ -28,7 +28,9 @@ AI-assisted coding is welcome, but the submitter is responsible for the final di
 Before opening a PR:
 
 - Point your agent to [`AGENTS.md`](AGENTS.md) and [`.agents/INDEX.md`](.agents/INDEX.md) as the single source of truth for repository rules, macOS 10.13 compatibility, and test gates.
-- Understand what every changed line does, remove generated noise, and verify the behavior yourself. Do not submit AI output as-is.
+- Keep community PRs small and focused: avoid changing overall architecture, the core scroll pipeline, or existing UI and interaction design unless discussed first.
+- Understand what every changed line does, remove generated noise, and verify the behavior yourself on a real Mac. Do not submit AI output as-is.
+- Ask the user for explicit consent before collecting local device/environment details or including them in a PR description.
 - If your PR touches `Mos/ScrollCore/` (scroll interpolation, smoothing, frame clocks, dispatch context, or scroll event handling), follow [`.agents/docs/scroll-pipeline-gate.md`](.agents/docs/scroll-pipeline-gate.md) and run `scripts/qa/check-scroll-pipeline.sh --auto`.
 - Never weaken regression thresholds or regenerate `scripts/qa/scroll-pipeline/golden-baseline.json` to silence a failing test without maintainer review and visual before/after curve comparison.
 - Never leak test or benchmark hooks into Release builds: any instrumentation inside `Mos/` must stay strictly behind `#if DEBUG` or `#if DEBUG && MOS_SCROLL_BENCHMARK`.
@@ -56,11 +58,12 @@ In the PR description, include:
 
 - Motivation for the change.
 - Summary of what changed.
-- Test or validation steps.
+- Real-machine manual test steps and validation results (plus relevant automated tests).
+- Basic test environment and hardware details relevant to the change (keep it concise, e.g., macOS version, mouse model and connection type, display/refresh rate, or keyboard model, with user consent when prepared by an AI agent).
 - Possible behavior changes or compatibility risks.
 - Related issue or discussion, if any.
 
-Avoid unrelated formatting changes, broad refactors, and mixed-purpose commits.
+Avoid unrelated formatting changes, broad refactors, core scroll-pipeline/architecture rewrites, UI/interaction redesigns, and mixed-purpose commits.
 
 ## Higher-Risk Areas
 

@@ -5,14 +5,17 @@
 ## Scope & Compatibility
 
 - [ ] Changes are focused on a single topic without unrelated formatting sweeps
+- [ ] Avoids unrequested architecture, core scroll-pipeline, or UI/interaction redesigns
 - [ ] Compatible with minimum deployment target macOS 10.13 (`#available` + fallback for newer APIs, `NSLocalizedString` instead of `String(localized:)`)
 - [ ] Does not silently break legacy user data, persisted preferences, update checks, or Accessibility permission flows
 
 ## Verification
 
-<!-- List exact commands run and key observed outcomes. -->
+<!-- List exact commands run, real-machine test steps, and key observed outcomes. -->
+<!-- Include basic environment/hardware details relevant to this change (e.g. macOS version, mouse model & connection, display/refresh rate, or keyboard). If using an AI agent, only include details the user consented to share. -->
 
 - [ ] Built and verified locally (`xcodebuild -scheme Debug ...` or `scripts/qa/check-scroll-pipeline.sh --auto`)
+- [ ] Manually tested on a real Mac after the final change (relevant hardware/environment noted above)
 
 ## Scroll Interpolation Pipeline Checklist (if touching `Mos/ScrollCore/` or display callbacks)
 
