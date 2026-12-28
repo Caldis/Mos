@@ -131,6 +131,78 @@ final class ScrollPosterStateTests: XCTestCase {
         XCTAssertEqual(result.x, 10000.0, accuracy: 1e-10)
     }
 
+    func testShiftedWheelKeepsHorizontalDeltasThroughKeyRelease() throws {
+        // This case exercises mouse-wheel output, independent of earlier simulated-trackpad tests.
+        let savedApp = ScrollCore.shared.application
+        let savedSimulation = Options.shared.scroll.smoothSimTrackpad
+        defer {
+            ScrollCore.shared.application = savedApp
+            Options.shared.scroll.smoothSimTrackpad = savedSimulation
+        }
+        ScrollCore.shared.application = nil
+        Options.shared.scroll.smoothSimTrackpad = false
+
+        for direction: Int64 in [-1, 1] {
+            let clock = TestFrameClock(.displayLink)
+            let context = ScrollDispatchContext()
+            context.synchronousDeliveryForTests = true
+            let poster = ScrollPoster(clockOverride: .displayLink, makeDisplayClock: { clock },
+                                      dispatchContext: context, scrollPhase: ScrollPhase())
+            defer { poster.stop() }
+            var now = 100.0
+            poster.nowProviderForTests = { now }
+            var movingFrames = 0
+            var verticalAfterRelease = false
+            var verticalTotal: Int64 = 0
+            context.deliveryInterceptorForTests = { event, _, companion in
+                guard !companion else { return }
+                if verticalAfterRelease {
+                    XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2), 0)
+                    verticalTotal += event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
+                    return
+                }
+                XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1), 0)
+                let x = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2)
+                XCTAssertEqual(event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2), Double(x) / 10, accuracy: 0.00002)
+                guard x != 0 else { return }
+                movingFrames += 1
+                XCTAssertEqual(x.signum(), direction)
+                XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventDeltaAxis1), 0)
+                XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventDeltaAxis2).signum(), direction)
+                XCTAssertEqual(event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1), 0)
+            }
+            let input = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line,
+                                              wheelCount: 2, wheel1: 0, wheel2: 0, wheel3: 0))
+            input.flags = .maskShift
+            input.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: direction)
+            input.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Double(direction) / 2)
+            poster.updateShifting(enable: true)
+            poster.update(event: input, duration: 0.1, y: Double(direction) * 35, x: 0,
+                          speed: 3, targetPID: getpid()).tryStart()
+            func advance() {
+                for _ in 0..<5 {
+                    now += 1.0 / 60
+                    clock.onTick?(FrameTick(timestamp: now, interval: 1.0 / 60))
+                }
+            }
+            advance()
+            XCTAssertGreaterThan(movingFrames, 0)
+            let beforeRelease = movingFrames
+            poster.updateShifting(enable: false)
+            advance()
+            XCTAssertGreaterThan(movingFrames, beforeRelease)
+            XCTAssertEqual(input.getIntegerValueField(.scrollWheelEventDeltaAxis1), direction)
+
+            // A new notch after key-up must start a clean vertical scroll.
+            verticalAfterRelease = true
+            input.flags = []
+            poster.update(event: input, duration: 0.1, y: Double(direction) * 35, x: 0,
+                          speed: 3, targetPID: getpid()).tryStart()
+            advance()
+            XCTAssertGreaterThan(verticalTotal * direction, 0)
+        }
+    }
+
     @MainActor
     func testNormalizedDisplayClockSelectsOnSessionStartAndCachesTheLayout() throws {
         let saved = Options.shared.scrollNormalizeTiming
