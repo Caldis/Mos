@@ -25693,97 +25693,192 @@
         }
       }
     },
-    "Off · zero overhead": {
-      "comment": "Diagnostic capture disabled status",
+    "Allow AI agents to access Mos diagnostic info for troubleshooting": {
+      "comment": "Diagnostic capture section description",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Off · zero overhead"
+            "value": "Allow AI agents to access Mos diagnostic info for troubleshooting"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已关闭 · 零性能开销"
+            "value": "允许智能体访问 Mos 的诊断信息以定位故障"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已關閉 · 零效能開銷"
+            "value": "允許智能體存取 Mos 的診斷資訊以定位故障"
           }
         },
         "zh-Hant-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "已關閉 · 零效能開銷"
+            "value": "允許智能體存取 Mos 的診斷資訊以定位故障"
           }
         },
         "zh-Hant-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "已關閉 · 零效能開銷"
+            "value": "允許智慧代理存取 Mos 的診斷資訊以定位故障"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "オフ · 負荷なし"
+            "value": "トラブルシューティングのため AI エージェントに Mos の診断情報へのアクセスを許可します"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "꺼짐 · 성능 영향 없음"
+            "value": "문제 해결을 위해 AI 에이전트가 Mos의 진단 정보에 접근할 수 있도록 허용합니다"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aus · kein Mehraufwand"
+            "value": "KI-Agenten den Zugriff auf Mos-Diagnoseinformationen zur Fehlerbehebung erlauben"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Désactivé · aucun surcoût"
+            "value": "Autoriser les agents IA à accéder aux informations de diagnostic de Mos pour résoudre les problèmes"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Выкл. · без нагрузки"
+            "value": "Разрешить ИИ-агентам доступ к диагностической информации Mos для устранения неполадок"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Вимк. · без навантаження"
+            "value": "Дозволити ШІ-агентам доступ до діагностичної інформації Mos для усунення несправностей"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vypnuto · nulová režie"
+            "value": "Povolit AI agentům přístup k diagnostickým informacím Mos pro řešení potíží"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ανενεργό · μηδενική επιβάρυνση"
+            "value": "Επιτρέψτε στους πράκτορες AI πρόσβαση στις διαγνωστικές πληροφορίες του Mos για αντιμετώπιση προβλημάτων"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ปิดอยู่ · ไม่มีภาระเครื่อง"
+            "value": "อนุญาตให้เอเจนต์ AI เข้าถึงข้อมูลวินิจฉัยของ Mos เพื่อช่วยแก้ไขปัญหา"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kapalı · sıfır ek yük"
+            "value": "Sorun giderme için yapay zekâ ajanlarının Mos tanılama bilgilerine erişmesine izin verin"
+          }
+        }
+      }
+    },
+    "Off": {
+      "comment": "Diagnostic capture disabled status",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关闭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已關閉"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已關閉"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已關閉"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "꺼짐"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactivé"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выкл."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вимк."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vypnuto"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ανενεργό"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปิดอยู่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapalı"
           }
         }
       }

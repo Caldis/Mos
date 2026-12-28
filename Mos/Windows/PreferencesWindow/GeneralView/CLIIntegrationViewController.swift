@@ -169,6 +169,13 @@ class CLIIntegrationViewController: NSViewController {
         diagnosticsHeaderRow.alignment = .centerY
         diagnosticsHeaderRow.spacing = 8
 
+        let diagnosticsBody = wrappingLabel(
+            NSLocalizedString(
+                "Allow AI agents to access Mos diagnostic info for troubleshooting",
+                comment: "Diagnostic capture section description"
+            )
+        )
+
         diagnosticToggleCheckbox.title = NSLocalizedString(
             "Allow Diagnostic Capture",
             comment: "Checkbox enabling opt-in diagnostic capture for AI agents"
@@ -202,7 +209,7 @@ class CLIIntegrationViewController: NSViewController {
         diagnosticsActionRow.alignment = .centerY
         diagnosticsActionRow.spacing = 8
 
-        let diagnosticsBox = sectionBox(views: [diagnosticsHeaderRow, diagnosticsActionRow], spacing: 6)
+        let diagnosticsBox = sectionBox(views: [diagnosticsHeaderRow, diagnosticsBody, diagnosticsActionRow])
 
         // MARK: 底部 (左: 查看文档; 右: 完成)
         let doneButton = NSButton(title: NSLocalizedString("Done", comment: ""), target: self, action: #selector(doneClick))
@@ -286,7 +293,7 @@ class CLIIntegrationViewController: NSViewController {
         } else {
             diagnosticStatusLabel.textColor = .secondaryLabelColor
             diagnosticStatusLabel.stringValue = NSLocalizedString(
-                "Off · zero overhead",
+                "Off",
                 comment: "Diagnostic capture disabled status"
             )
         }
