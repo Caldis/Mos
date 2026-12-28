@@ -298,6 +298,32 @@ final class UILayoutSmokeTests: XCTestCase {
         try writePNG(view, window: window, name: "general-tab")
     }
 
+    func testPreferencesWindowInitialToolbarLayout() throws {
+        let storyboard = NSStoryboard(name: "Main", bundle: Bundle(for: PreferencesWindowController.self))
+        guard let controller = storyboard.instantiateController(withIdentifier: "preferencesWindowController") as? PreferencesWindowController,
+              let window = controller.window,
+              let contentView = window.contentView,
+              let themeFrame = contentView.superview else {
+            return XCTFail("cannot instantiate preferencesWindowController")
+        }
+        defer {
+            window.orderOut(nil)
+            controller.close()
+        }
+        if #available(macOS 11.0, *) {
+            XCTAssertEqual(window.toolbarStyle, .preference)
+        }
+        window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
+        controller.showWindow(nil)
+        window.orderBack(nil)
+        window.displayIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+        XCTAssert((200...320).contains(window.frame.height), "preferences initial window height \(window.frame.height) out of sane range")
+        assertNoAmbiguity(in: contentView)
+        assertNoCollapsedText(in: contentView)
+        try writePNG(themeFrame, window: window, name: "preferences-window-toolbar")
+    }
+
     func testApplicationTabThreeColumnLayout() throws {
         let savedApps = Options.shared.application.applications.allElements
         defer {

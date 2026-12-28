@@ -46,6 +46,28 @@ class PreferencesTabViewController: NSTabViewController {
         }
     }
 
+    // Declare flexible spacers via the toolbar delegate rather than mutating toolbar items in windowDidLoad
+    // so macOS 26+ computes preference platter widths consistently on initial display and appearance changes.
+    override func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        var identifiers = super.toolbarDefaultItemIdentifiers(toolbar)
+        if #available(macOS 11.0, *) {
+            for index in stride(from: min(4, identifiers.count - 1), through: 1, by: -1) {
+                identifiers.insert(.flexibleSpace, at: index)
+            }
+        } else if identifiers.count > 3 {
+            identifiers.insert(.flexibleSpace, at: 3)
+        }
+        return identifiers
+    }
+
+    override func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        var identifiers = super.toolbarAllowedItemIdentifiers(toolbar)
+        if !identifiers.contains(.flexibleSpace) {
+            identifiers.append(.flexibleSpace)
+        }
+        return identifiers
+    }
+
     func updateWindowSize(for pane: NSViewController, animated: Bool = true) {
         guard backdrop.superview != nil, let window = view.window,
               pane === tabView.selectedTabViewItem?.viewController else { return }
