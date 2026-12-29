@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # update_appcast.sh - Sign zip and update appcast.xml
 # Usage: update_appcast.sh <zip_path> <release/notes/TAG.md> [--tag TAG]
-# Reads signing key from ~/.config/mos/sparkle_private_key (or SPARKLE_KEY_FILE) if present,
-# otherwise falls back to macOS Keychain via Sparkle sign_update tool.
+# Uses macOS Keychain (https://sparkle-project.org, account ed25519) by default via Sparkle sign_update;
+# honors SPARKLE_KEY_FILE (or legacy ~/.config/mos/sparkle_private_key) if explicitly present.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -40,12 +40,14 @@ if [[ -z "$SIGN_UPDATE" ]]; then
 fi
 [[ -n "$SIGN_UPDATE" ]] || die "Sparkle sign_update not found. Build the project in Xcode first."
 
-# Sign the zip (prefer local maintainer key file outside repo, fall back to Keychain)
-SPARKLE_KEY_FILE="${SPARKLE_KEY_FILE:-$HOME/.config/mos/sparkle_private_key}"
-if [[ -f "$SPARKLE_KEY_FILE" ]]; then
+# Sign the zip (Keychain default; optional SPARKLE_KEY_FILE or legacy file override)
+if [[ -n "${SPARKLE_KEY_FILE:-}" ]]; then
+  [[ -f "$SPARKLE_KEY_FILE" ]] || die "SPARKLE_KEY_FILE not found: $SPARKLE_KEY_FILE"
   SIGN_OUTPUT=$("$SIGN_UPDATE" --ed-key-file "$SPARKLE_KEY_FILE" "$ZIP_PATH" 2>&1) || die "Signing failed with key file: $SPARKLE_KEY_FILE"
+elif [[ -f "$HOME/.config/mos/sparkle_private_key" ]]; then
+  SIGN_OUTPUT=$("$SIGN_UPDATE" --ed-key-file "$HOME/.config/mos/sparkle_private_key" "$ZIP_PATH" 2>&1) || die "Signing failed with key file: $HOME/.config/mos/sparkle_private_key"
 else
-  SIGN_OUTPUT=$("$SIGN_UPDATE" "$ZIP_PATH" 2>&1) || die "Signing failed. Place private key at ~/.config/mos/sparkle_private_key (chmod 600) or import into Keychain with: generate_keys -f <key_file>"
+  SIGN_OUTPUT=$("$SIGN_UPDATE" "$ZIP_PATH" 2>&1) || die "Signing failed. Import Mos Sparkle EdDSA key into login Keychain with: generate_keys -f <key_file> (or set SPARKLE_KEY_FILE)"
 fi
 
 ED_SIGNATURE=$(echo "$SIGN_OUTPUT" | grep -o 'sparkle:edSignature="[^"]*"' | sed 's/sparkle:edSignature="//;s/"//')
