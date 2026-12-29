@@ -1113,4 +1113,37 @@ final class UILayoutSmokeTests: XCTestCase {
             try writePNG(view, window: window, name: name)
         }
     }
+
+    func testWelcomeWindowMacOS273OverrideLayout() throws {
+        let scenarios: [(String, WelcomeCapabilities, Bool)] = [
+            ("welcome-legacy-26-unauth", .simulated(macOS: 26, 0, reduceMotion: true), false),
+            ("welcome-27-3-unauth", .simulated(macOS: 27, 3, reduceMotion: true), false),
+            ("welcome-27-3-auth", .simulated(macOS: 27, 3, reduceMotion: true), true),
+        ]
+
+        for (name, capabilities, authorized) in scenarios {
+            try WelcomeCapabilities.withCurrent(capabilities) {
+                let controller = WelcomeViewController(initialAuthorized: authorized)
+                let window = NSWindow(
+                    contentRect: NSRect(origin: .zero, size: WelcomeWindowController.windowSize),
+                    styleMask: [.titled, .closable, .fullSizeContentView],
+                    backing: .buffered,
+                    defer: false
+                )
+                window.isReleasedWhenClosed = false
+                window.contentViewController = controller
+                defer {
+                    controller.finish()
+                    window.orderOut(nil)
+                    window.close()
+                }
+
+                controller.view.layoutSubtreeIfNeeded()
+                assertNoAmbiguity(in: controller.view)
+                assertNoCollapsedText(in: controller.view)
+                XCTAssertEqual(controller.view.frame.size, WelcomeWindowController.windowSize)
+                try writePNG(controller.view, window: window, name: name)
+            }
+        }
+    }
 }

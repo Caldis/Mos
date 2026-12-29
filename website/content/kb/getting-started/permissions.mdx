@@ -12,9 +12,23 @@ processing.
 
 ## Granting the permission
 
+### macOS 27.3 and later
+
+Apple renamed and split this permission into **System & App Protection Override** and disabled dragging apps into the list:
+
+1. Launch Mos and click **Grant Access**. Mos opens **System Settings → Privacy & Security → System & App Protection Override** and displays a floating guide.
+2. Click **+** at the bottom of the list, then choose **Mos** under **Recently Requested**, or click **Choose App…** and select `/Applications/Mos.app` (you can copy the path from the floating guide and press `⇧⌘G` in the file chooser).
+3. When macOS asks whether to choose specific apps or override protections, choose **Override System Protections** so Mos can process mouse input across all apps.
+
+<Callout type="info">
+  On macOS 27.3 and later, keep `Mos.app` inside `/Applications`. Running Mos from a temporary directory or disk image can prevent macOS from binding the permission grant to the app.
+</Callout>
+
+### macOS 27.2 and earlier
+
 1. Launch Mos. The app opens a prompt that leads to the permission settings.
-2. Go to **System Settings → Privacy & Security → Accessibility**.
-3. Unlock the panel, then enable the switch next to **Mos**.
+2. Go to **System Settings → Privacy & Security → Accessibility** (labeled **Device Control and Data Access** on macOS 27.0–27.2).
+3. Unlock the panel, then enable the switch next to **Mos** (or drag Mos into the list).
 
 Mos detects the grant automatically and starts processing scrolling
 immediately; the app keeps running throughout.

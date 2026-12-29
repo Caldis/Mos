@@ -64,11 +64,11 @@ struct WelcomeCapabilities: Equatable {
     }
 
     #if DEBUG
-    static func withCurrent(_ capabilities: WelcomeCapabilities, _ body: () -> Void) {
+    static func withCurrent(_ capabilities: WelcomeCapabilities, _ body: () throws -> Void) rethrows {
         let previous = overrideCapabilities
         overrideCapabilities = capabilities
         defer { overrideCapabilities = previous }
-        body()
+        try body()
     }
     #endif
 
@@ -81,6 +81,24 @@ struct WelcomeCapabilities: Equatable {
         }
         #endif
         return true
+    }
+
+    @inline(__always)
+    var operatingSystemVersion: OperatingSystemVersion {
+        #if DEBUG
+        if let version = simulatedOSVersion {
+            return version
+        }
+        #endif
+        return ProcessInfo.processInfo.operatingSystemVersion
+    }
+
+    /// macOS 27.3+ replaced Accessibility with System & App Protection Override for
+    /// input-control utilities and prompts users to confirm "Override System Protections".
+    @inline(__always)
+    var usesSystemProtectionOverride: Bool {
+        let version = operatingSystemVersion
+        return (version.majorVersion, version.minorVersion) >= (27, 3)
     }
 
     @inline(__always)
@@ -1089,7 +1107,15 @@ final class WelcomeFooterStatusView: NSView {
     private let indicatorDot = NSView()
     private let glyphView = NSImageView()
     private let label = WelcomeStaticLabel(staticText: "")
-    private let stack = NSStackView()
+    private let hintLabel = WelcomeStaticLabel(staticText: "", wrapping: true)
+    private let statusStack = NSStackView()
+    private var statusBottomConstraint: NSLayoutConstraint?
+    private var hintConstraints: [NSLayoutConstraint] = []
+
+    #if DEBUG
+    var statusTextForTests: String { label.stringValue }
+    var hintTextForTests: String? { hintLabel.superview != nil && !hintLabel.isHidden ? hintLabel.stringValue : nil }
+    #endif
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1120,21 +1146,39 @@ final class WelcomeFooterStatusView: NSView {
         label.allowsEditingTextAttributes = false
         label.refusesFirstResponder = true
 
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.spacing = 6
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.addArrangedSubview(indicatorDot)
-        stack.addArrangedSubview(glyphView)
-        stack.addArrangedSubview(label)
+        hintLabel.translatesAutoresizingMaskIntoConstraints = false
+        hintLabel.alignment = .center
+        hintLabel.font = .systemFont(ofSize: 11, weight: .regular)
+        hintLabel.textColor = .secondaryLabelColor
+        hintLabel.lineBreakMode = .byWordWrapping
+        hintLabel.maximumNumberOfLines = 0
+        hintLabel.isEditable = false
+        hintLabel.isSelectable = false
+        hintLabel.allowsEditingTextAttributes = false
+        hintLabel.refusesFirstResponder = true
+        hintLabel.setContentCompressionResistancePriority(.required, for: .vertical)
+        hintLabel.setContentHuggingPriority(.required, for: .vertical)
 
-        addSubview(stack)
+        statusStack.orientation = .horizontal
+        statusStack.alignment = .centerY
+        statusStack.spacing = 6
+        statusStack.translatesAutoresizingMaskIntoConstraints = false
+        statusStack.addArrangedSubview(indicatorDot)
+        statusStack.addArrangedSubview(glyphView)
+        statusStack.addArrangedSubview(label)
+
+        addSubview(statusStack)
+
+        let statusBottom = statusStack.bottomAnchor.constraint(equalTo: bottomAnchor)
+        statusBottomConstraint = statusBottom
+
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            statusStack.topAnchor.constraint(equalTo: topAnchor),
+            statusStack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            statusStack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
+            statusStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            statusStack.heightAnchor.constraint(greaterThanOrEqualToConstant: 18),
+            statusBottom,
             heightAnchor.constraint(greaterThanOrEqualToConstant: 18)
         ])
     }
@@ -1151,22 +1195,30 @@ final class WelcomeFooterStatusView: NSView {
     func applyState(_ state: State, animated: Bool = false) {
         let changed = currentState != state
         currentState = state
+        let usesOverride = WelcomeCapabilities.current.usesSystemProtectionOverride
         switch state {
         case .required:
             indicatorDot.isHidden = true
             glyphView.isHidden = false
-            label.stringValue = NSLocalizedString("Accessibility permission required", comment: "Welcome permission footer hint")
+            label.stringValue = usesOverride
+                ? NSLocalizedString("System & App Protection Override permission required", comment: "Welcome permission footer hint on macOS 27.3+")
+                : NSLocalizedString("Accessibility permission required", comment: "Welcome permission footer hint")
             label.font = .systemFont(ofSize: 11.5, weight: .regular)
+            setHintVisible(usesOverride)
         case .waiting:
             indicatorDot.isHidden = false
             glyphView.isHidden = true
-            label.stringValue = NSLocalizedString("Waiting for Accessibility permission…", comment: "Welcome waiting footer status")
+            label.stringValue = usesOverride
+                ? NSLocalizedString("Waiting for System & App Protection Override permission…", comment: "Welcome waiting footer status on macOS 27.3+")
+                : NSLocalizedString("Waiting for Accessibility permission…", comment: "Welcome waiting footer status")
             label.font = .systemFont(ofSize: 11.5, weight: .regular)
+            setHintVisible(usesOverride)
         case .authorized:
             indicatorDot.isHidden = true
             glyphView.isHidden = false
             label.stringValue = NSLocalizedString("Authorized", comment: "")
             label.font = .systemFont(ofSize: 12, weight: .medium)
+            setHintVisible(false)
         }
         renderColors()
         updatePulse()
@@ -1177,6 +1229,45 @@ final class WelcomeFooterStatusView: NSView {
             pop.toValue = NSValue(caTransform3D: CATransform3DIdentity)
             layer.add(pop, forKey: "welcome.footerPop")
         }
+    }
+
+    private func setHintVisible(_ visible: Bool) {
+        guard visible else {
+            NSLayoutConstraint.deactivate(hintConstraints)
+            hintConstraints.removeAll()
+            hintLabel.removeFromSuperview()
+            hintLabel.stringValue = ""
+            statusBottomConstraint?.isActive = true
+            return
+        }
+        statusBottomConstraint?.isActive = false
+        if hintLabel.superview == nil {
+            addSubview(hintLabel)
+            hintConstraints = [
+                hintLabel.topAnchor.constraint(equalTo: statusStack.bottomAnchor, constant: 4),
+                hintLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
+                hintLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
+                hintLabel.bottomAnchor.constraint(equalTo: bottomAnchor)
+            ]
+            NSLayoutConstraint.activate(hintConstraints)
+        }
+        hintLabel.isHidden = false
+        let text = NSLocalizedString(
+            "Choose “Override System Protections” when prompted so Mos works across all apps.",
+            comment: "Welcome macOS 27.3+ override dialog guidance"
+        )
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineSpacing = 1.5
+        paragraph.lineBreakMode = .byWordWrapping
+        hintLabel.attributedStringValue = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .regular),
+                .foregroundColor: NSColor.secondaryLabelColor,
+                .paragraphStyle: paragraph
+            ]
+        )
     }
 
     func updatePulse() {

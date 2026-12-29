@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/jaywcjlove/PermissionFlow",
       "state" : {
-        "revision" : "65434c9ae04dba97cf52c1dffbe3e4e62b547c82",
-        "version" : "2.11.4"
+        "revision" : "64ccfc2acb9585681cdb30281d9dd057f39e027f",
+        "version" : "3.1.0"
       }
     },
     {

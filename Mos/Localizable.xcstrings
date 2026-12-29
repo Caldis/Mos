@@ -27117,6 +27117,291 @@
           }
         }
       }
+    },
+    "Choose “Override System Protections” when prompted so Mos works across all apps.": {
+      "comment": "Welcome macOS 27.3+ override dialog guidance",
+      "localizations": {
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Po zobrazení výzvy vyberte „Obejít systémové ochrany“, aby Mos fungoval ve všech aplikacích."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle bei der Abfrage „Schutzfunktionen des Systems umgehen“, damit Mos in allen Apps funktioniert."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Όταν ζητηθεί, επιλέξτε «Παράκαμψη των προστασιών συστήματος» ώστε το Mos να λειτουργεί σε όλες τις εφαρμογές."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose “Override System Protections” when prompted so Mos works across all apps."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez « Ignorer les protections système » à l’invite pour que Mos fonctionne dans toutes les apps."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認が表示されたら、すべてのアプリで Mos が動作するよう“システム保護を無視”を選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지가 표시되면 모든 앱에서 Mos가 작동하도록 ‘시스템 보호 기능 오버라이드’를 선택하십시오."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При запросе выберите «Обойти защиту системы», чтобы Mos работал во всех приложениях."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อมีหน้าต่างแจ้งเตือน ให้เลือก “แทนที่การปกป้องของระบบ” เพื่อให้ Mos ทำงานได้ในทุกแอป"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstendiğinde Mos’un tüm uygulamalarda çalışması için “Sistem Korumalarını Geçersiz Kıl” seçeneğini seçin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Коли з’явиться запит, виберіть «Обхід системних захистів», щоб Mos працював у всіх програмах."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统提示时请选择“覆盖系统保护”，使 Mos 在所有 App 中生效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統提示時請選擇「覆蓋系統防護」，讓 Mos 在所有 App 中生效。"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統提示時請選擇「覆蓋系統保護」，讓 Mos 在所有 App 中生效。"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統提示時請選擇「覆蓋系統防護」，讓 Mos 在所有 App 中生效。"
+          }
+        }
+      }
+    },
+    "System & App Protection Override permission required": {
+      "comment": "Welcome permission footer hint on macOS 27.3+",
+      "localizations": {
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vyžaduje „Obcházení ochrany systému a aplikací“"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Umgehen von Schutzfunktionen für System und Apps“ erforderlich"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Απαιτείται «Παράκαμψη της προστασίας συστήματος και εφαρμογών»"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires System & App Protection Override"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Ignorer les protections du système et des apps » requis"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“システムとアプリの保護を無視”の権限が必要です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘시스템 및 앱 보호 기능 오버라이드’ 권한이 필요합니다"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требуется «Обход защиты системы и приложений»"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ต้องเปิดใช้ “การแทนที่การปกป้องของระบบและแอป”"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Sistem ve Uygulama Korumasını Geçersiz Kılma” gerekli"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Потрібен «Обхід захисту системи та програм»"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要“系统与App保护覆盖”权限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要「覆蓋系統與App防護」權限"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要「系統與App保護覆蓋」權限"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要「覆蓋系統與App防護」權限"
+          }
+        }
+      }
+    },
+    "Waiting for System & App Protection Override permission…": {
+      "comment": "Welcome waiting footer status on macOS 27.3+",
+      "localizations": {
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čekání na „Obcházení ochrany systému a aplikací“…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warten auf „Umgehen von Schutzfunktionen für System und Apps“…"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αναμονή για «Παράκαμψη της προστασίας συστήματος και εφαρμογών»…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for System & App Protection Override…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente de « Ignorer les protections du système et des apps »…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“システムとアプリの保護を無視”の権限を待機中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘시스템 및 앱 보호 기능 오버라이드’ 권한을 기다리는 중…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ожидание «Обход защиты системы и приложений»…"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กำลังรอ “การแทนที่การปกป้องของระบบและแอป”…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Sistem ve Uygulama Korumasını Geçersiz Kılma” bekleniyor…"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очікування «Обхід захисту системи та програм»…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待“系统与App保护覆盖”权限…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待「覆蓋系統與App防護」權限…"
+          }
+        },
+        "zh-Hant-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待「系統與App保護覆蓋」權限…"
+          }
+        },
+        "zh-Hant-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待「覆蓋系統與App防護」權限…"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

@@ -447,6 +447,56 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
         XCTAssertFalse(state.update(authorized: true))
     }
 
+    func testWelcomeFooterStatusAdaptsForMacOS273ProtectionOverride() {
+        let footer = WelcomeFooterStatusView()
+
+        WelcomeCapabilities.withCurrent(.simulated(macOS: 27, 2)) {
+            footer.applyState(.required)
+            XCTAssertEqual(
+                footer.statusTextForTests,
+                NSLocalizedString("Accessibility permission required", comment: "")
+            )
+            XCTAssertNil(footer.hintTextForTests)
+
+            footer.applyState(.waiting)
+            XCTAssertEqual(
+                footer.statusTextForTests,
+                NSLocalizedString("Waiting for Accessibility permission…", comment: "")
+            )
+            XCTAssertNil(footer.hintTextForTests)
+
+            footer.applyState(.authorized)
+            XCTAssertEqual(footer.statusTextForTests, NSLocalizedString("Authorized", comment: ""))
+            XCTAssertNil(footer.hintTextForTests)
+        }
+
+        WelcomeCapabilities.withCurrent(.simulated(macOS: 27, 3)) {
+            footer.applyState(.required)
+            XCTAssertEqual(
+                footer.statusTextForTests,
+                NSLocalizedString("System & App Protection Override permission required", comment: "")
+            )
+            XCTAssertEqual(
+                footer.hintTextForTests,
+                NSLocalizedString("Choose “Override System Protections” when prompted so Mos works across all apps.", comment: "")
+            )
+
+            footer.applyState(.waiting)
+            XCTAssertEqual(
+                footer.statusTextForTests,
+                NSLocalizedString("Waiting for System & App Protection Override permission…", comment: "")
+            )
+            XCTAssertEqual(
+                footer.hintTextForTests,
+                NSLocalizedString("Choose “Override System Protections” when prompted so Mos works across all apps.", comment: "")
+            )
+
+            footer.applyState(.authorized)
+            XCTAssertEqual(footer.statusTextForTests, NSLocalizedString("Authorized", comment: ""))
+            XCTAssertNil(footer.hintTextForTests)
+        }
+    }
+
     func testWelcomeWindowSkipsSystemOrderingAnimation() throws {
         let controller = WelcomeWindowController()
         let window = try XCTUnwrap(controller.window)
@@ -1027,6 +1077,16 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
         let parsedTahoe = WelcomeCapabilities.parse(arguments: ["--mos-simulate-macos=26.0"])
         XCTAssertTrue(parsedTahoe.supports(macOS: 13, 0))
         XCTAssertTrue(parsedTahoe.supports(macOS: 26, 0))
+        XCTAssertFalse(parsedTahoe.usesSystemProtectionOverride)
+
+        let parsed272 = WelcomeCapabilities.parse(arguments: ["--mos-simulate-macos=27.2"])
+        XCTAssertFalse(parsed272.usesSystemProtectionOverride)
+
+        let parsed273 = WelcomeCapabilities.parse(arguments: ["--mos-simulate-macos=27.3"])
+        XCTAssertTrue(parsed273.usesSystemProtectionOverride)
+
+        let parsed274 = WelcomeCapabilities.parse(arguments: ["--mos-simulate-macos=27.4"])
+        XCTAssertTrue(parsed274.usesSystemProtectionOverride)
 
         let presets: [(String, WelcomeCapabilities)] = [
             ("10.13", .simulated(macOS: 10, 13)),
@@ -1035,6 +1095,9 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
             ("12.0", parsedMonterey),
             ("15.0", parsedSequoia),
             ("26.0", parsedTahoe),
+            ("27.2", parsed272),
+            ("27.3", parsed273),
+            ("27.4", parsed274),
             ("10.13-reduced-motion", .simulated(macOS: 10, 13, reduceMotion: true))
         ]
 

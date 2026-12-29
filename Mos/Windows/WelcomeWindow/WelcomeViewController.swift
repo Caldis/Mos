@@ -99,6 +99,11 @@ final class WelcomeViewController: NSViewController {
         contentStage.addSubview(actionDock)
         contentStage.addSubview(artwork)
 
+        let compactForOverrideHint = WelcomeCapabilities.current.usesSystemProtectionOverride
+        let featuresTopSpacing: CGFloat = compactForOverrideHint ? 18 : 24
+        let dockTopSpacing: CGFloat = compactForOverrideHint ? 14 : 20
+        let dockBottomInset: CGFloat = compactForOverrideHint ? -18 : -24
+
         NSLayoutConstraint.activate([
             artwork.topAnchor.constraint(equalTo: contentStage.topAnchor, constant: 20),
             artwork.centerXAnchor.constraint(equalTo: contentStage.centerXAnchor),
@@ -109,14 +114,14 @@ final class WelcomeViewController: NSViewController {
             headerStack.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: 34),
             headerStack.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -34),
 
-            featuresStack.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 24),
+            featuresStack.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: featuresTopSpacing),
             featuresStack.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: 38),
             featuresStack.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -38),
 
-            actionDock.topAnchor.constraint(greaterThanOrEqualTo: featuresStack.bottomAnchor, constant: 20),
+            actionDock.topAnchor.constraint(greaterThanOrEqualTo: featuresStack.bottomAnchor, constant: dockTopSpacing),
             actionDock.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: 38),
             actionDock.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -38),
-            actionDock.bottomAnchor.constraint(equalTo: contentStage.bottomAnchor, constant: -24)
+            actionDock.bottomAnchor.constraint(equalTo: contentStage.bottomAnchor, constant: dockBottomInset)
         ])
 
         renderState(animated: false)
@@ -235,7 +240,7 @@ final class WelcomeViewController: NSViewController {
     private func configureFeatures() {
         featuresStack.orientation = .vertical
         featuresStack.alignment = .leading
-        featuresStack.spacing = 22
+        featuresStack.spacing = WelcomeCapabilities.current.usesSystemProtectionOverride ? 17 : 22
         featuresStack.translatesAutoresizingMaskIntoConstraints = false
 
         for row in featureRows {
@@ -250,7 +255,7 @@ final class WelcomeViewController: NSViewController {
 
         actionDock.orientation = .vertical
         actionDock.alignment = .centerX
-        actionDock.spacing = 10
+        actionDock.spacing = WelcomeCapabilities.current.usesSystemProtectionOverride ? 8 : 10
         actionDock.translatesAutoresizingMaskIntoConstraints = false
         actionDock.wantsLayer = true
         actionDock.addArrangedSubview(actionButton)

@@ -674,7 +674,7 @@
 			repositoryURL = "https://github.com/jaywcjlove/PermissionFlow";
 			requirement = {
 				kind = exactVersion;
-				version = 2.11.4;
+				version = 3.1.0;
 			};
 		};
 		AADD0000000000000000000D /* XCRemoteSwiftPackageReference "Vortex" */ = {
