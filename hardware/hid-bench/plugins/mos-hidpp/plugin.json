@@ -1,0 +1,17 @@
+{
+  "id": "mos-hidpp",
+  "version": "0.1.0",
+  "plugin_api": 1,
+  "description": "Mos ESP32-S3 HIL bench controller (profile switching, Logitech HID++ buttons/slots/quirks, ROM bootloader entry).",
+  "capabilities": ["mos-hidpp"],
+  "commands": [
+    {
+      "name": "mos-bench",
+      "summary": "Control Mos HID Bench profiles, Logitech HID++ state, slot hotplug, and ROM bootloader entry.",
+      "args": ["status | profile <name> | pid <hex|0> | replug [ms] | bootloader | logi ..."],
+      "exit_codes": [0, 1, 2, 10, 11, 14],
+      "layer": "plugin",
+      "plugin": "mos-hidpp"
+    }
+  ]
+}

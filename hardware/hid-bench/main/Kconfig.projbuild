@@ -1,0 +1,84 @@
+menu "Mos HID Bench Configuration"
+
+    choice HID_BENCH_DEFAULT_PROFILE
+        prompt "Default HID profile when NVS is empty"
+        default HID_BENCH_DEFAULT_PROFILE_USB_BOLT
+        help
+            Initial USB/BLE HID persona selected on first boot (overridable at runtime via `profile set` stored in NVS).
+
+        config HID_BENCH_DEFAULT_PROFILE_USB_MOUSE
+            bool "Standard Wired USB Mouse (16-bit XY, 8 buttons, Wheel, AC Pan)"
+
+        config HID_BENCH_DEFAULT_PROFILE_USB_BOLT
+            bool "Logitech Bolt USB Receiver (Composite KB + Mouse + Vendor 0xFF43 HID++)"
+
+        config HID_BENCH_DEFAULT_PROFILE_USB_UNIFYING
+            bool "Logitech Unifying USB Receiver (Composite KB + Mouse + Vendor 0xFF00 HID++)"
+
+        config HID_BENCH_DEFAULT_PROFILE_BLE_MOUSE
+            bool "Standard BLE HOGP Mouse (USB stays USB-Serial-JTAG)"
+
+        config HID_BENCH_DEFAULT_PROFILE_BLE_LOGI
+            bool "Logitech BLE Direct Mouse (PnP 0x046D + Mouse + Vendor 0xFF43 Report 0x11)"
+    endchoice
+
+    choice HID_BENCH_DISPLAY_BACKEND
+        prompt "Optional zero-LVGL centered status display"
+        default HID_BENCH_DISPLAY_NONE
+        help
+            Optional read-only status screen showing centered ASCII text.
+            Firmware logic is strictly headless-first; panel init failure degrades silently to headless mode.
+
+        config HID_BENCH_DISPLAY_NONE
+            bool "None (headless, zero display overhead — Waveshare S3-Zero / DevKitC)"
+
+        config HID_BENCH_DISPLAY_ST77916_360
+            bool "Waveshare ESP32-S3-Touch-LCD-1.85C V2 (360x360 round ST77916 QSPI)"
+
+        config HID_BENCH_DISPLAY_GENERIC_SPI
+            bool "Generic SPI LCD (ST7789, custom resolution via Kconfig)"
+    endchoice
+
+    config HID_BENCH_DISPLAY_WIDTH
+        int "Generic SPI display width (px)"
+        depends on HID_BENCH_DISPLAY_GENERIC_SPI
+        default 240
+        range 64 800
+
+    config HID_BENCH_DISPLAY_HEIGHT
+        int "Generic SPI display height (px)"
+        depends on HID_BENCH_DISPLAY_GENERIC_SPI
+        default 240
+        range 64 800
+
+    config HID_BENCH_DISPLAY_SPI_SCLK
+        int "Generic SPI SCLK GPIO"
+        depends on HID_BENCH_DISPLAY_GENERIC_SPI
+        default 12
+
+    config HID_BENCH_DISPLAY_SPI_MOSI
+        int "Generic SPI MOSI GPIO"
+        depends on HID_BENCH_DISPLAY_GENERIC_SPI
+        default 11
+
+    config HID_BENCH_DISPLAY_SPI_CS
+        int "Generic SPI CS GPIO"
+        depends on HID_BENCH_DISPLAY_GENERIC_SPI
+        default 10
+
+    config HID_BENCH_DISPLAY_SPI_DC
+        int "Generic SPI DC GPIO"
+        depends on HID_BENCH_DISPLAY_GENERIC_SPI
+        default 9
+
+    config HID_BENCH_DISPLAY_SPI_RST
+        int "Generic SPI RST GPIO (-1 if unused)"
+        depends on HID_BENCH_DISPLAY_GENERIC_SPI
+        default -1
+
+    config HID_BENCH_DISPLAY_BL_GPIO
+        int "Generic SPI backlight GPIO (-1 if unused)"
+        depends on HID_BENCH_DISPLAY_GENERIC_SPI
+        default -1
+
+endmenu

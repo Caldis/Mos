@@ -1,0 +1,10 @@
+build/
+managed_components/
+dependencies.lock
+sdkconfig
+sdkconfig.old
+sdkconfig.fragments
+hardware.local.json
+.harness/
+__pycache__/
+.pytest_cache/

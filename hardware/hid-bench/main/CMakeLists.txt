@@ -1,0 +1,33 @@
+set(reqs
+    nvs_flash
+    bt
+    esp_hid
+    esp_timer
+    esp_driver_gpio
+    esp_driver_uart
+    esp_driver_spi
+    esp_driver_i2c
+    esp_driver_ledc
+    esp_lcd
+    panel_st77916
+    esp-harness-console
+    esp-harness-hid
+    esp-harness-fb
+    esp-harness-probe
+    esp-harness-nvs
+    esp-harness-util
+)
+
+idf_component_register(
+    SRCS
+        "hid_bench_main.c"
+        "bench_config.c"
+        "logi_hidpp.c"
+        "usb_hid_transport.c"
+        "ble_hid_transport.c"
+        "status_display.c"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        ${reqs}
+)

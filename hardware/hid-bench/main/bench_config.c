@@ -1,0 +1,204 @@
+#include "bench_config.h"
+
+#include <string.h>
+
+#ifdef ESP_PLATFORM
+#include "esp_log.h"
+#include "harness/nvs_store.h"
+#include "sdkconfig.h"
+#endif
+
+#define BENCH_NVS_NS      "mos_hid"
+#define BENCH_NVS_KEY     "cfg"
+#define BENCH_NVS_SCHEMA  1u
+
+static uint32_t s_nvs_gen = 0;
+static bool s_nvs_write_protected = false;
+
+const char *bench_profile_name(bench_profile_t p)
+{
+    switch (p) {
+    case BENCH_PROFILE_USB_MOUSE:    return "usb_mouse";
+    case BENCH_PROFILE_USB_BOLT:     return "usb_bolt";
+    case BENCH_PROFILE_USB_UNIFYING: return "usb_unifying";
+    case BENCH_PROFILE_BLE_MOUSE:    return "ble_mouse";
+    case BENCH_PROFILE_BLE_LOGI:     return "ble_logi";
+    default:                         return "unknown";
+    }
+}
+
+const char *bench_profile_short_label(bench_profile_t p)
+{
+    switch (p) {
+    case BENCH_PROFILE_USB_MOUSE:    return "USB MOUSE";
+    case BENCH_PROFILE_USB_BOLT:     return "USB BOLT";
+    case BENCH_PROFILE_USB_UNIFYING: return "USB UNIFY";
+    case BENCH_PROFILE_BLE_MOUSE:    return "BLE MOUSE";
+    case BENCH_PROFILE_BLE_LOGI:     return "BLE LOGI";
+    default:                         return "UNKNOWN";
+    }
+}
+
+bool bench_profile_parse(const char *name, bench_profile_t *out)
+{
+    if (!name || !out) {
+        return false;
+    }
+    if (strcmp(name, "usb_mouse") == 0 || strcmp(name, "usb-mouse") == 0) {
+        *out = BENCH_PROFILE_USB_MOUSE;
+        return true;
+    }
+    if (strcmp(name, "usb_bolt") == 0 || strcmp(name, "usb-bolt") == 0 || strcmp(name, "bolt") == 0) {
+        *out = BENCH_PROFILE_USB_BOLT;
+        return true;
+    }
+    if (strcmp(name, "usb_unifying") == 0 || strcmp(name, "usb-unifying") == 0 || strcmp(name, "unifying") == 0) {
+        *out = BENCH_PROFILE_USB_UNIFYING;
+        return true;
+    }
+    if (strcmp(name, "ble_mouse") == 0 || strcmp(name, "ble-mouse") == 0) {
+        *out = BENCH_PROFILE_BLE_MOUSE;
+        return true;
+    }
+    if (strcmp(name, "ble_logi") == 0 || strcmp(name, "ble-logi") == 0 || strcmp(name, "ble") == 0) {
+        *out = BENCH_PROFILE_BLE_LOGI;
+        return true;
+    }
+    return false;
+}
+
+bool bench_profile_is_usb(bench_profile_t p)
+{
+    return p == BENCH_PROFILE_USB_MOUSE ||
+           p == BENCH_PROFILE_USB_BOLT ||
+           p == BENCH_PROFILE_USB_UNIFYING;
+}
+
+bool bench_profile_is_ble(bench_profile_t p)
+{
+    return p == BENCH_PROFILE_BLE_MOUSE || p == BENCH_PROFILE_BLE_LOGI;
+}
+
+bool bench_profile_is_logi(bench_profile_t p)
+{
+    return p == BENCH_PROFILE_USB_BOLT ||
+           p == BENCH_PROFILE_USB_UNIFYING ||
+           p == BENCH_PROFILE_BLE_LOGI;
+}
+
+uint16_t bench_profile_vendor_id(bench_profile_t p)
+{
+    return bench_profile_is_logi(p) ? 0x046Du : 0x303Au;
+}
+
+uint16_t bench_profile_default_pid(bench_profile_t p)
+{
+    /* Safe synthetic PIDs by default to avoid colliding with real mice or Logi Options+;
+     * use `profile pid 0xC548` (Bolt) or `0xC52B` (Unifying) when testing exact receiver PIDs. */
+    switch (p) {
+    case BENCH_PROFILE_USB_MOUSE:    return 0x4004u;
+    case BENCH_PROFILE_USB_BOLT:     return 0xBEE2u;
+    case BENCH_PROFILE_USB_UNIFYING: return 0xBEE1u;
+    case BENCH_PROFILE_BLE_MOUSE:    return 0x4005u;
+    case BENCH_PROFILE_BLE_LOGI:     return 0xBEE3u;
+    default:                         return 0x4004u;
+    }
+}
+
+uint16_t bench_profile_effective_pid(const bench_nvs_cfg_t *cfg)
+{
+    if (!cfg) {
+        return 0xBEE2u;
+    }
+    if (cfg->pid_override != 0) {
+        return cfg->pid_override;
+    }
+    return bench_profile_default_pid((bench_profile_t)cfg->profile);
+}
+
+const char *bench_profile_product_name(bench_profile_t p)
+{
+    switch (p) {
+    case BENCH_PROFILE_USB_MOUSE:    return "Mos Bench USB Mouse";
+    case BENCH_PROFILE_USB_BOLT:     return "Mos Bench Bolt Receiver";
+    case BENCH_PROFILE_USB_UNIFYING: return "Mos Bench Unifying Receiver";
+    case BENCH_PROFILE_BLE_MOUSE:    return "Mos Bench BLE Mouse";
+    case BENCH_PROFILE_BLE_LOGI:     return "Mos Bench MX 3S BLE";
+    default:                         return "Mos HID Bench";
+    }
+}
+
+void bench_config_defaults(bench_nvs_cfg_t *out)
+{
+    if (!out) {
+        return;
+    }
+    memset(out, 0, sizeof(*out));
+#if defined(CONFIG_HID_BENCH_DEFAULT_PROFILE_USB_MOUSE)
+    out->profile = (uint8_t)BENCH_PROFILE_USB_MOUSE;
+#elif defined(CONFIG_HID_BENCH_DEFAULT_PROFILE_USB_UNIFYING)
+    out->profile = (uint8_t)BENCH_PROFILE_USB_UNIFYING;
+#elif defined(CONFIG_HID_BENCH_DEFAULT_PROFILE_BLE_MOUSE)
+    out->profile = (uint8_t)BENCH_PROFILE_BLE_MOUSE;
+#elif defined(CONFIG_HID_BENCH_DEFAULT_PROFILE_BLE_LOGI)
+    out->profile = (uint8_t)BENCH_PROFILE_BLE_LOGI;
+#else
+    out->profile = (uint8_t)BENCH_PROFILE_USB_BOLT;
+#endif
+    out->ble_addr_salt = 0;
+    out->pid_override = 0;
+}
+
+bool bench_config_load(bench_nvs_cfg_t *out)
+{
+    bench_config_defaults(out);
+#ifdef ESP_PLATFORM
+    harness_nvs_info_t info;
+    memset(&info, 0, sizeof(info));
+    bench_nvs_cfg_t loaded;
+    esp_err_t err = harness_nvs_load_ex(
+        BENCH_NVS_NS,
+        BENCH_NVS_KEY,
+        BENCH_NVS_SCHEMA,
+        &loaded,
+        sizeof(loaded),
+        &info);
+    s_nvs_write_protected = info.write_protected;
+    if (err == ESP_OK && loaded.profile < (uint8_t)BENCH_PROFILE_COUNT) {
+        *out = loaded;
+        s_nvs_gen = info.generation;
+        return true;
+    }
+    s_nvs_gen = 0;
+    return false;
+#else
+    return false;
+#endif
+}
+
+bool bench_config_save(const bench_nvs_cfg_t *cfg)
+{
+    if (!cfg || cfg->profile >= (uint8_t)BENCH_PROFILE_COUNT) {
+        return false;
+    }
+#ifdef ESP_PLATFORM
+    uint32_t new_gen = 0;
+    esp_err_t err = harness_nvs_save_cas_verified(
+        BENCH_NVS_NS,
+        BENCH_NVS_KEY,
+        BENCH_NVS_SCHEMA,
+        cfg,
+        sizeof(*cfg),
+        s_nvs_gen,
+        s_nvs_write_protected,
+        &new_gen);
+    if (err == ESP_OK) {
+        s_nvs_gen = new_gen;
+        return true;
+    }
+    ESP_LOGW("bench_cfg", "NVS save failed: 0x%x", err);
+    return false;
+#else
+    return true;
+#endif
+}

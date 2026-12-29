@@ -1,0 +1,54 @@
+{
+  "schema": "esp-harness/v2",
+  "name": "mos-hid-bench",
+  "version": "0.1.0",
+  "profile": "headless",
+  "harness_min_version": "4.0.0",
+  "plugin_api": 1,
+  "board": "waveshare_lcd_1_85c_v2",
+  "port": "",
+  "capabilities": [
+    "usb-hid",
+    "ble-hid",
+    "display-fb",
+    "mos-hidpp"
+  ],
+  "plugins": [
+    "plugins/mos-hidpp"
+  ],
+  "modules": {
+    "scenes": false,
+    "console": true,
+    "toast": false,
+    "bridge": false,
+    "hooks": false,
+    "sim": false
+  },
+  "verify": {
+    "type": "command",
+    "cmd": [
+      "pytest",
+      "-q",
+      "tests/test_host_protocol.py"
+    ]
+  },
+  "agent": {
+    "bootstrap": "esp-harness manifest --json",
+    "verify": "esp-harness verify",
+    "cycle": [
+      "build",
+      "verify"
+    ]
+  },
+  "endpoints": {
+    "flash": {
+      "transport": "usb_serial_jtag",
+      "vid": "0x303A",
+      "pid": "0x1001"
+    },
+    "console": {
+      "transport": "usb_serial_jtag_or_cdc",
+      "note": "USB-Serial-JTAG in BLE modes, TinyUSB CDC-ACM in USB HID modes (same serial/MAC)"
+    }
+  }
+}
