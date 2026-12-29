@@ -10,6 +10,7 @@ enum ScrollDiagnosticDecision: String {
     case smoothedPartialPassthrough = "smoothed-partial-passthrough"
     case passthroughTrackpad = "passthrough-trackpad"
     case passthroughRemoteSmoothed = "passthrough-remote-smoothed"
+    case passthroughApplicationSwitcher = "passthrough-application-switcher"
     case passthroughLaunchpad = "passthrough-launchpad"
     case passthroughReverseOnly = "passthrough-reverse-only"
     case passthroughDisabled = "passthrough-disabled"

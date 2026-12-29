@@ -76,11 +76,18 @@ class ScrollCore: ScrollActionPort {
     var pressedMouseButtonsProvider: () -> Int = { NSEvent.pressedMouseButtons }
 #if DEBUG
     var scrollPosterForTests: ScrollPoster?
+    var applicationSwitcherActiveProviderForTests: (() -> Bool)?
     @inline(__always)
     private var activeScrollPoster: ScrollPoster { scrollPosterForTests ?? ScrollPoster.shared }
+    @inline(__always)
+    private var isApplicationSwitcherActive: Bool {
+        applicationSwitcherActiveProviderForTests?() ?? ApplicationSwitcherMonitor.shared.isActive
+    }
 #else
     @inline(__always)
     private var activeScrollPoster: ScrollPoster { ScrollPoster.shared }
+    @inline(__always)
+    private var isApplicationSwitcherActive: Bool { ApplicationSwitcherMonitor.shared.isActive }
 #endif
     // 例外应用数据
     var application: Application?
@@ -165,6 +172,22 @@ class ScrollCore: ScrollActionPort {
         if ScrollUtils.shared.isRemoteSmoothedEvent(event) {
             if isMonitoring {
                 recordScrollDecision(.passthroughRemoteSmoothed, event: event, targetApplication: nil, route: route)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+        // Application Switcher (Cmd+Tab) captures scroll events on Dock's private CGS connection;
+        // posting via CGEventPostToPid bypasses that capture and scrolls the window behind it.
+        if isApplicationSwitcherActive {
+            if !Options.shared.application.allowlist && Options.shared.scroll.reverse {
+                if hasVerticalDelta && Options.shared.scroll.reverseVertical {
+                    ScrollEvent.reverseY(scrollEvent)
+                }
+                if hasHorizontalDelta && Options.shared.scroll.reverseHorizontal {
+                    ScrollEvent.reverseX(scrollEvent)
+                }
+            }
+            if isMonitoring {
+                recordScrollDecision(.passthroughApplicationSwitcher, event: event, targetApplication: nil, route: route)
             }
             return Unmanaged.passUnretained(event)
         }
@@ -945,6 +968,12 @@ class ScrollCore: ScrollActionPort {
             ScrollPoster.shared.startKeeper()
             installOptionsObserverIfNeeded()
             syncTrackpadIdentity()
+            ApplicationSwitcherMonitor.shared.onActiveChanged = { [weak self] active in
+                if active {
+                    self?.activeScrollPoster.stop(.TrackingEnd)
+                }
+            }
+            ApplicationSwitcherMonitor.shared.start()
             // 应用滚动适配器: 只在目标应用运行时创建 session 层 tap
             ScrollAdapterCenter.shared.start()
         } catch {
@@ -970,6 +999,8 @@ class ScrollCore: ScrollActionPort {
         // Guard
         if !isActive {return}
         isActive = false
+        ApplicationSwitcherMonitor.shared.onActiveChanged = nil
+        ApplicationSwitcherMonitor.shared.stop()
         // 停止滚动事件发送器
         ScrollPoster.shared.stop()
         ScrollPoster.shared.stopKeeper()

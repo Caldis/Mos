@@ -40,9 +40,19 @@ final class ScrollAdapterCenter {
     private(set) var isStarted = false
 
     #if DEBUG
+    var applicationSwitcherActiveProviderForTests: (() -> Bool)?
     func setPassthroughTimestampForTests(_ timestamp: CGEventTimestamp, armed: Bool) {
         lastPassthroughTimestamp = timestamp
         isArmed = armed
+    }
+    @inline(__always)
+    private var isApplicationSwitcherActive: Bool {
+        applicationSwitcherActiveProviderForTests?() ?? ApplicationSwitcherMonitor.shared.isActive
+    }
+    #else
+    @inline(__always)
+    private var isApplicationSwitcherActive: Bool {
+        ApplicationSwitcherMonitor.shared.isActive
     }
     #endif
 
@@ -235,9 +245,10 @@ final class ScrollAdapterCenter {
     /// 未激活任何适配器时只读取一个布尔值
     func screenStandardScroll(_ event: CGEvent) -> Bool {
         guard isArmed else { return false }
-        if lastPassthroughTimestamp != 0 && event.timestamp == lastPassthroughTimestamp {
+        if event.timestamp == lastPassthroughTimestamp {
             return true
         }
+        guard !isApplicationSwitcherActive else { return false }
         if !isGateOpen, route(at: event.location) != nil {
             openGate()
         }
@@ -253,6 +264,9 @@ final class ScrollAdapterCenter {
             return Unmanaged.passUnretained(event)
         }
         guard type == .scrollWheel, !ScrollUtils.shared.isSyntheticSmoothEvent(event) else {
+            return Unmanaged.passUnretained(event)
+        }
+        if center.isApplicationSwitcherActive {
             return Unmanaged.passUnretained(event)
         }
         guard let route = center.route(at: event.location) else {
