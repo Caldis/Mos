@@ -40,12 +40,10 @@ if [[ -z "$SIGN_UPDATE" ]]; then
 fi
 [[ -n "$SIGN_UPDATE" ]] || die "Sparkle sign_update not found. Build the project in Xcode first."
 
-# Sign the zip (Keychain default; optional SPARKLE_KEY_FILE or legacy file override)
-if [[ -n "${SPARKLE_KEY_FILE:-}" ]]; then
-  [[ -f "$SPARKLE_KEY_FILE" ]] || die "SPARKLE_KEY_FILE not found: $SPARKLE_KEY_FILE"
+# Sign the zip (Keychain default; uses SPARKLE_KEY_FILE or legacy file when present)
+SPARKLE_KEY_FILE="${SPARKLE_KEY_FILE:-$HOME/.config/mos/sparkle_private_key}"
+if [[ -f "$SPARKLE_KEY_FILE" ]]; then
   SIGN_OUTPUT=$("$SIGN_UPDATE" --ed-key-file "$SPARKLE_KEY_FILE" "$ZIP_PATH" 2>&1) || die "Signing failed with key file: $SPARKLE_KEY_FILE"
-elif [[ -f "$HOME/.config/mos/sparkle_private_key" ]]; then
-  SIGN_OUTPUT=$("$SIGN_UPDATE" --ed-key-file "$HOME/.config/mos/sparkle_private_key" "$ZIP_PATH" 2>&1) || die "Signing failed with key file: $HOME/.config/mos/sparkle_private_key"
 else
   SIGN_OUTPUT=$("$SIGN_UPDATE" "$ZIP_PATH" 2>&1) || die "Signing failed. Import Mos Sparkle EdDSA key into login Keychain with: generate_keys -f <key_file> (or set SPARKLE_KEY_FILE)"
 fi
