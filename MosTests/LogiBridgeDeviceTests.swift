@@ -1,31 +1,58 @@
 import XCTest
 @testable import Mos_Debug
 
-/// Tier 3a — real-device bridge round-trip.
-/// Validates rawButtonEvent fires when a real Logi button is pressed.
-/// Interactive: tester must press the Back button within the timeout window.
-/// Default timeout is short so the test SKIPS gracefully in unattended runs.
+/// Tier 3c — interactive physical button press verification.
+/// Opens the floating `LogiSelfTestWizard` HUD on screen so the user only needs
+/// to press the prompted mouse buttons, while streaming live progress to stdout
+/// and `~/Library/Logs/Mos/hidpp-interactive-test-status.json` for agent monitoring.
+/// Skipped by default unless `LOGI_INTERACTIVE_PRESS=1` (or `scripts/qa/test-logi-device.sh --interactive`).
 final class LogiBridgeDeviceTests: LogiDeviceIntegrationBase {
 
-    /// Interactive test: requires a Back button press within `pressWindow`.
-    /// Set `LOGI_INTERACTIVE_PRESS=1` to actually wait and validate; otherwise
-    /// the test SKIPS so unattended LOGI_REAL_DEVICE=1 runs don't hang.
     func testRealButtonPressTriggersRawEvent() throws {
-        let interactive = ProcessInfo.processInfo.environment["LOGI_INTERACTIVE_PRESS"] == "1"
-        try XCTSkipUnless(interactive, "Set LOGI_INTERACTIVE_PRESS=1 and press Back button when prompted")
+        try XCTSkipUnless(
+            Self.interactivePressEnabled,
+            "Set LOGI_INTERACTIVE_PRESS=1 (or pass --interactive) to open the interactive physical button test HUD"
+        )
 
-        // Ensure the bridge is wired (controller's AppDelegate did this for the
-        // app process, but tests run in a separate executable — install here).
-        if !(LogiCenter.shared.externalBridge is LogiIntegrationBridge) {
-            LogiCenter.shared.installBridge(LogiIntegrationBridge.shared)
+        let snapshot = try waitForReadyHIDPPSession(forceRestart: true)
+        let steps = LogiSelfTestWizard.shared.runner.buildInteractiveButtonSteps(from: snapshot, timeout: 30.0)
+        guard !steps.isEmpty else {
+            printSessionDiagnostics(snapshot, label: "interactive-no-control")
+            throw XCTSkip("No clean HID++-delivered divertable control available for interactive test")
         }
-        LogiCenter.shared.start()
 
-        print("[LogiBridgeDeviceTests] Press the Back button on your Logi device within 30 seconds...")
-        let exp = expectation(forNotification: LogiCenter.rawButtonEvent, object: nil) { notif in
-            return (notif.userInfo?["mosCode"] as? UInt16) == 1006
+        let statusPath = LogiSelfTestWizard.shared.statusFileURL.path
+        let stepSummary = steps.map { "[\($0.channelBadge)] \($0.title) (\($0.cidHex))" }.joined(separator: ", ")
+        print("[LogiDeviceTest] INTERACTIVE HUD OPENED: device=\"\(snapshot.deviceInfo.name)\" steps=[\(stepSummary)] statusFile=\(statusPath)")
+
+        var finishedSnapshot: InteractiveSessionProgressSnapshot?
+        LogiSelfTestWizard.shared.startInteractiveSession(
+            steps: steps,
+            deviceName: snapshot.deviceInfo.name,
+            connectionMode: snapshot.diagnosticConnectionModeName,
+            autoManageDivert: true
+        ) { finalSnapshot in
+            finishedSnapshot = finalSnapshot
         }
-        let result = XCTWaiter.wait(for: [exp], timeout: 30)
-        XCTAssertEqual(result, .completed, "rawButtonEvent for Back (mosCode 1006) was not observed within 30s")
+        defer {
+            LogiSelfTestWizard.shared.dismiss()
+        }
+
+        let totalBudget = Double(steps.count) * 35.0 + 10.0
+        let deadline = Date(timeIntervalSinceNow: totalBudget)
+        while finishedSnapshot == nil && Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        }
+
+        guard let result = finishedSnapshot else {
+            XCTFail("Interactive button test session did not complete within \(Int(totalBudget))s (statusFile=\(statusPath))")
+            return
+        }
+
+        XCTAssertTrue(
+            result.status == .passed || result.status == .partial,
+            "Interactive physical button test ended with status=\(result.status.rawValue) passed=\(result.passedCount)/\(result.totalSteps) skipped=\(result.skippedCount) failed=\(result.failedCount)"
+        )
+        XCTAssertGreaterThan(result.passedCount, 0, "At least one physical button press+release must pass")
     }
 }

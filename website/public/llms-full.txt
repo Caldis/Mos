@@ -52,7 +52,7 @@ brew upgrade --cask mos
 - If Mos does not affect scrolling, confirm that macOS Accessibility permission is enabled for Mos.
 - If an app needs different behavior, use per-app profiles instead of changing the global defaults.
 - If a Logitech button does not work, check whether the device is connected through Bolt, Unifying, or Bluetooth and whether the relevant button event is visible to Mos.
-- For known issues and setup notes, use the wiki: https://github.com/Caldis/Mos/wiki.
+- For documentation, setup notes and the CLI reference, use the knowledge base: https://mos.caldis.me/kb/en/ (中文: https://mos.caldis.me/kb/zh/).
 
 ## Public resources
 
@@ -80,6 +80,7 @@ brew upgrade --cask mos
 - Well-known agent instructions: https://mos.caldis.me/.well-known/agent-instructions.md
 - Agent mode view: https://mos.caldis.me/agent/
 - GitHub repository: https://github.com/Caldis/Mos
+- Knowledge base: https://mos.caldis.me/kb/en/
 - GitHub wiki: https://github.com/Caldis/Mos/wiki
 - Discussions: https://github.com/Caldis/Mos/discussions
 - Issues: https://github.com/Caldis/Mos/issues

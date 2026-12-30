@@ -17,8 +17,17 @@ class PreferencesGeneralViewController: NSViewController {
     override func viewDidLoad() {
         // 读取设置
         syncViewWithOptions()
+        // 外部通道 (CLI) 修改设置后刷新面板
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleExternalOptionsChange),
+            name: .mosOptionsChangedExternally, object: nil
+        )
     }
-    
+
+    @objc private func handleExternalOptionsChange() {
+        syncViewWithOptions()
+    }
+
     // 自启
     @IBAction func launchOnLoginClick(_ sender: NSButton) {
         Options.shared.general.autoLaunch = sender.state.rawValue==0 ? false : true
@@ -29,6 +38,11 @@ class PreferencesGeneralViewController: NSViewController {
     @IBAction func hideStatusBarIconClick(_ sender: NSButton) {
         Options.shared.general.hideStatusItem = sender.state.rawValue==0 ? false : true
         syncViewWithOptions()
+    }
+
+    // CLI integration sheet
+    @IBAction func cliIntegrationClick(_ sender: NSButton) {
+        presentAsSheet(CLIIntegrationViewController())
     }
 }
 

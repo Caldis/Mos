@@ -1,7 +1,5 @@
 # Toast Default Wrap Width Sync Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Add a persisted global `defaultWrapWidth` setting, make `Toast.show(..., wrapWidth: nil)` fall back to it, and expose the same value in the Toast debug panel so UI and runtime behavior stay in sync.
 
 **Architecture:** Store the default wrap width in `ToastStorage` as a sanitized numeric value where `0` means single-line mode. Route `wrapWidth: nil` through that stored default inside the toast presentation path, and add a debug-panel control that edits the same stored value and uses it for test toasts unless a call site explicitly overrides `wrapWidth`.

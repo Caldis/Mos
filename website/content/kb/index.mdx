@@ -1,0 +1,138 @@
+---
+title: Introduction
+description: Documentation for Mos, a smooth-scrolling utility for mouse wheels on macOS.
+---
+
+## Overview
+
+Mos is a lightweight macOS utility for mice. Its core focus is smooth scrolling
+for mouse wheels while keeping trackpad behavior completely native, along with
+independent scroll direction settings for your mouse. It also lets you bind and
+map mouse buttons to built-in system actions or custom shortcuts, making an
+external mouse feel more capable on macOS.
+
+Mos has been open source since 2017. The full source code lives at
+[github.com/Caldis/Mos](https://github.com/Caldis/Mos).
+
+Mos was created to address two everyday frustrations with using a mouse on macOS
+that Apple has long left unaddressed. The first is **visual continuity while
+scrolling**: on a macOS trackpad, pages move continuously with your fingers
+because the trackpad reports pixel-level displacement synced to the display
+refresh rate (such as 60Hz or 120Hz), keeping content tightly locked to your
+hand. Most mouse wheels, by contrast, still rely on traditional low-precision
+encoders that report discrete scroll ticks at roughly 5–10Hz. Because of that
+gap, scrolling with a mouse jumps the page in fixed chunks, forcing your eyes to
+keep re-locating content on screen and breaking the reading flow.
+
+The second is that **mouse and trackpad scroll directions cannot be configured
+independently**. For people moving from Windows to macOS—or switching between
+both systems every day—traditional wheel scrolling (rolling the wheel down to
+move further down the page) feels natural on a mouse, while macOS's default
+"Natural scrolling" makes sense on a trackpad. Yet macOS still ties both devices
+to a single "Natural scrolling" toggle in System Settings: changing one flips
+the other, with no built-in way to reverse only the mouse wheel. Mos handles
+mouse and trackpad scroll events separately, letting you invert vertical or
+horizontal wheel scrolling on its own while keeping your trackpad's native
+direction and gestures untouched.
+
+## How it works
+
+At its core, Mos uses Lerp (linear interpolation) to turn discrete mouse wheel
+events into continuous, responsive page motion. The flow runs through four
+stages: **Event Routing → Delta Buffering → Frame Interpolation → Direct
+Dispatch**.
+
+1. **Event Routing**: When scroll input arrives, Mos first checks whether it
+   came from a trackpad or a standard mouse. Events from trackpads (and natively
+   smooth devices like the Magic Mouse) pass straight through with default
+   system behavior intact; standard mouse wheel events are routed to Mos, where
+   vertical or horizontal direction can also be flipped independently.
+2. **Delta Buffering**: Each notch of the mouse wheel adds its distance into a
+   target buffer based on your **Step** and **Speed** settings. Scrolling
+   repeatedly in the same direction stacks the remaining distance smoothly;
+   reversing direction immediately clears any leftover buffer and switches
+   course so direction changes stay crisp.
+3. **Frame Interpolation**: While remaining scroll distance is still in the
+   buffer, Mos steps through it frame by frame in sync with your display's
+   refresh rate (such as 60Hz or 120Hz). On each frame, Lerp combines the
+   remaining distance with your **Duration** setting to calculate that frame's
+   movement—moving faster when far from the target and easing smoothly to a stop
+   as it arrives, turning 5–10Hz jumps into a continuous scroll curve.
+4. **Direct Dispatch**: Each frame's pixel-level movement is sent as a
+   continuous scroll event directly to the application where scrolling
+   started—so moving the cursor away before the scroll settles will not
+   accidentally scroll another window. When **simulate trackpad** is enabled,
+   Mos also supplies trackpad-style scrolling and momentum states so native
+   effects like elastic edge bounce work with a mouse wheel as well.
+
+For a deeper look at Mos's architecture, interpolation trade-offs, and edge-case
+handling, see [Understanding Mos](/kb/en/understanding-mos/).
+
+## Section guide
+
+- **[Getting Started](/kb/en/getting-started/installation/)** — installation,
+  the Accessibility permission, and a first tour of the app.
+- **[Features](/kb/en/features/smooth-scrolling/)** — smooth scrolling,
+  scroll direction, per-app profiles, hotkeys, and button bindings.
+- **[Tips](/kb/en/tips/tuning/)** — starting-point tuning recipes and
+  cross-machine provisioning.
+- **[CLI](/kb/en/cli/)** — terminal access to every Mos setting, for scripts
+  and AI agents.
+- **[FAQ](/kb/en/faq/)** — answers to common questions, including
+  [compatibility notes](/kb/en/faq/compatibility/) for other scrolling tools.
+- **[Understanding Mos](/kb/en/understanding-mos/)** — architecture deep dive
+  into the scroll pipeline, device detection, interpolation, and special-case
+  adapters.
+- **[Troubleshooting](/kb/en/troubleshooting/app-not-working/)** — recovery
+  steps for permission failures and blocked launches.
+
+## Community
+
+Mos is open source. Issue reports are welcome at
+[github.com/Caldis/Mos/issues](https://github.com/Caldis/Mos/issues).
+
+## Changelog
+
+Full release notes for every stable and beta release are published on
+[GitHub Releases](https://github.com/Caldis/Mos/releases). You can also check
+for updates inside the app under **Preferences → Updates** and optionally opt
+in to the beta channel. Earlier historical entries are archived in
+[CHANGELOG.md](https://github.com/Caldis/Mos/blob/master/CHANGELOG.md).
+
+## Acknowledgments
+
+We want to thank every one of our [40 contributors](https://github.com/Caldis/Mos/graphs/contributors),
+as well as everyone who has filed issues, shared crash logs, or offered feedback
+since 2017—Mos would not be what it is today without you.
+
+Special thanks to [YuriNachos](https://github.com/YuriNachos),
+[jakecast](https://github.com/jakecast), [wiskiiii](https://github.com/wiskiiii),
+[MohammedAlmajhali](https://github.com/MohammedAlmajhali),
+[LJAYi](https://github.com/LJAYi), [itsjoshpark](https://github.com/itsjoshpark),
+[MrMage](https://github.com/MrMage), [Luizz14](https://github.com/Luizz14),
+[denizercealagoz](https://github.com/denizercealagoz),
+[salakis](https://github.com/salakis), and [GonzFC](https://github.com/GonzFC)
+for their work on scrolling, button bindings, and Logitech hardware
+compatibility; and to [mclvren](https://github.com/mclvren),
+[lima0](https://github.com/lima0), [readingsnail](https://github.com/readingsnail),
+[LeaveNhA](https://github.com/LeaveNhA), [pan93412](https://github.com/pan93412),
+[Valamorde](https://github.com/Valamorde), [dittohead](https://github.com/dittohead),
+[MaciejkaG](https://github.com/MaciejkaG),
+[harun-alrosyid](https://github.com/harun-alrosyid),
+[ulyssas](https://github.com/ulyssas), [axinova-fr](https://github.com/axinova-fr),
+[karelfh](https://github.com/karelfh), and [atomsbaza](https://github.com/atomsbaza)
+for bringing Mos to readers around the world through localization and
+documentation.
+
+Mos also builds on the work and inspiration of these open-source projects:
+
+- [Charts](https://github.com/danielgindi/Charts) — real-time scroll curve
+  visualization in the Monitor window
+- [LoginServiceKit](https://github.com/Clipy/LoginServiceKit) — macOS
+  launch-at-login support
+- [Sparkle](https://github.com/sparkle-project/Sparkle) — secure in-app
+  software updates
+- [Smoothscroll-for-websites](https://github.com/galambalazs/smoothscroll-for-websites) — early
+  inspiration for smooth-scrolling feel
+- [Solaar](https://github.com/pwr-Solaar/Solaar) — Logitech HID++ protocol
+  reference and hardware compatibility insights

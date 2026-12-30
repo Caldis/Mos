@@ -1,0 +1,75 @@
+name: Issue Lifecycle
+
+on:
+  push:
+    branches:
+      - master
+  release:
+    types:
+      - published
+  schedule:
+    # Daily at 02:15 UTC (10:15 UTC+8)
+    - cron: '15 2 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Lifecycle mode to run'
+        required: true
+        default: 'stale-needs-info'
+        type: choice
+        options:
+          - stale-needs-info
+      dry_run:
+        description: 'Preview actions without mutating GitHub issues'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: issue-lifecycle-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Run unit tests for issue-lifecycle script
+        run: node --test scripts/github/issue-lifecycle.test.mjs
+
+      - name: Tag issues referenced on master push
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/github/issue-lifecycle.mjs push
+
+      - name: Transition issues on release publish
+        if: github.event_name == 'release'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/github/issue-lifecycle.mjs release
+
+      - name: Auto-close stale needs-info issues
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'stale-needs-info')
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          EXTRA_ARGS=""
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.dry_run }}" == "true" ]]; then
+            EXTRA_ARGS="--dry-run"
+          fi
+          node scripts/github/issue-lifecycle.mjs stale-needs-info $EXTRA_ARGS

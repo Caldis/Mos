@@ -18,13 +18,31 @@ class EnhanceArray<T:Codable> {
     }
     private var dictionary = [String: Int]()
     private var dictionaryKey: String!
+    private var keyExtractor: ((T) -> String)?
+    private var uniqueKey = false
     private var observer = {()}
 
-    public init(withArray targetArray: [T] = [], matchKey targetDictionaryKey: String = "identity", forObserver observerHandler: @escaping ()->Void = {()}) {
+    public init(
+        withArray targetArray: [T] = [],
+        matchKey targetDictionaryKey: String = "identity",
+        keyExtractor: ((T) -> String)? = nil,
+        uniqueKey: Bool = false,
+        forObserver observerHandler: @escaping ()->Void = {()}
+    ) {
+        self.keyExtractor = keyExtractor
+        self.uniqueKey = uniqueKey
         setInitData(targetDictionaryKey, targetArray)
         observer = observerHandler
     }
-    public init(withData targetData: Data, matchKey targetDictionaryKey: String = "identity", forObserver observerHandler: @escaping ()->Void = {()}) throws {
+    public init(
+        withData targetData: Data,
+        matchKey targetDictionaryKey: String = "identity",
+        keyExtractor: ((T) -> String)? = nil,
+        uniqueKey: Bool = false,
+        forObserver observerHandler: @escaping ()->Void = {()}
+    ) throws {
+        self.keyExtractor = keyExtractor
+        self.uniqueKey = uniqueKey
         let decoder = JSONDecoder()
         let targetArray = try decoder.decode([T].self, from: targetData)
         setInitData(targetDictionaryKey, targetArray)
@@ -42,13 +60,16 @@ extension EnhanceArray {
             return array.count
         }
     }
+    var allElements: [T] {
+        return array
+    }
     // 获取值
     public func get(by key: String?) -> T? {
         guard let validKey = key, let index = dictionary[validKey] else { return nil }
         return array[index]
     }
     public func get(by index: Int?) -> T? {
-        guard let validIndex = index else { return nil }
+        guard let validIndex = index, validIndex >= 0, validIndex < array.count else { return nil }
         return array[validIndex]
     }
     // 更新值
@@ -63,6 +84,17 @@ extension EnhanceArray {
         return self
     }
     public func append(_ item: T) {
+        if uniqueKey, let key = extractKey(from: item), let existingIndex = dictionary[key] {
+            array[existingIndex] = item
+            return
+        }
+        array.append(item)
+    }
+    public func upsert(_ item: T) {
+        if let key = extractKey(from: item), let existingIndex = dictionary[key] {
+            array[existingIndex] = item
+            return
+        }
         array.append(item)
     }
     // 删除值
@@ -98,21 +130,57 @@ extension EnhanceArray {
     // 直接在 init 处初始化不会调用 didSet
     private func setInitData(_ targetDictionaryKey: String, _ targetArray: [T]) {
         dictionaryKey = targetDictionaryKey
-        array = targetArray
+        if uniqueKey {
+            array = deduplicatedKeepingLast(targetArray)
+        } else {
+            array = targetArray
+        }
     }
+
+    private func deduplicatedKeepingLast(_ items: [T]) -> [T] {
+        var lastIndexByKey: [String: Int] = [:]
+        for (index, item) in items.enumerated() {
+            if let key = extractKey(from: item) {
+                lastIndexByKey[key] = index
+            }
+        }
+        var result: [T] = []
+        result.reserveCapacity(items.count)
+        for (index, item) in items.enumerated() {
+            if let key = extractKey(from: item) {
+                if lastIndexByKey[key] == index {
+                    result.append(item)
+                }
+            } else {
+                result.append(item)
+            }
+        }
+        return result
+    }
+
+    private func extractKey(from item: T) -> String? {
+        if let keyExtractor {
+            return keyExtractor(item)
+        }
+        let mirror = Mirror(reflecting: item)
+        for property in mirror.children {
+            if let targetPropertyKey = property.label, targetPropertyKey == dictionaryKey {
+                guard let targetPropertyValue = property.value as? String else {
+                    fatalError("Property of \(String(describing: dictionaryKey)) in EnhanceArray must be String Type")
+                }
+                return targetPropertyValue
+            }
+        }
+        return nil
+    }
+
     // 更新
     private func updateDictionary() {
         var nextDic = [String: Int]()
+        nextDic.reserveCapacity(array.count)
         for (index, item) in array.enumerated() {
-            let mirror = Mirror(reflecting: item)
-            for property in mirror.children {
-                if let targetPropertyKey = property.label, targetPropertyKey == dictionaryKey {
-                    guard let targetPropertyValue = property.value as? String else {
-                        fatalError("Property of \(String(describing: dictionaryKey)) in EnhanceArray must be String Type")
-                    }
-                    nextDic[targetPropertyValue] = index
-                    break
-                }
+            if let key = extractKey(from: item) {
+                nextDic[key] = index
             }
         }
         dictionary = nextDic

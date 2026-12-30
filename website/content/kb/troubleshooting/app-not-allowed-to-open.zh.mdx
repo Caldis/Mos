@@ -1,0 +1,52 @@
+---
+title: Gatekeeper 拦截应用启动
+description: 处理下载的 Mos 构建在启动阶段遇到的 Gatekeeper 拦截。
+---
+
+macOS 的 Gatekeeper 会审查每一个新下载的应用,并拦截它判定为「身份不明」的软件。Gatekeeper 属于 macOS 的正常安全机制。以下步骤可让 Mos 进入可运行状态,操作需要使用终端。
+
+<Callout>
+自 [4.0.0-beta-20251105](https://github.com/Caldis/Mos/releases/tag/4.0.0-beta-1105) 起,Mos 已完成签名与公证。较新的构建启动时已无恶意软件警告;以下步骤主要适用于更早的版本。
+</Callout>
+
+## 场景一:「应用无法打开」
+
+这一提示出现在部分较早的 Mos 构建上。执行以下命令后重新启动 Mos:
+
+```bash
+# 假设 Mos 位于 /Applications
+codesign --force --deep --sign - /Applications/Mos.app
+```
+
+命令执行成功后,macOS 会进入下一个 Gatekeeper 提示。
+
+## 场景二:「无法验证 App 是否包含恶意软件」
+
+这一警告出现在从网络下载的应用上。以下三种方法任选其一。
+
+### 方法一:在系统设置中批准
+
+参照 Apple 官方指南:[打开来自身份不明开发者的 Mac App](https://support.apple.com/guide/mac-help/mh40616/mac)。
+
+### 方法二:用终端移除隔离标记
+
+```bash
+# 假设 Mos 位于 /Applications
+xattr -dr com.apple.quarantine /Applications/Mos.app
+```
+
+命令执行后重新启动 Mos。
+
+### 方法三:降低 Gatekeeper 安全级别(尽量避免)
+
+macOS 10.15 起「任何来源」选项处于隐藏状态。以下命令可临时停用 Gatekeeper:
+
+```bash
+sudo spctl --master-disable
+```
+
+操作完成后重新启用:
+
+```bash
+sudo spctl --master-enable
+```

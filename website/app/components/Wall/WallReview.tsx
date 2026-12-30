@@ -1,10 +1,11 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { NOTE_COLORS, type AdminNote } from "@/app/services/wall";
 import { useHydratedReducedMotion } from "@/app/hooks/useHydratedReducedMotion";
 import { useI18n } from "@/app/i18n/context";
+import { relativeTime } from "./noteFormat";
 
 const SPRING = { type: "spring" as const, stiffness: 300, damping: 34 };
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
@@ -23,17 +24,6 @@ const FILTER_LABEL: Record<string, string> = {
   "admin-del": "Admin-del",
 };
 const catOf = (n: AdminNote) => n.hideReason ?? "live";
-
-function relTime(ms: number, lang: string): string {
-  const rtf = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
-  const sec = Math.round((ms - Date.now()) / 1000);
-  const a = Math.abs(sec);
-  if (a < 60) return rtf.format(sec, "second");
-  if (a < 3600) return rtf.format(Math.round(sec / 60), "minute");
-  if (a < 86400) return rtf.format(Math.round(sec / 3600), "hour");
-  if (a < 2592000) return rtf.format(Math.round(sec / 86400), "day");
-  return rtf.format(Math.round(sec / 2592000), "month");
-}
 
 function FlagMark() {
   return (
@@ -68,18 +58,22 @@ export function WallReview({ notes, loading, onHideOne, onRestore, onHideAllAI }
   const [armingAll, setArmingAll] = useState(false);
   const [hidingAll, setHidingAll] = useState(false);
 
-  const all = notes ?? [];
-  // Counts per category for the chip badges.
-  const counts: Record<string, number> = { all: all.length };
-  for (const n of all) counts[catOf(n)] = (counts[catOf(n)] ?? 0) + 1;
-  const chips = FILTER_ORDER.filter((k) => k === "all" || (counts[k] ?? 0) > 0);
-  const effective = chips.includes(filter as (typeof FILTER_ORDER)[number]) ? filter : "all";
-  const list = effective === "all" ? all : all.filter((n) => catOf(n) === effective);
-  const sorted = [...list].sort((a, b) =>
-    sortDir === "desc" ? b.createdAt - a.createdAt : a.createdAt - b.createdAt,
-  );
-  // AI notes still awaiting a call (the "Hide all" target + trigger badge count).
-  const aiOpen = all.filter((n) => !n.hidden && n.hideReason === "ai-low-quality").length;
+  const { all, counts, chips, effective, sorted, aiOpen } = useMemo(() => {
+    const allNotes = notes ?? [];
+    const c: Record<string, number> = { all: allNotes.length };
+    let aiCount = 0;
+    for (const n of allNotes) {
+      c[catOf(n)] = (c[catOf(n)] ?? 0) + 1;
+      if (!n.hidden && n.hideReason === "ai-low-quality") aiCount++;
+    }
+    const ch = FILTER_ORDER.filter((k) => k === "all" || (c[k] ?? 0) > 0);
+    const eff = ch.includes(filter as (typeof FILTER_ORDER)[number]) ? filter : "all";
+    const filtered = eff === "all" ? allNotes : allNotes.filter((n) => catOf(n) === eff);
+    const s = [...filtered].sort((a, b) =>
+      sortDir === "desc" ? b.createdAt - a.createdAt : a.createdAt - b.createdAt,
+    );
+    return { all: allNotes, counts: c, chips: ch, effective: eff, sorted: s, aiOpen: aiCount };
+  }, [notes, filter, sortDir]);
 
   const runRow = async (id: string, fn: (id: string) => Promise<void>) => {
     setPending((p) => new Set(p).add(id));
@@ -337,7 +331,7 @@ function ReviewRow({
       <div className="min-w-0 flex-1">
         <p className="truncate text-[12.5px] leading-tight text-white/85">{note.body}</p>
         <p className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-wide text-white/30">
-          {(note.name?.trim() || "anon") + " · " + relTime(note.createdAt, lang) + " · " + (FILTER_LABEL[cat] ?? cat)}
+          {(note.name?.trim() || "anon") + " · " + relativeTime(note.createdAt, lang) + " · " + (FILTER_LABEL[cat] ?? cat)}
         </p>
       </div>
       <button

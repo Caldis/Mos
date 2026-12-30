@@ -1,0 +1,53 @@
+---
+title: Permissions
+description: The purpose of the Accessibility permission and the steps to grant it.
+---
+
+## Purpose of the Accessibility permission
+
+Smooth scrolling and button bindings require the **Accessibility**
+permission: macOS gates the ability to adjust mouse input behind it. Mos
+limits its use of the permission to scroll-wheel and mouse-button
+processing.
+
+## Granting the permission
+
+### macOS 27.3 and later
+
+Apple renamed and split this permission into **System & App Protection Override** and disabled dragging apps into the list:
+
+1. Launch Mos and click **Grant Access**. Mos opens **System Settings → Privacy & Security → System & App Protection Override** and displays a floating guide.
+2. Click **+** at the bottom of the list, then choose **Mos** under **Recently Requested**, or click **Choose App…** and select `/Applications/Mos.app` (you can copy the path from the floating guide and press `⇧⌘G` in the file chooser).
+3. When macOS asks whether to choose specific apps or override protections, choose **Override System Protections** so Mos can process mouse input across all apps.
+
+<Callout type="info">
+  On macOS 27.3 and later, keep `Mos.app` inside `/Applications`. Running Mos from a temporary directory or disk image can prevent macOS from binding the permission grant to the app.
+</Callout>
+
+### macOS 27.2 and earlier
+
+1. Launch Mos. The app opens a prompt that leads to the permission settings.
+2. Go to **System Settings → Privacy & Security → Accessibility** (labeled **Device Control and Data Access** on macOS 27.0–27.2).
+3. Unlock the panel, then enable the switch next to **Mos** (or drag Mos into the list).
+
+Mos detects the grant automatically and starts processing scrolling
+immediately; the app keeps running throughout.
+
+Mos normally checks input access every five seconds. If a check fails,
+Mos retries after 0.2 seconds, then every two seconds until access returns.
+If about 15 seconds pass from the start of the last successful check
+without another success, Mos pauses smooth scrolling and button bindings
+and shows a brief warning.
+
+After you turn off Accessibility, Mos may continue processing input during
+this grace period. It resumes automatically when it confirms access again.
+
+## Granted yet inactive
+
+After an app update, a move to another folder, or a macOS upgrade, the
+grant occasionally fails: Mos still appears in the permission list, but the
+switch has lost its effect. Mos detects this state, pauses, and guides the
+re-authorization.
+
+[Mos launches but stays inactive](/kb/en/troubleshooting/app-not-working/)
+documents the full recovery steps.

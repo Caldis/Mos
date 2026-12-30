@@ -1,17 +1,35 @@
 "use client";
 
-import { motion, useTransform } from "framer-motion";
-import { useCallback, useMemo, useRef } from "react";
+import { motion } from "framer-motion";
+import { useCallback, useEffect, useRef } from "react";
 import { NOTE_COLORS, WORLD_H, WORLD_W, type WallNote } from "@/app/services/wall";
 import type { UseViewport } from "@/app/wall/useViewport";
 
-// Thumbnail of the whole world, bottom-right. Note positions show as colored
-// dots; a frame tracks the current viewport (driven by the viewport MotionValues
-// via useTransform, so panning/zooming never re-renders this). Click or drag to
-// jump the viewport.
+// Thumbnail of the whole world, bottom-right. Note dots are cached on an offscreen
+// canvas whenever the dataset changes, and the viewport frame is composited onto a
+// single canvas via demand-driven camera subscriptions — zero DOM dot nodes and
+// zero per-frame layout/style recalculations. Click or drag to jump the viewport.
 const MM_W = 184;
 const MM_H = Math.round((MM_W * WORLD_H) / WORLD_W); // keep world aspect ratio
 const SCALE = MM_W / WORLD_W; // world px → minimap px
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
 
 export function Minimap({
   vp,
@@ -29,18 +47,138 @@ export function Minimap({
   // the camera was moved.
   onInteract?: () => void;
 }) {
-  const ref = useRef<HTMLDivElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dotsCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const vpSizeRef = useRef(viewportSize);
+  const scheduleDrawRef = useRef<(() => void) | null>(null);
 
-  // Viewport frame in minimap px. The visible world rect is
-  //   x0 = -tx/scale , width = viewportW/scale  →  ×SCALE into minimap space.
-  const left = useTransform([vp.tx, vp.scale], ([t, s]: number[]) => (-t / s) * SCALE);
-  const top = useTransform([vp.ty, vp.scale], ([t, s]: number[]) => (-t / s) * SCALE);
-  const width = useTransform(vp.scale, (s) => (viewportSize.w / s) * SCALE);
-  const height = useTransform(vp.scale, (s) => (viewportSize.h / s) * SCALE);
+  // Redraw offscreen note dots only when the notes array changes.
+  useEffect(() => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dotsCanvas = dotsCanvasRef.current;
+    if (!dotsCanvas) {
+      dotsCanvas = document.createElement("canvas");
+      dotsCanvasRef.current = dotsCanvas;
+    }
+    const pw = Math.round(MM_W * dpr);
+    const ph = Math.round(MM_H * dpr);
+    if (dotsCanvas.width !== pw || dotsCanvas.height !== ph) {
+      dotsCanvas.width = pw;
+      dotsCanvas.height = ph;
+    }
+    const ctx = dotsCanvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, MM_W, MM_H);
+
+    // Pre-render one crisp 6×6 dot sprite per palette color so drawing thousands of
+    // dots in strict oldest→newest Z-order takes <1ms instead of thousands of arc paths.
+    const spriteSize = Math.ceil(7 * dpr);
+    const halfSprite = spriteSize / (2 * dpr);
+    const sprites: Partial<Record<keyof typeof NOTE_COLORS, HTMLCanvasElement>> = {};
+    for (const key of Object.keys(NOTE_COLORS) as (keyof typeof NOTE_COLORS)[]) {
+      const sc = document.createElement("canvas");
+      sc.width = spriteSize;
+      sc.height = spriteSize;
+      const sctx = sc.getContext("2d");
+      if (sctx) {
+        sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        sctx.beginPath();
+        sctx.arc(halfSprite, halfSprite, 2.5, 0, Math.PI * 2);
+        sctx.fillStyle = NOTE_COLORS[key].bg;
+        sctx.fill();
+        sctx.lineWidth = 0.5;
+        sctx.strokeStyle = "rgba(0,0,0,0.25)";
+        sctx.stroke();
+      }
+      sprites[key] = sc;
+    }
+
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i];
+      const sp = sprites[n.color];
+      if (!sp) continue;
+      ctx.drawImage(sp, n.x * MM_W - halfSprite, n.y * MM_H - halfSprite, halfSprite * 2, halfSprite * 2);
+    }
+    scheduleDrawRef.current?.();
+  }, [notes]);
+
+  // Demand-driven composite of cached dots + current viewport frame.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pw = Math.round(MM_W * dpr);
+    const ph = Math.round(MM_H * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+
+    let raf = 0;
+    const draw = () => {
+      raf = 0;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, MM_W, MM_H);
+
+      const dotsCanvas = dotsCanvasRef.current;
+      if (dotsCanvas) {
+        ctx.drawImage(dotsCanvas, 0, 0, MM_W, MM_H);
+      }
+
+      const { tx, ty, scale } = vp.get();
+      const { w: vw, h: vh } = vpSizeRef.current;
+      if (!scale || !vw || !vh) return;
+
+      const left = (-tx / scale) * SCALE;
+      const top = (-ty / scale) * SCALE;
+      const width = (vw / scale) * SCALE;
+      const height = (vh / scale) * SCALE;
+
+      // Viewport frame matching original:
+      // border: 1.5px solid rgba(255,255,255,0.85), bg rgba(255,255,255,0.10),
+      // outer hairline ring rgba(0,0,0,0.35), radius 7px.
+      ctx.save();
+      drawRoundedRectPath(ctx, left + 0.75, top + 0.75, Math.max(2, width - 1.5), Math.max(2, height - 1.5), 7);
+      ctx.fillStyle = "rgba(255,255,255,0.10)";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(0,0,0,0.35)";
+      ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(draw);
+    };
+    scheduleDrawRef.current = schedule;
+
+    const unsub = vp.subscribeCamera(schedule);
+    draw();
+
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      unsub();
+      scheduleDrawRef.current = null;
+    };
+  }, [vp]);
+
+  useEffect(() => {
+    vpSizeRef.current = viewportSize;
+    scheduleDrawRef.current?.();
+  }, [viewportSize]);
 
   const jumpTo = useCallback(
     (clientX: number, clientY: number, animate: boolean) => {
-      const rect = ref.current?.getBoundingClientRect();
+      const rect = boxRef.current?.getBoundingClientRect();
       if (!rect) return;
       onInteract?.();
       // Use the rendered rect (which already reflects the hover scale-down), so the
@@ -48,35 +186,12 @@ export function Minimap({
       const wx = ((clientX - rect.left) / rect.width) * WORLD_W;
       const wy = ((clientY - rect.top) / rect.height) * WORLD_H;
       const s = vp.get().scale;
-      const target = { tx: viewportSize.w / 2 - wx * s, ty: viewportSize.h / 2 - wy * s, scale: s };
+      const { w: vw, h: vh } = vpSizeRef.current;
+      const target = { tx: vw / 2 - wx * s, ty: vh / 2 - wy * s, scale: s };
       if (animate) vp.animateTo(target, { duration: 0.45 });
       else vp.setViewport(target);
     },
-    [vp, viewportSize.w, viewportSize.h, onInteract],
-  );
-
-  // Hundreds of dots that only depend on the note set — build them once per
-  // dataset instead of on every show/hide or viewport-size re-render.
-  const dots = useMemo(
-    () =>
-      notes.map((n) => (
-        <span
-          key={n.id}
-          aria-hidden
-          className="absolute rounded-full"
-          style={{
-            left: n.x * MM_W,
-            top: n.y * MM_H,
-            width: 5,
-            height: 5,
-            marginLeft: -2.5,
-            marginTop: -2.5,
-            background: NOTE_COLORS[n.color].bg,
-            boxShadow: "0 0 0 0.5px rgba(0,0,0,0.25)",
-          }}
-        />
-      )),
-    [notes],
+    [vp, onInteract],
   );
 
   const dragging = useRef(false);
@@ -84,7 +199,7 @@ export function Minimap({
     (e: React.PointerEvent) => {
       e.preventDefault();
       dragging.current = true;
-      try { ref.current?.setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
+      try { boxRef.current?.setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
       // A click leaps (animated); a drag is taken over by onPointerMove and tracks
       // the pointer instantly.
       jumpTo(e.clientX, e.clientY, true);
@@ -100,7 +215,7 @@ export function Minimap({
   );
   const onPointerUp = useCallback((e: React.PointerEvent) => {
     dragging.current = false;
-    try { ref.current?.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    try { boxRef.current?.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
   }, []);
 
   return (
@@ -111,37 +226,27 @@ export function Minimap({
       >
         {/* Idles at 60% to stay out of the way; springs to full size on hover. */}
         <div className="glass pointer-events-auto origin-bottom-right scale-[0.6] rounded-[14px] p-2 shadow-xl transition-transform duration-200 ease-out hover:scale-100">
-        <div
-          ref={ref}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          className="relative cursor-pointer overflow-hidden rounded-[8px]"
-          style={{
-            width: MM_W,
-            height: MM_H,
-            background: "radial-gradient(120% 120% at 50% 30%, rgba(255,255,255,0.05), rgba(255,255,255,0.02))",
-            boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)",
-            touchAction: "none",
-          }}
-        >
-          {dots}
-
-          {/* Current viewport frame */}
-          <motion.div
-            className="absolute rounded-[7px]"
+          <div
+            ref={boxRef}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            className="relative cursor-pointer overflow-hidden rounded-[8px]"
             style={{
-              left,
-              top,
-              width,
-              height,
-              border: "1.5px solid rgba(255,255,255,0.85)",
-              background: "rgba(255,255,255,0.10)",
-              boxShadow: "0 0 0 1px rgba(0,0,0,0.35), 0 2px 8px rgba(0,0,0,0.3)",
+              width: MM_W,
+              height: MM_H,
+              background: "radial-gradient(120% 120% at 50% 30%, rgba(255,255,255,0.05), rgba(255,255,255,0.02))",
+              boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)",
+              touchAction: "none",
             }}
-          />
-        </div>
+          >
+            <canvas
+              ref={canvasRef}
+              className="pointer-events-none block h-full w-full"
+              aria-hidden
+            />
+          </div>
         </div>
       </motion.div>
     </div>

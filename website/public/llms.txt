@@ -21,6 +21,8 @@ Mos is a free, open-source macOS menu bar utility that makes mouse wheel scrolli
 - [Compare Mos](https://mos.caldis.me/compare/)
 - [Agent mode view](https://mos.caldis.me/agent/)
 - [GitHub repository](https://github.com/Caldis/Mos)
+- [Knowledge base (en)](https://mos.caldis.me/kb/en/)
+- [知识库 (zh)](https://mos.caldis.me/kb/zh/)
 - [GitHub wiki](https://github.com/Caldis/Mos/wiki)
 - [Releases](https://github.com/Caldis/Mos/releases)
 - [Latest release](https://github.com/Caldis/Mos/releases/latest)
@@ -53,6 +55,7 @@ Mos is a free, open-source macOS menu bar utility that makes mouse wheel scrolli
 - [Product docs context](https://mos.caldis.me/docs/llms.txt)
 - [Developer context](https://mos.caldis.me/developers/llms.txt)
 - [API context](https://mos.caldis.me/api/llms.txt)
+- [Knowledge base context](https://mos.caldis.me/kb/llms.txt)
 
 ## Install
 

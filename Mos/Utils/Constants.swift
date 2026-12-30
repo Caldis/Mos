@@ -36,15 +36,6 @@ struct PANEL_IDENTIFIER {
     static let list = [general, scrolling, buttons, application]
 }
 let PANEL_PADDING = CGFloat(42.0) // 顶部导航栏高度
-let TOOLBAR_HEIGHT = CGFloat(80.0) // 偏好的 Toolbar 高度
-// macOS 版本补偿高度 - 只在特定版本生效
-var MACOS_TAHOE_COMPENSATE: CGFloat {
-    if #available(macOS 26.0, *) {
-        return CGFloat(8) // 26 版本的额外高度, 否则底部会被吃掉一部分
-    } else {
-        return CGFloat(0) // 其他版本不需要补偿
-    }
-}
 
 // 气泡弹窗
 struct POPOVER_IDENTIFIER {
@@ -82,24 +73,21 @@ struct REMOTE_CONTROL_APPLICATION {
         "com.realvnc.vncviewer",
         "com.tigervnc.vncviewer",
         "com.netease.uuremote",  // UU 远程桌面
+        "com.rc.remote-control",  // Remote Control
     ]
-}
-
-enum ScrollDurationLimits {
-    static let simulateTrackpadDefault: Double = 4.75
 }
 
 /// 默认设置项
 // 常规
+// 纯数据容器: 系统副作用 (登录项/状态栏图标) 由 GeneralOptionsEffects 订阅 .general 组对账执行,
+// 保证非 GUI 进程 (如 CLI 模式) 可安全实例化与赋值
 class OPTIONS_GENERAL_DEFAULT {
-    // 自启
+    // 自启 (不持久化到 UserDefaults, 状态源是系统登录项)
     var autoLaunch = false {
-        willSet {Utils.launchAtStartup(on: newValue)}
         didSet {Options.shared.markChanged(.general)}
     }
     // 隐藏
     var hideStatusItem = false {
-        willSet {newValue ? StatusItemManager.hideStatusItem() : StatusItemManager.showStatusItem()}
         didSet {Options.shared.markChanged(.general)}
     }
 }
@@ -122,6 +110,18 @@ class OPTIONS_BUTTONS_DEFAULT: Codable {
     var binding:[ButtonBinding] = [] {
         // 容器被全局/per-app 复用, 由 Options 按引用身份路由归属组
         didSet { Options.shared.markChanged(buttonsContainer: self) }
+    }
+
+    init(binding: [ButtonBinding] = []) {
+        self.binding = binding
+    }
+
+    init(copying other: OPTIONS_BUTTONS_DEFAULT) {
+        self.binding = other.binding
+    }
+
+    func clone() -> OPTIONS_BUTTONS_DEFAULT {
+        return OPTIONS_BUTTONS_DEFAULT(copying: self)
     }
 }
 
@@ -173,8 +173,37 @@ class OPTIONS_SCROLL_DEFAULT: Codable {
     var smoothHorizontal = true {
         didSet {Options.shared.markChanged(scrollContainer: self)}
     }
-    var durationBeforeSimTrackpadLock: Double? {
-        didSet {Options.shared.markChanged(scrollContainer: self)}
+    // Older per-app presets stored their unlocked duration in this Codable field.
+    var durationBeforeSimTrackpadLock: Double?
+
+    init() {}
+
+    init(copying other: OPTIONS_SCROLL_DEFAULT) {
+        self.smooth = other.smooth
+        self.reverse = other.reverse
+        self.reverseVertical = other.reverseVertical
+        self.reverseHorizontal = other.reverseHorizontal
+        self.dash = other.dash
+        self.toggle = other.toggle
+        self.block = other.block
+        self.step = other.step
+        self.speed = other.speed
+        self.duration = other.duration
+        self.deadZone = other.deadZone
+        self.smoothSimTrackpad = other.smoothSimTrackpad
+        self.smoothVertical = other.smoothVertical
+        self.smoothHorizontal = other.smoothHorizontal
+        self.durationBeforeSimTrackpadLock = other.durationBeforeSimTrackpadLock
+    }
+
+    func clone() -> OPTIONS_SCROLL_DEFAULT {
+        return OPTIONS_SCROLL_DEFAULT(copying: self)
+    }
+
+    func restoreLegacyTrackpadDuration() {
+        guard let savedDuration = durationBeforeSimTrackpadLock else { return }
+        duration = savedDuration
+        durationBeforeSimTrackpadLock = nil
     }
     // 工具
     static func generateDurationTransition(with duration: Double) -> Double {
@@ -215,6 +244,8 @@ class OPTIONS_APPLICATION_DEFAULT {
     }
     var applications = EnhanceArray<Application>(
         matchKey: "path",
+        keyExtractor: { $0.path },
+        uniqueKey: true,
         forObserver: {() in Options.shared.markChanged(.application)}
     )
 }
@@ -223,4 +254,8 @@ class OPTIONS_APPLICATION_DEFAULT {
 extension Notification.Name {
     /// 辅助功能权限在运行时被撤销
     static let mosAccessibilityPermissionLost = Notification.Name("mosAccessibilityPermissionLost")
+    /// 外部通道 (CLI/IPC) 修改了 Options, 可见的偏好面板应重新同步
+    static let mosOptionsChangedExternally = Notification.Name("mosOptionsChangedExternally")
+    /// 诊断采集开关状态发生变化 (GUI 开关 / 自动超时 / CLI 关闭)
+    static let mosDiagnosticCaptureStateChanged = Notification.Name("mosDiagnosticCaptureStateChanged")
 }

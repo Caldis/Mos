@@ -50,11 +50,15 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
     private var onOpenTargetSelectionRequested: (() -> Void)?
 
     // MARK: - Custom Recording
+    private var didCreateCustomRecorder = false
+    private var customRecordingGeneration = 0
     private lazy var customRecorder: KeyRecorder = {
+        didCreateCustomRecorder = true
         let recorder = KeyRecorder()
         recorder.delegate = self
         return recorder
     }()
+    private var isCellEditable = true
 
     // MARK: - State (单一权威源)
     //
@@ -86,6 +90,7 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
     // MARK: - 配置方法
     func configure(
         with binding: ButtonBinding,
+        isEditable: Bool = true,
         onShortcutSelected: @escaping (SystemShortcut.Shortcut?) -> Void,
         onCustomShortcutRecorded: @escaping (String) -> Void,
         onOpenTargetSelectionRequested: @escaping () -> Void,
@@ -93,13 +98,14 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
         onBindingUpdated: @escaping (ButtonBinding) -> Void = { _ in }
     ) {
         // 保存回调
+        self.isCellEditable = isEditable
         self.onShortcutSelected = onShortcutSelected
         self.onDeleteRequested = onDeleteRequested
         self.onCustomShortcutRecorded = onCustomShortcutRecorded
         self.onOpenTargetSelectionRequested = onOpenTargetSelectionRequested
         self.onBindingUpdated = onBindingUpdated
         // 清理可能残留的录制状态 (cell 复用时)
-        customRecorder.stopRecording()
+        stopActiveRecordingIfNeeded()
         isCustomRecordingActive = false
         self.currentBinding = binding
 
@@ -116,6 +122,8 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
 
         // 配置动作选择器
         setupActionPopUpButton(showLogiActions: isLogiTrigger)
+        actionPopUpButton.isEnabled = isEditable
+        alphaValue = isEditable ? 1.0 : 0.55
 
         // 记录当前 trigger code 以供冲突检测
         self.currentTriggerCode = isLogiTrigger ? binding.triggerEvent.code : 0
@@ -127,6 +135,22 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
 
         // 订阅 Logitech session / reporting 通知, 保证设备状态变化时自动刷新
         registerConflictObservers()
+    }
+
+    func stopActiveRecordingIfNeeded() {
+        customRecordingGeneration &+= 1
+        if didCreateCustomRecorder {
+            customRecorder.stopRecording()
+        }
+        isCustomRecordingActive = false
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            stopActiveRecordingIfNeeded()
+            hideConflictPopover()
+        }
     }
 
     deinit {
@@ -482,7 +506,7 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
 
     private func popoverActionStack(for status: ButtonCapturePresentationStatus) -> NSStackView? {
         var buttons: [NSButton] = []
-        if status == .standardMouseAliasAvailable && hasStandardMouseAliasAction {
+        if isCellEditable && status == .standardMouseAliasAvailable && hasStandardMouseAliasAction {
             buttons.append(popoverButton(
                 titleKey: "button_use_native_mouse",
                 action: #selector(useStandardMouseAliasFromPopover)
@@ -524,6 +548,7 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
     }
 
     @objc private func useStandardMouseAliasFromPopover() {
+        guard isCellEditable else { return }
         guard let updated = currentBinding?.standardMouseAliasBindingIfAvailable() else { return }
         LogiCenter.shared.logButtonCaptureDiagnostic(
             "[StandardMouseAlias] converted binding id=\(updated.id) nativeButton=\(updated.triggerEvent.code)"
@@ -620,16 +645,22 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
     }
 
     func beginCustomShortcutSelection(startRecorder: Bool = true) {
+        guard isCellEditable else { return }
+        let generation = customRecordingGeneration
         isCustomRecordingActive = true
         refreshActionDisplay()
         DispatchQueue.main.async { [weak self] in
-            self?.refreshActionDisplay()
+            guard let self = self, self.customRecordingGeneration == generation else { return }
+            self.refreshActionDisplay()
         }
 
         guard startRecorder else { return }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            guard let self = self, self.window != nil else { return }
+            guard let self = self,
+                  self.window != nil,
+                  self.isCellEditable,
+                  self.customRecordingGeneration == generation else { return }
             self.startCustomRecording()
         }
     }
@@ -644,6 +675,7 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
 
     /// 快捷键选择回调
     @objc internal func shortcutSelected(_ sender: NSMenuItem) {
+        guard isCellEditable else { return }
         // "打开…" sentinel: 把后续配置流程交给外部 (popover 提交后 controller reloadData)
         if sender.representedObject as? String == "__open__" {
             restoreTransientSelectorDisplay()
@@ -803,9 +835,14 @@ extension ButtonTableCellView: KeyRecorderDelegate {
             return
         }
         let actionName = bindingNameForRecordedCustomAction(event)
+        let generation = customRecordingGeneration
+        let expectedBindingID = currentBinding?.id
 
         DispatchQueue.main.asyncAfter(deadline: .now() + KeyRecorder.recordingFeedbackDelay(isDuplicate: false)) { [weak self] in
-            guard let self = self else { return }
+            guard let self = self,
+                  self.isCellEditable,
+                  self.customRecordingGeneration == generation,
+                  self.currentBinding?.id == expectedBindingID else { return }
             self.isCustomRecordingActive = false
             self.applyLocalBindingChange { old in
                 ButtonBinding(
@@ -820,6 +857,7 @@ extension ButtonTableCellView: KeyRecorderDelegate {
             self.onCustomShortcutRecorded?(actionName)
             // 重绘虚线和冲突指示器
             DispatchQueue.main.async {
+                guard self.customRecordingGeneration == generation else { return }
                 self.refreshConflictIndicator()
             }
         }
@@ -831,11 +869,16 @@ extension ButtonTableCellView: KeyRecorderDelegate {
     }
 
     private func restoreDisplayAfterRejectedCustomRecording() {
+        let generation = customRecordingGeneration
+        let expectedBindingID = currentBinding?.id
         DispatchQueue.main.asyncAfter(deadline: .now() + KeyRecorder.recordingFeedbackDelay(isDuplicate: true)) { [weak self] in
-            guard let self = self else { return }
+            guard let self = self,
+                  self.customRecordingGeneration == generation,
+                  self.currentBinding?.id == expectedBindingID else { return }
             self.isCustomRecordingActive = false
             self.refreshActionDisplay()
             DispatchQueue.main.async {
+                guard self.customRecordingGeneration == generation else { return }
                 self.refreshConflictIndicator()
             }
         }

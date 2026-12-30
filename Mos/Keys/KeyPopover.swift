@@ -8,15 +8,35 @@
 
 import Cocoa
 
-class KeyPopover: NSObject {
-    private enum RecordingHint {
+class KeyPopover: NSObject, NSPopoverDelegate {
+    private final class ContentView: NSView {
+        // Keep the window at the constraints' current size while a hint changes.
+        weak var resizingPopover: NSPopover?
+
+        override func layout() {
+            super.layout()
+            guard let popover = resizingPopover, popover.isShown else { return }
+            let size = fittingSize
+            if popover.contentSize != size {
+                popover.contentSize = size
+            }
+        }
+    }
+
+    enum RecordingHint {
         case escape
+        case modifierFirst
+        case primaryButtons
         case duplicate
 
         var localizedText: String {
             switch self {
             case .escape:
                 return NSLocalizedString("Press ESC to cancel recording", comment: "ESC hint in key recording popover")
+            case .modifierFirst:
+                return NSLocalizedString("button-recording-modifier-first", comment: "Prompt to press a modifier before an ordinary key when recording a button binding")
+            case .primaryButtons:
+                return NSLocalizedString("monitor-button-capture-note", comment: "Primary clicks are reserved")
             case .duplicate:
                 return NSLocalizedString("button-recording-duplicate-hint", comment: "Duplicate key hint in key recording popover")
             }
@@ -25,66 +45,99 @@ class KeyPopover: NSObject {
 
     // MARK: - Properties
     private var popover: NSPopover?
+    var onDismiss: (() -> Void)?
     var keyPreview: KeyPreview!
     private var hintLabel: NSTextField?
+    private var currentHint: RecordingHint?
+    private var hintTransition = 0
+    private var hintWidthConstraint: NSLayoutConstraint?
     private var hintHeightConstraint: NSLayoutConstraint?
     private var hintBottomConstraint: NSLayoutConstraint?
-    private var contentView: NSView?
+    private var contentView: ContentView?
 
     // MARK: - Constants
-    private let baseHeight: CGFloat = 45
     private let hintHeight: CGFloat = 18
+    private let minimumWidth: CGFloat = 165
+    private let hintInset: CGFloat = 8
     private let hiddenHintBottomPadding: CGFloat = 10
     private let visibleHintBottomPadding: CGFloat = 5
 
     // MARK: - Visibility
     /// 显示录制 popover
-    func show(at sourceView: NSView) {
+    func show(at sourceView: NSView, behavior: NSPopover.Behavior = .transient) {
         hide() // 确保之前的 popover 被关闭
-        setupPopover()
+        setupPopover(behavior: behavior)
         popover?.show(relativeTo: sourceView.bounds, of: sourceView, preferredEdge: .maxY)
     }
 
     /// 隐藏 popover
     func hide() {
+        popover?.delegate = nil
         popover?.close()
         popover = nil
     }
 
+    func popoverDidClose(_ notification: Notification) {
+        guard let closed = notification.object as? NSPopover, closed === popover else { return }
+        popover = nil
+        onDismiss?()
+    }
+
     // MARK: - Public Methods
-    /// 显示 ESC 退出提示
-    func showEscHint() {
-        showHint(.escape)
-    }
+    func showHint(_ hint: RecordingHint?) {
+        guard hint != currentHint, let label = hintLabel, let width = hintWidthConstraint,
+              let height = hintHeightConstraint, let bottom = hintBottomConstraint else { return }
+        func fittingWidth() -> CGFloat { max(minimumWidth, label.intrinsicContentSize.width + 2 * hintInset) }
+        let wasVisible = currentHint != nil
+        let visible = hint != nil
+        let previousWidth = fittingWidth()
+        let startingWidth = contentView?.bounds.width ?? minimumWidth
+        currentHint = hint
+        if let hint {
+            label.stringValue = hint.localizedText
+            label.isHidden = false
+        }
+        let targetWidth = visible ? fittingWidth() : minimumWidth
+        let visibilityChanged = wasVisible != visible
+        guard visibilityChanged || previousWidth != targetWidth else { return }
 
-    /// 显示重复录制提示
-    func showDuplicateHint() {
-        showHint(.duplicate)
-    }
-
-    private func showHint(_ hint: RecordingHint) {
-        guard let label = hintLabel,
-              let heightConstraint = hintHeightConstraint else { return }
-
-        label.stringValue = hint.localizedText
-        hintBottomConstraint?.constant = -visibleHintBottomPadding
-        guard heightConstraint.constant == 0 else { return }
-
-        guard popover?.isShown == true else {
-            label.alphaValue = 1
-            heightConstraint.constant = hintHeight
+        let targetHeight = visible ? hintHeight : 0
+        let targetBottom = -(visible ? visibleHintBottomPadding : hiddenHintBottomPadding)
+        let targetAlpha: CGFloat = visible ? 1 : 0
+        guard let popover, popover.isShown else {
+            height.constant = targetHeight
+            bottom.constant = targetBottom
+            label.alphaValue = targetAlpha
+            label.isHidden = !visible
+            if !visible { label.stringValue = "" }
             updatePopoverContentSize()
             return
         }
 
-        // 动画展开提示
+        hintTransition += 1
+        let transition = hintTransition
+        // Keep the intrinsic text width from resizing the window ahead of its animation.
+        if !width.isActive {
+            width.constant = startingWidth
+            width.isActive = true
+        }
+        contentView?.resizingPopover = popover
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = ANIMATION.duration
             context.allowsImplicitAnimation = true
-            label.animator().alphaValue = 1
-            heightConstraint.animator().constant = hintHeight
-        }, completionHandler: { [weak self] in
-            self?.updatePopoverContentSize()
+            width.animator().constant = targetWidth
+            if visibilityChanged {
+                height.animator().constant = targetHeight
+                bottom.animator().constant = targetBottom
+                label.animator().alphaValue = targetAlpha
+            }
+        }, completionHandler: { [weak self, weak label] in
+            guard let self, let label, self.hintLabel === label, self.hintTransition == transition else { return }
+            label.isHidden = !visible
+            if !visible { label.stringValue = "" }
+            width.isActive = false
+            self.updatePopoverContentSize()
+            self.contentView?.resizingPopover = nil
         })
     }
 
@@ -94,8 +147,10 @@ class KeyPopover: NSObject {
         setupPopover()
     }
 
+    var testingIsShown: Bool { popover?.isShown == true }
+
     var testingHintText: String? {
-        hintLabel?.stringValue
+        currentHint == nil ? nil : hintLabel?.stringValue
     }
 
     var testingHintFontPointSize: CGFloat? {
@@ -120,7 +175,8 @@ class KeyPopover: NSObject {
     }
 
     private func getContentView() -> NSView {
-        let view = NSView()
+        currentHint = nil
+        let view = ContentView()
         view.wantsLayer = true
         contentView = view
 
@@ -128,11 +184,12 @@ class KeyPopover: NSObject {
         keyPreview = KeyPreview()
         keyPreview.translatesAutoresizingMaskIntoConstraints = false
         // 创建录制提示标签
-        let hintLabel = NSTextField(labelWithString: RecordingHint.escape.localizedText)
+        let hintLabel = NSTextField(labelWithString: "")
         hintLabel.font = NSFont.systemFont(ofSize: 10)
         hintLabel.textColor = NSColor.secondaryLabelColor
         hintLabel.alignment = .center
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
+        hintLabel.isHidden = true
         hintLabel.alphaValue = 0
         hintLabel.setContentHuggingPriority(.required, for: .vertical)
         self.hintLabel = hintLabel
@@ -145,6 +202,9 @@ class KeyPopover: NSObject {
             constant: -hiddenHintBottomPadding
         )
         hintBottomConstraint = bottomConstraint
+        let widthConstraint = view.widthAnchor.constraint(equalToConstant: minimumWidth)
+        widthConstraint.priority = NSLayoutConstraint.Priority(rawValue: 999)
+        hintWidthConstraint = widthConstraint
 
         // 添加到内容视图
         view.addSubview(keyPreview)
@@ -157,23 +217,25 @@ class KeyPopover: NSObject {
             keyPreview.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
 
             // 录制提示约束
+            hintLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: hintInset),
             hintLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             hintLabel.topAnchor.constraint(equalTo: keyPreview.bottomAnchor, constant: 4),
             bottomConstraint,
             heightConstraint,
 
             // 内容视图宽度约束
-            view.widthAnchor.constraint(greaterThanOrEqualToConstant: 165),
+            view.widthAnchor.constraint(greaterThanOrEqualToConstant: minimumWidth),
         ])
 
         return view
     }
 
-    private func setupPopover() {
+    private func setupPopover(behavior: NSPopover.Behavior = .transient) {
         let newPopover = NSPopover()
         newPopover.contentViewController = NSViewController()
         newPopover.contentViewController?.view = getContentView()
-        newPopover.behavior = .transient
+        newPopover.behavior = behavior
+        newPopover.delegate = self
         popover = newPopover
     }
 }

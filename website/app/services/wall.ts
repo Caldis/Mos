@@ -129,33 +129,57 @@ export function sparsestSpot(
   const { minX, maxX, minY, maxY } = rect;
   if (!(maxX > minX) || !(maxY > minY)) return { x: 0.5, y: 0.45 };
 
-  const obstacles = notes.map((n) => ({ x: n.x * WORLD_W, y: n.y * WORLD_H }));
+  // Any obstacle outside the rect expanded by max possible edge clearance cannot
+  // shrink `clear` for any interior candidate. Pre-filter into flat coords (zero
+  // per-note objects) and use squared distance inside the inner loop.
+  const maxClear = Math.min(maxX - minX, maxY - minY) * 0.5;
+  const fMinX = minX - maxClear;
+  const fMaxX = maxX + maxClear;
+  const fMinY = minY - maxClear;
+  const fMaxY = maxY + maxClear;
+  const ox: number[] = [];
+  const oy: number[] = [];
+  for (let i = 0; i < notes.length; i++) {
+    const x = notes[i].x * WORLD_W;
+    const y = notes[i].y * WORLD_H;
+    if (x >= fMinX && x <= fMaxX && y >= fMinY && y <= fMaxY) {
+      ox.push(x);
+      oy.push(y);
+    }
+  }
+  const obsCount = ox.length;
   const cx0 = (minX + maxX) / 2;
   const cy0 = (minY + maxY) / 2;
 
   const COLS = 11;
   const ROWS = 11;
-  let best = { x: cx0, y: cy0 };
+  let bestX = cx0;
+  let bestY = cy0;
   let bestScore = -Infinity;
   for (let r = 0; r < ROWS; r++) {
+    const py = minY + (maxY - minY) * (r / (ROWS - 1));
+    const edgeY = Math.min(py - minY, maxY - py);
     for (let c = 0; c < COLS; c++) {
       const px = minX + (maxX - minX) * (c / (COLS - 1));
-      const py = minY + (maxY - minY) * (r / (ROWS - 1));
       // Radius of the largest circle here that stays in-bounds and clears notes.
-      let clear = Math.min(px - minX, maxX - px, py - minY, maxY - py);
-      for (const o of obstacles) {
-        const d = Math.hypot(px - o.x, py - o.y);
-        if (d < clear) clear = d;
+      const edgeClear = Math.min(px - minX, maxX - px, edgeY);
+      let clearSq = edgeClear * edgeClear;
+      for (let i = 0; i < obsCount; i++) {
+        const dx = px - ox[i];
+        const dy = py - oy[i];
+        const dSq = dx * dx + dy * dy;
+        if (dSq < clearSq) clearSq = dSq;
       }
       // Clearance dominates; the tiny center pull only settles near-ties.
-      const score = clear - 0.02 * Math.hypot(px - cx0, py - cy0);
+      const score = Math.sqrt(clearSq) - 0.02 * Math.hypot(px - cx0, py - cy0);
       if (score > bestScore) {
         bestScore = score;
-        best = { x: px, y: py };
+        bestX = px;
+        bestY = py;
       }
     }
   }
-  return { x: best.x / WORLD_W, y: best.y / WORLD_H };
+  return { x: bestX / WORLD_W, y: bestY / WORLD_H };
 }
 
 export interface WallNote {
@@ -403,21 +427,15 @@ async function fetchNotes(): Promise<WallNote[]> {
 
 // Debug-only: read the PRODUCTION wall (read-only) via the dev proxy
 // (/__live → mos-api.caldis.me; see next.config.ts). Never posts or deletes, and
-// sends no owner header so every note comes back `mine: false`. Until the 0002
-// world-coord migration is deployed, production still stores screen-fraction
-// coords, so we apply the same transform (x' = 0.4 + 0.2·x) here to preview how
-// the live wall will look once migrated. Flip LIVE_ASSUME_LEGACY_COORDS to false
-// after the migration ships.
+// sends no owner header so every note comes back `mine: false`. Production notes
+// already store 0..1 world-fraction coordinates (post-0002 migration).
 const LIVE_API_BASE = "/__live";
-const LIVE_ASSUME_LEGACY_COORDS = true;
 
 export async function fetchLiveNotes(): Promise<WallNote[]> {
   const res = await fetch(`${LIVE_API_BASE}/wall/messages`, { headers: { accept: "application/json" } });
   if (!res.ok) throw new Error(`live wall fetch failed: ${res.status}`);
   const data = (await res.json()) as { notes: ServerNote[] };
-  return data.notes.map((n) =>
-    fromServer(LIVE_ASSUME_LEGACY_COORDS ? { ...n, x: 0.4 + 0.2 * n.x, y: 0.4 + 0.2 * n.y } : n),
-  );
+  return data.notes.map(fromServer);
 }
 
 export function useWallNotes(live = false) {

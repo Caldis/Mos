@@ -67,6 +67,22 @@ enum Phase {
     case MomentumOngoing
     case MomentumEnd
     case Leave
+
+    /// 编译期穷尽映射, 供热路径零哈希查询使用 (与 PhaseValueMapping 数值完全一致)
+    @inline(__always)
+    var wheelPhaseValues: (scroll: Double, momentum: Double) {
+        switch self {
+        case .Idle:            return (0.0, 0.0)
+        case .Hold:            return (128.0, 0.0)
+        case .TrackingBegin:   return (1.0, 0.0)
+        case .TrackingOngoing: return (2.0, 0.0)
+        case .TrackingEnd:     return (4.0, 0.0)
+        case .MomentumBegin:   return (0.0, 1.0)
+        case .MomentumOngoing: return (0.0, 2.0)
+        case .MomentumEnd:     return (0.0, 3.0)
+        case .Leave:           return (8.0, 0.0)
+        }
+    }
 }
 enum PhaseItem {
     case Scroll

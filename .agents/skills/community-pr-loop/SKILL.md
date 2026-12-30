@@ -41,6 +41,12 @@ description: Mos 仓库社区 PR 的完整处理回路：扫描受理 → 交叉
 5. **default tap 是同步阻塞的**——回调耗时直接加进全系统输入延迟。
 6. **删除与移动的不对称**：删除 listenOnly 无行为观察者的失效面是空集（可逻辑证明，可快合）；移动主动消费点的风险只能实测覆盖（必须绑 beta + 预置单行回退路径）。
 
+### 滚动插值流水线专项清单（触碰 `Mos/ScrollCore/`、`FrameClock/` 或显示变更回调的 PR 必须执行）
+
+1. **裁判防篡改复核**：运行 `scripts/qa/lint-scroll-boundary.sh --check-gate-diff origin/master`。若 PR 修改了 `scripts/qa/scroll-pipeline/golden-baseline.json`、`MosTests/ScrollPipelineRegressionTests.swift`、`scripts/qa/audit-release-no-test-leak.sh` 或 `.agents/docs/scroll-pipeline-gate.md`，一律人工逐项核验改动动机与新旧曲线，绝不默许绕过红灯。
+2. **真机 7 维门禁与可视化验收**：在维护者本机运行 `scripts/qa/check-scroll-pipeline.sh --force-tier2 --base origin/master`，逐项核对控制台 10 秒摘要并打开 `/tmp/.../regression-report.html` 目检手感并排慢放与多轨波形（GitHub CI 仅跑无屏 `--headless`，不替代本机真机配对 CPU 与 `CVDisplayLink` 实滚验收）。
+3. **零泄露审计**：若 PR 在 `Mos/` 内新增任何 `#if DEBUG` / `#if DEBUG && MOS_SCROLL_BENCHMARK` 测试钩子，合入前确认 Release 构建通过 `scripts/qa/audit-release-no-test-leak.sh`。
+
 ### 性能红线（Logi/HID 类 PR）
 
 任何"随时间反复发 HID++ 请求"的实现直接 request-changes——引用 `docs/plans/2026-05-03-logi-ble-hidpp-divert-postmortem.md` §4.2（keepalive 被移除的教训：抢 ownership、状态振荡、设备负担）。离散事件驱动 + one-shot + "已完成"守卫才可接受。修复类改动优先建议 **probe-then-repair**（先读回确认状态确实丢失，再一次性修复），而非无条件重发。
@@ -60,9 +66,9 @@ description: Mos 仓库社区 PR 的完整处理回路：扫描受理 → 交叉
 
 ## 阶段 5：发版后 issue 通知
 
-发布（publish 后）逐个回访本次修复对应的 issue：
+发布（publish 后），`.github/workflows/issue-lifecycle.yml` 会自动处理本次发版区间内显式关联（`Ref #N` / `Fixes #N` / `Closes #N`）的 Issue 状态流转、双语发布通知（带 `<!-- mos-release-notify:<tag> -->` 标记）与 Stable 自动关闭。本阶段负责补齐自动化无法覆盖的部分，**跳过已含该标记的 Issue 以免重复通知**：
 
-1. 从 PR body 的 `Fixes #N` / `closes #N` 收集 issue 清单；PR 未链接的用关键字搜索补全。
+1. 从 PR body 的 `Fixes #N` / `closes #N` / `Ref #N` 核对 issue 清单；PR 未链接的用关键字搜索补全。
 2. **覆盖范围是整个发版区间，不只是最近一批**：`git log <last_tag>..HEAD` 里所有外部作者的 PR 都要回访——早先合并时的技术讨论不等于"已发布"告知，贡献者应得知自己的工作到达了用户。给每个外部 PR 补一条 shipped 评论（含 release 链接 + inline 致谢）。
 3. **同症状 issue 搜索**：一个修复往往对应多个措辞不同的 issue（例如同一卡顿 bug 的中英文两个报告）。按症状关键词搜 open + closed issue，逐个通知。
 4. 每条评论包含：`@报告者` + 一句修复了什么 + inline 致谢修复贡献者 `@login` + release 链接 + 请验证的邀请。
@@ -74,4 +80,5 @@ description: Mos 仓库社区 PR 的完整处理回路：扫描受理 → 交叉
 - 违反性能红线的实现不合入，无论问题多真实。
 - 行为变更未写入 release notes 前不发版。
 - 大规模重构分支不搭当期发版的车：真机回归 + 浸泡是它单独的晋级门槛。
+- 社区 PR 变更文件超过 5 个，或代码变更行数（新增 + 删除）超过 100 行时，合入前必须经用户人工批准，不得自动合并。
 - 合并、评论、关闭都是以用户 GitHub 身份进行的外部动作——批量操作前确认用户已授权该范围。

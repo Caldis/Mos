@@ -1,33 +1,16 @@
-import Script from "next/script";
-import { Caveat, IBM_Plex_Mono, Space_Grotesk, Syne } from "next/font/google";
+// Self-hosted fonts via Fontsource so CI/Pages builds never depend on live
+// Google Fonts CSS responses (which intermittently break Next.js Turbopack
+// next/font/google on extensionless /l/font?kit= URLs; vercel/next.js#99114).
+import "@fontsource-variable/syne";
+import "@fontsource-variable/space-grotesk";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/600.css";
+import "@fontsource-variable/caveat";
 import "./globals.css";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "./site";
+import { I18N_BOOTSTRAP_SCRIPT } from "./i18n/detect";
 import { Providers } from "./providers";
-
-const fontDisplay = Syne({
-  variable: "--font-display",
-  subsets: ["latin"],
-  weight: ["400", "600", "700", "800"],
-});
-
-const fontBody = Space_Grotesk({
-  variable: "--font-body",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
-
-const fontMono = IBM_Plex_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-});
-
-// Handwritten face for the sticky-note wall (/wall).
-const fontHand = Caveat({
-  variable: "--font-hand",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
 
 const GA_ID = "G-9M7WPLB8BR";
 
@@ -113,7 +96,7 @@ export default function RootLayout({
         applicationCategory: "UtilitiesApplication",
         description: SITE_DESCRIPTION,
         downloadUrl: "https://github.com/Caldis/Mos/releases/latest",
-        softwareHelp: "https://github.com/Caldis/Mos/wiki",
+        softwareHelp: "https://mos.caldis.me/kb/en/",
         sameAs: [
           "https://github.com/Caldis/Mos",
           "https://www.producthunt.com/products/mos",
@@ -186,12 +169,18 @@ export default function RootLayout({
   };
 
   return (
-    <html lang="en" className="js">
+    <html lang="en" className="js" suppressHydrationWarning>
       <head>
+        <script
+          id="i18n-bootstrap"
+          dangerouslySetInnerHTML={{ __html: I18N_BOOTSTRAP_SCRIPT }}
+        />
         <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
         <link rel="alternate" type="text/markdown" href="/index.md" title="Mos markdown homepage" />
         <link rel="alternate" type="text/plain" href="/llms.txt" title="Mos llms.txt" />
         <link rel="alternate" type="text/plain" href="/llms-full.txt" title="Mos full LLM context" />
+        <link rel="help" href="/kb/en/" title="Mos Knowledge Base" />
+        <link rel="help" href="/kb/zh/" title="Mos 知识库" />
         <link rel="help" href="/developers/" title="Mos developer resources" />
         <link rel="help" href="/api-docs/" title="Mos API docs" />
         <link rel="help" href="/auth/" title="Mos auth docs" />
@@ -217,24 +206,24 @@ export default function RootLayout({
           // JSON-LD should be static, machine-readable, and identical for bots & users.
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
+        <meta name="msvalidate.01" content="E182B038499CB421D9CADCAAED0DBE28" />
+        <meta name="baidu-site-verification" content="codeva-N9yC1r1y32" />
+        <script
+          async
+          src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
+        />
+        <script
+          id="ga4"
+          dangerouslySetInnerHTML={{
+            __html: `window.dataLayer = window.dataLayer || [];function gtag(){dataLayer.push(arguments);}gtag('js', new Date());gtag('config', '${GA_ID}');`,
+          }}
+        />
         <noscript>
           <style>{`html.js .reveal{opacity:1!important;transform:none!important;filter:none!important}`}</style>
         </noscript>
       </head>
-      <body className={`${fontDisplay.variable} ${fontBody.variable} ${fontMono.variable} ${fontHand.variable} antialiased`}>
+      <body className="antialiased">
         <Providers>{children}</Providers>
-        <Script
-          src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
-          strategy="afterInteractive"
-        />
-        <Script id="ga4" strategy="afterInteractive">
-          {`
-            window.dataLayer = window.dataLayer || [];
-            function gtag(){dataLayer.push(arguments);}
-            gtag('js', new Date());
-            gtag('config', '${GA_ID}');
-          `}
-        </Script>
       </body>
     </html>
   );

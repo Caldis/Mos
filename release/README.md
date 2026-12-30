@@ -1,18 +1,26 @@
 # Release
 
-Public release feed sources live here.
+For each new release, review one bilingual Markdown file at
+`notes/<tag>.md`. Use Chinese change bullets, a horizontal rule, and English
+change bullets. GitHub uses that file as its release body. The release script
+renders it into the signed archive's entry in `appcast.xml`. The draft check
+matches the Markdown, tag, build, filename and size against that entry.
 
-- `appcast.xml`: tracked Sparkle appcast source. Release automation writes the
-  signed update item here and also mirrors a generated copy to `build/appcast.xml`.
-- `release-notes/`: public HTML and Markdown release notes kept for historical
-  and compatibility links. The current appcast flow uses inline changelog HTML,
-  but this directory is still copied into the GitHub Pages artifact during the
-  website build.
+The tracked `appcast.xml` keeps each version's original notes. Pages first
+filters out unpublished GitHub releases, then generates cumulative HTML for
+the latest stable update and any newer prerelease channels. Each section is
+marked with its exact `CFBundleVersion`. Sparkle hides the installed section
+and earlier releases. Other channels supply empty markers so a user upgrading
+from a beta still sees the correct range.
 
-These files are source inputs for the public update feed, not generated website
-output. GitHub Pages deployment copies them into `website/out/` via the website
-build pipeline.
+The published history starts at 4.0.0. Through 4.4.1 the original inline
+HTML is sufficient. An unknown installed build sees the full retained history
+for its target channel. The `release-notes/` directory is copied to Pages for
+existing public links. The `notes/` authoring directory is outside that copy.
 
-Use the release preparation workflow before changing `appcast.xml` for an actual
-release. The repo-owned helper scripts live in `scripts/release/`, while the
-release procedure is documented in `.agents/skills/release-preparation/SKILL.md`.
+`npm run test:appcast` in `website/` exercises the release and Pages paths.
+Pages checks the published inventory and compares each new GitHub release's
+body and prerelease flag with its approved source. After deployment it reads
+the update URL configured in Mos and verifies the feed checksum. See the
+[release preparation workflow](../.agents/skills/release-preparation/SKILL.md)
+for the release commands and maintainer approvals.

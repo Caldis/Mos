@@ -12,22 +12,30 @@ protocol ScrollOptionsContextProviding: AnyObject {
     var currentTargetApplication: Application? { get set }
 
     func getTargetApplicationScrollOptions() -> OPTIONS_SCROLL_DEFAULT
+    func isTargetApplicationScrollEditable() -> Bool
+    func isTargetApplicationScrollDisabled() -> Bool
     func isTargetApplicationInheritOptions() -> Bool
 }
 
 extension ScrollOptionsContextProviding {
     func getTargetApplicationScrollOptions() -> OPTIONS_SCROLL_DEFAULT {
-        if let application = currentTargetApplication, application.inherit == false {
+        if let application = currentTargetApplication, application.scrollMode == .custom {
             return application.scroll
         }
         return Options.shared.scroll
     }
 
+    func isTargetApplicationScrollEditable() -> Bool {
+        guard let application = currentTargetApplication else { return true }
+        return application.scrollMode == .custom
+    }
+
+    func isTargetApplicationScrollDisabled() -> Bool {
+        return currentTargetApplication?.scrollMode == .disabled
+    }
+
     func isTargetApplicationInheritOptions() -> Bool {
-        if let application = currentTargetApplication {
-            return application.inherit
-        }
-        return false
+        return !isTargetApplicationScrollEditable()
     }
 
     func updateSmoothDependentControl(_ control: NSButton?, isOn: Bool) {

@@ -1,7 +1,5 @@
 # Mos Mouse Scroll Action Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Add a reusable-tagged `[Mos] Mouse Scroll` action group to the Buttons preferences panel so multiple normal or Logi buttons can activate the same scroll role without migrating existing Scrolling preferences persistence.
 
 **Architecture:** Keep the old `ScrollHotkey?` settings intact. Add Mos scroll role actions as stateful Button actions, route them through `InputProcessor` and `ShortcutExecutor`, and let ScrollCore track button-action activation counts per scroll role.

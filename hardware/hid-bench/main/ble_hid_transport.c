@@ -1,0 +1,458 @@
+#include "ble_hid_transport.h"
+
+#include <string.h>
+
+#include "esp_bt.h"
+#include "esp_hidd.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "host/ble_hs.h"
+#include "host/ble_store.h"
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
+#include "services/gap/ble_svc_gap.h"
+
+static const char *TAG = "ble_hid";
+
+#define BLE_REPORT_ID_MOUSE 0x01u
+#define BLE_REPORT_ID_HIDPP 0x11u
+#define GATT_SVC_HID_UUID   0x1812u
+
+/* BLE standard Mouse report map (Report ID 0x01: 8 buttons, 16-bit XY, Wheel, AC Pan). */
+static const uint8_t k_ble_mouse_map[] = {
+    0x05, 0x01,        /* Usage Page (Generic Desktop) */
+    0x09, 0x02,        /* Usage (Mouse) */
+    0xA1, 0x01,        /* Collection (Application) */
+    0x85, BLE_REPORT_ID_MOUSE,
+    0x09, 0x01,        /*   Usage (Pointer) */
+    0xA1, 0x00,        /*   Collection (Physical) */
+    0x05, 0x09,        /*     Usage Page (Button) */
+    0x19, 0x01,        /*     Usage Minimum (1) */
+    0x29, 0x08,        /*     Usage Maximum (8) */
+    0x15, 0x00,        /*     Logical Minimum (0) */
+    0x25, 0x01,        /*     Logical Maximum (1) */
+    0x95, 0x08,        /*     Report Count (8) */
+    0x75, 0x01,        /*     Report Size (1) */
+    0x81, 0x02,        /*     Input (Data,Var,Abs) */
+    0x05, 0x01,        /*     Usage Page (Generic Desktop) */
+    0x09, 0x30,        /*     Usage (X) */
+    0x09, 0x31,        /*     Usage (Y) */
+    0x16, 0x01, 0x80,  /*     Logical Minimum (-32767) */
+    0x26, 0xFF, 0x7F,  /*     Logical Maximum (32767) */
+    0x75, 0x10,        /*     Report Size (16) */
+    0x95, 0x02,        /*     Report Count (2) */
+    0x81, 0x06,        /*     Input (Data,Var,Rel) */
+    0x09, 0x38,        /*     Usage (Wheel) */
+    0x15, 0x81,        /*     Logical Minimum (-127) */
+    0x25, 0x7F,        /*     Logical Maximum (127) */
+    0x75, 0x08,        /*     Report Size (8) */
+    0x95, 0x01,        /*     Report Count (1) */
+    0x81, 0x06,        /*     Input (Data,Var,Rel) */
+    0x05, 0x0C,        /*     Usage Page (Consumer) */
+    0x0A, 0x38, 0x02,  /*     Usage (AC Pan) */
+    0x15, 0x81,        /*     Logical Minimum (-127) */
+    0x25, 0x7F,        /*     Logical Maximum (127) */
+    0x75, 0x08,        /*     Report Size (8) */
+    0x95, 0x01,        /*     Report Count (1) */
+    0x81, 0x06,        /*     Input (Data,Var,Rel) */
+    0xC0,              /*   End Collection */
+    0xC0,              /* End Collection */
+};
+
+/* BLE Logitech Direct report map:
+ * Primary collection is Mouse (0x01/0x02) so macOS sets PrimaryUsagePage=0x0001,
+ * PrimaryUsage=0x0002, Transport="Bluetooth Low Energy" (matching LogiDeviceSession.isHIDPPCandidate).
+ * Vendor 0xFF43 Report ID 0x11 (19-byte payload) rides in the same HID GATT service. */
+static const uint8_t k_ble_logi_map[] = {
+    0x05, 0x01,        /* Usage Page (Generic Desktop) */
+    0x09, 0x02,        /* Usage (Mouse) */
+    0xA1, 0x01,        /* Collection (Application) */
+    0x85, BLE_REPORT_ID_MOUSE,
+    0x09, 0x01,        /*   Usage (Pointer) */
+    0xA1, 0x00,        /*   Collection (Physical) */
+    0x05, 0x09,        /*     Usage Page (Button) */
+    0x19, 0x01,        /*     Usage Minimum (1) */
+    0x29, 0x08,        /*     Usage Maximum (8) */
+    0x15, 0x00,        /*     Logical Minimum (0) */
+    0x25, 0x01,        /*     Logical Maximum (1) */
+    0x95, 0x08,        /*     Report Count (8) */
+    0x75, 0x01,        /*     Report Size (1) */
+    0x81, 0x02,        /*     Input (Data,Var,Abs) */
+    0x05, 0x01,        /*     Usage Page (Generic Desktop) */
+    0x09, 0x30,        /*     Usage (X) */
+    0x09, 0x31,        /*     Usage (Y) */
+    0x16, 0x01, 0x80,  /*     Logical Minimum (-32767) */
+    0x26, 0xFF, 0x7F,  /*     Logical Maximum (32767) */
+    0x75, 0x10,        /*     Report Size (16) */
+    0x95, 0x02,        /*     Report Count (2) */
+    0x81, 0x06,        /*     Input (Data,Var,Rel) */
+    0x09, 0x38,        /*     Usage (Wheel) */
+    0x15, 0x81,        /*     Logical Minimum (-127) */
+    0x25, 0x7F,        /*     Logical Maximum (127) */
+    0x75, 0x08,        /*     Report Size (8) */
+    0x95, 0x01,        /*     Report Count (1) */
+    0x81, 0x06,        /*     Input (Data,Var,Rel) */
+    0x05, 0x0C,        /*     Usage Page (Consumer) */
+    0x0A, 0x38, 0x02,  /*     Usage (AC Pan) */
+    0x15, 0x81,        /*     Logical Minimum (-127) */
+    0x25, 0x7F,        /*     Logical Maximum (127) */
+    0x75, 0x08,        /*     Report Size (8) */
+    0x95, 0x01,        /*     Report Count (1) */
+    0x81, 0x06,        /*     Input (Data,Var,Rel) */
+    0xC0,              /*   End Collection */
+    0xC0,              /* End Collection */
+
+    /* Vendor HID++ Long Report (0x11) inside same BLE HOGP Report Map */
+    0x06, 0x43, 0xFF,  /* Usage Page (Vendor 0xFF43) */
+    0x0A, 0x02, 0x02,  /* Usage (0x0202) */
+    0xA1, 0x01,        /* Collection (Application) */
+    0x85, BLE_REPORT_ID_HIDPP,
+    0x75, 0x08,        /*   Report Size (8) */
+    0x95, 0x13,        /*   Report Count (19) */
+    0x15, 0x00,        /*   Logical Minimum (0) */
+    0x26, 0xFF, 0x00,  /*   Logical Maximum (255) */
+    0x09, 0x02,        /*   Usage (0x02) */
+    0x81, 0x00,        /*   Input (Data,Array,Abs) */
+    0x09, 0x02,        /*   Usage (0x02) */
+    0x91, 0x00,        /*   Output (Data,Array,Abs) */
+    0xC0,              /* End Collection */
+};
+
+extern void ble_store_config_init(void);
+
+static esp_hidd_dev_t *s_ble_dev = NULL;
+static esp_hid_raw_report_map_t s_report_maps[1];
+static esp_hid_device_config_t s_hid_cfg;
+static ble_uuid16_t s_hid_uuid = BLE_UUID16_INIT(GATT_SVC_HID_UUID);
+static struct ble_hs_adv_fields s_adv_fields;
+
+static bench_profile_t s_profile = BENCH_PROFILE_BLE_LOGI;
+static uint8_t s_addr_salt = 0;
+static uint8_t s_own_addr_type = BLE_OWN_ADDR_PUBLIC;
+static uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+static volatile bool s_connected = false;
+static ble_hid_rx_cb_t s_rx_cb = NULL;
+static ble_hid_conn_cb_t s_conn_cb = NULL;
+static char s_serial_buf[32] = "MOS-HID-BENCH";
+
+typedef struct {
+    uint8_t report_id;
+    uint8_t data[20];
+    uint8_t len;
+} ble_tx_msg_t;
+
+static QueueHandle_t s_tx_queue = NULL;
+
+static void start_advertising(void);
+
+static int gap_event_cb(struct ble_gap_event *event, void *arg)
+{
+    (void)arg;
+    struct ble_gap_conn_desc desc;
+    switch (event->type) {
+    case BLE_GAP_EVENT_CONNECT:
+        if (event->connect.status == 0) {
+            s_conn_handle = event->connect.conn_handle;
+            ESP_LOGI(TAG, "BLE peer connected (handle=%u)", (unsigned)s_conn_handle);
+        } else {
+            s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+            start_advertising();
+        }
+        return 0;
+
+    case BLE_GAP_EVENT_DISCONNECT:
+        ESP_LOGI(TAG, "BLE peer disconnected (reason=%d)", event->disconnect.reason);
+        s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+        s_connected = false;
+        if (s_conn_cb) {
+            s_conn_cb(false);
+        }
+        start_advertising();
+        return 0;
+
+    case BLE_GAP_EVENT_ADV_COMPLETE:
+        if (s_conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+            start_advertising();
+        }
+        return 0;
+
+    case BLE_GAP_EVENT_REPEAT_PAIRING:
+        if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) == 0) {
+            ble_store_util_delete_peer(&desc.peer_id_addr);
+        }
+        return BLE_GAP_REPEAT_PAIRING_RETRY;
+
+    default:
+        return 0;
+    }
+}
+
+static void start_advertising(void)
+{
+    if (s_addr_salt != 0) {
+        /* Static random address derived from salt so macOS flushes stale GATT caches cleanly. */
+        ble_addr_t rnd = { .type = BLE_ADDR_RANDOM };
+        rnd.val[0] = (uint8_t)(0x40u + s_addr_salt);
+        rnd.val[1] = 0x5Au;
+        rnd.val[2] = 0xA5u;
+        rnd.val[3] = 0x3Cu;
+        rnd.val[4] = (uint8_t)(0x10u + (uint8_t)s_profile);
+        rnd.val[5] = 0xC0u | (s_addr_salt & 0x3Fu); /* top 2 bits = 11 -> static random */
+        if (ble_hs_id_set_rnd(rnd.val) == 0) {
+            s_own_addr_type = BLE_OWN_ADDR_RANDOM;
+        }
+    } else {
+        s_own_addr_type = BLE_OWN_ADDR_PUBLIC;
+    }
+
+    int rc = ble_gap_adv_set_fields(&s_adv_fields);
+    if (rc != 0) {
+        ESP_LOGW(TAG, "ble_gap_adv_set_fields rc=%d", rc);
+        return;
+    }
+    struct ble_gap_adv_params params;
+    memset(&params, 0, sizeof(params));
+    params.conn_mode = BLE_GAP_CONN_MODE_UND;
+    params.disc_mode = BLE_GAP_DISC_MODE_GEN;
+    params.itvl_min = BLE_GAP_ADV_ITVL_MS(30);
+    params.itvl_max = BLE_GAP_ADV_ITVL_MS(50);
+
+    rc = ble_gap_adv_start(s_own_addr_type, NULL, BLE_HS_FOREVER, &params, gap_event_cb, NULL);
+    if (rc != 0 && rc != BLE_HS_EALREADY) {
+        ESP_LOGW(TAG, "ble_gap_adv_start rc=%d", rc);
+    }
+}
+
+static void ble_hidd_event_cb(void *handler_args, esp_event_base_t base, int32_t id, void *event_data)
+{
+    (void)handler_args;
+    (void)base;
+    esp_hidd_event_t ev = (esp_hidd_event_t)id;
+    esp_hidd_event_data_t *param = (esp_hidd_event_data_t *)event_data;
+
+    switch (ev) {
+    case ESP_HIDD_START_EVENT:
+        ESP_LOGI(TAG, "BLE HIDD started; advertising '%s'", s_hid_cfg.device_name);
+        start_advertising();
+        break;
+
+    case ESP_HIDD_CONNECT_EVENT:
+        s_connected = true;
+        if (s_conn_cb) {
+            s_conn_cb(true);
+        }
+        break;
+
+    case ESP_HIDD_DISCONNECT_EVENT:
+        s_connected = false;
+        if (s_conn_cb) {
+            s_conn_cb(false);
+        }
+        start_advertising();
+        break;
+
+    case ESP_HIDD_OUTPUT_EVENT:
+        if (bench_profile_is_logi(s_profile) && s_rx_cb && param && param->output.data) {
+            uint8_t normalized[24];
+            size_t norm_len = 0;
+            uint8_t rid = (uint8_t)param->output.report_id;
+            size_t len = param->output.length;
+            if (rid != 0 && (len == 0 || param->output.data[0] != rid)) {
+                normalized[0] = rid;
+                size_t copy = len > 23u ? 23u : len;
+                memcpy(normalized + 1, param->output.data, copy);
+                norm_len = copy + 1u;
+            } else {
+                size_t copy = len > 24u ? 24u : len;
+                memcpy(normalized, param->output.data, copy);
+                norm_len = copy;
+            }
+            s_rx_cb(normalized, norm_len);
+        }
+        break;
+
+    default:
+        break;
+    }
+}
+
+static void ble_tx_task(void *arg)
+{
+    (void)arg;
+    ble_tx_msg_t msg;
+    while (1) {
+        if (xQueueReceive(s_tx_queue, &msg, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        if (!s_ble_dev || !s_connected) {
+            continue;
+        }
+        esp_hidd_dev_input_set(s_ble_dev, 0, msg.report_id, msg.data, msg.len);
+    }
+}
+
+static void nimble_host_task(void *param)
+{
+    (void)param;
+    nimble_port_run();
+    nimble_port_freertos_deinit();
+}
+
+bool ble_hid_transport_init(
+    const bench_nvs_cfg_t *cfg,
+    const char *serial_str,
+    ble_hid_rx_cb_t on_logi_rx,
+    ble_hid_conn_cb_t on_conn_change)
+{
+    if (!cfg) {
+        return false;
+    }
+    s_profile = (bench_profile_t)cfg->profile;
+    s_addr_salt = cfg->ble_addr_salt;
+    s_rx_cb = on_logi_rx;
+    s_conn_cb = on_conn_change;
+    if (serial_str && serial_str[0]) {
+        strncpy(s_serial_buf, serial_str, sizeof(s_serial_buf) - 1);
+        s_serial_buf[sizeof(s_serial_buf) - 1] = '\0';
+    }
+
+    s_tx_queue = xQueueCreate(24, sizeof(ble_tx_msg_t));
+    if (!s_tx_queue) {
+        return false;
+    }
+    xTaskCreate(ble_tx_task, "ble_hid_tx", 3072, NULL, 6, NULL);
+
+    esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+    esp_err_t err = esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(TAG, "mem_release rc=0x%x", err);
+    }
+    err = esp_bt_controller_init(&bt_cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "bt_controller_init failed: 0x%x", err);
+        return false;
+    }
+    err = esp_bt_controller_enable(ESP_BT_MODE_BLE);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "bt_controller_enable failed: 0x%x", err);
+        return false;
+    }
+    err = nimble_port_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "nimble_port_init failed: 0x%x", err);
+        return false;
+    }
+
+    const char *dev_name = bench_profile_product_name(s_profile);
+    ble_svc_gap_device_name_set(dev_name);
+
+    memset(&s_adv_fields, 0, sizeof(s_adv_fields));
+    s_adv_fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
+    s_adv_fields.appearance = ESP_HID_APPEARANCE_MOUSE;
+    s_adv_fields.appearance_is_present = 1;
+    s_adv_fields.tx_pwr_lvl = BLE_HS_ADV_TX_PWR_LVL_AUTO;
+    s_adv_fields.tx_pwr_lvl_is_present = 1;
+    s_adv_fields.name = (const uint8_t *)dev_name;
+    s_adv_fields.name_len = (uint8_t)strlen(dev_name);
+    s_adv_fields.name_is_complete = 1;
+    s_adv_fields.uuids16 = &s_hid_uuid;
+    s_adv_fields.num_uuids16 = 1;
+    s_adv_fields.uuids16_is_complete = 1;
+
+    /* Just Works bonding so macOS pairs seamlessly without passkey dialogs. */
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_NO_IO;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ID | BLE_SM_PAIR_KEY_DIST_ENC;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ID | BLE_SM_PAIR_KEY_DIST_ENC;
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+
+    if (bench_profile_is_logi(s_profile)) {
+        s_report_maps[0].data = k_ble_logi_map;
+        s_report_maps[0].len = sizeof(k_ble_logi_map);
+    } else {
+        s_report_maps[0].data = k_ble_mouse_map;
+        s_report_maps[0].len = sizeof(k_ble_mouse_map);
+    }
+
+    memset(&s_hid_cfg, 0, sizeof(s_hid_cfg));
+    s_hid_cfg.vendor_id = bench_profile_vendor_id(s_profile);
+    s_hid_cfg.product_id = bench_profile_effective_pid(cfg);
+    s_hid_cfg.version = 0x0100;
+    s_hid_cfg.device_name = dev_name;
+    s_hid_cfg.manufacturer_name = bench_profile_is_logi(s_profile) ? "Logitech" : "Mos HIL";
+    s_hid_cfg.serial_number = s_serial_buf;
+    s_hid_cfg.report_maps = s_report_maps;
+    s_hid_cfg.report_maps_len = 1;
+
+    err = esp_hidd_dev_init(&s_hid_cfg, ESP_HID_TRANSPORT_BLE, ble_hidd_event_cb, &s_ble_dev);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "esp_hidd_dev_init failed: 0x%x", err);
+        return false;
+    }
+
+    ble_store_config_init();
+    nimble_port_freertos_init(nimble_host_task);
+
+    ESP_LOGI(
+        TAG,
+        "BLE HID ready: profile=%s vid=0x%04X pid=0x%04X salt=%u",
+        bench_profile_name(s_profile),
+        (unsigned)s_hid_cfg.vendor_id,
+        (unsigned)s_hid_cfg.product_id,
+        (unsigned)s_addr_salt);
+    return true;
+}
+
+bool ble_hid_transport_is_connected(void)
+{
+    return s_connected && s_ble_dev != NULL;
+}
+
+bool ble_hid_transport_send_mouse(uint8_t buttons, int16_t dx, int16_t dy, int16_t wheel, int16_t pan)
+{
+    if (!s_tx_queue || !ble_hid_transport_is_connected()) {
+        return false;
+    }
+    int8_t w8 = (wheel < -127) ? -127 : (wheel > 127 ? 127 : (int8_t)wheel);
+    int8_t p8 = (pan < -127) ? -127 : (pan > 127 ? 127 : (int8_t)pan);
+    ble_tx_msg_t msg = {
+        .report_id = BLE_REPORT_ID_MOUSE,
+        .len = 7,
+    };
+    msg.data[0] = buttons;
+    msg.data[1] = (uint8_t)(dx & 0xFF);
+    msg.data[2] = (uint8_t)((dx >> 8) & 0xFF);
+    msg.data[3] = (uint8_t)(dy & 0xFF);
+    msg.data[4] = (uint8_t)((dy >> 8) & 0xFF);
+    msg.data[5] = (uint8_t)w8;
+    msg.data[6] = (uint8_t)p8;
+    return xQueueSend(s_tx_queue, &msg, pdMS_TO_TICKS(20)) == pdTRUE;
+}
+
+bool ble_hid_transport_send_logi_report(const uint8_t *report, size_t len)
+{
+    if (!s_tx_queue || !bench_profile_is_logi(s_profile) || !report || len < 20) {
+        return false;
+    }
+    if (!ble_hid_transport_is_connected()) {
+        return false;
+    }
+    ble_tx_msg_t msg = {
+        .report_id = BLE_REPORT_ID_HIDPP,
+        .len = 19,
+    };
+    memcpy(msg.data, report + 1, 19);
+    return xQueueSend(s_tx_queue, &msg, pdMS_TO_TICKS(20)) == pdTRUE;
+}
+
+bool ble_hid_transport_disconnect(void)
+{
+    if (s_conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+        return false;
+    }
+    return ble_gap_terminate(s_conn_handle, BLE_ERR_REM_USER_CONN_TERM) == 0;
+}

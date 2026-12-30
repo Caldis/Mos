@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "./site";
+import { source } from "@/lib/kb/source";
 
 export const dynamic = "force-static";
 
@@ -7,7 +8,19 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const siteOrigin = SITE_URL.toString().replace(/\/$/, "");
   const now = new Date();
 
+  // Knowledge Base: 两语言全部 HTML 页面 (fumadocs source 为单一信源)
+  // /kb/ 是 noindex 语言跳转页, .md 镜像与 /kb/llms.txt 由 llms.txt 暴露给 AI 爬虫, 均不放入传统 sitemap
+  const kbEntries: MetadataRoute.Sitemap = (["en", "zh"] as const).flatMap((lang) =>
+    source.getPages(lang).map((page) => ({
+      url: `${siteOrigin}${page.url}${page.url.endsWith("/") ? "" : "/"}`,
+      lastModified: now,
+      changeFrequency: "weekly" as const,
+      priority: page.url === `/kb/${lang}` ? 0.8 : 0.7,
+    })),
+  );
+
   return [
+    ...kbEntries,
     {
       url: `${siteOrigin}/`,
       lastModified: now,

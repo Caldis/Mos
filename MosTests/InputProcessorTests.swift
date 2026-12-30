@@ -10,6 +10,7 @@ final class InputProcessorTests: XCTestCase {
         MouseInteractionSessionController.shared.setTestingMotionTapHooks()
         MouseInteractionSessionController.shared.clearAllSessions()
         ShortcutExecutor.shared.setTestingMouseEventObserver()
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { _ in }
         InputProcessor.shared.clearActiveBindings()
         ScrollCore.shared.dashScroll = false
         ScrollCore.shared.dashAmplification = 1.0
@@ -34,6 +35,7 @@ final class InputProcessorTests: XCTestCase {
         MouseInteractionSessionController.shared.clearAllSessions()
         MouseInteractionSessionController.shared.clearTestingMotionTapHooks()
         ShortcutExecutor.shared.clearTestingMouseEventObserver()
+        ShortcutExecutor.shared.testingKeyboardEventObserver = nil
         Options.shared.buttons.binding = []
         ButtonUtils.shared.invalidateCache()
         super.tearDown()
@@ -142,6 +144,22 @@ final class InputProcessorTests: XCTestCase {
         XCTAssertEqual(result, .consumed)
     }
 
+    /// 按钮绑定的修饰键按通用 flag 匹配, 右侧修饰键 (带设备相关位) 也能触发 (#840 回归保护)
+    /// 只做匹配查询, 不经过 InputProcessor.process, 避免执行动作向系统投递真实按键事件
+    func testBestMatchingBinding_modifierMouseBinding_matchesRightSideModifier() {
+        let trigger = RecordedEvent(type: .mouse, code: 3, modifiers: UInt(CGEventFlags.maskShift.rawValue),
+                                    displayComponents: ["⇧", "🖱4"], deviceFilter: nil)
+        let binding = ButtonBinding(triggerEvent: trigger, systemShortcutName: "custom::56:0", isEnabled: true)
+        Options.shared.buttons.binding = [binding]
+        ButtonUtils.shared.invalidateCache()
+
+        // 右 Shift: maskShift | NX_DEVICERSHIFTKEYMASK (0x04)
+        let rightShift = CGEventFlags(rawValue: CGEventFlags.maskShift.rawValue | 0x04)
+        let downEvent = InputEvent(type: .mouse, code: 3, modifiers: rightShift,
+                                   phase: .down, source: .hidPP, device: nil)
+        XCTAssertEqual(ButtonUtils.shared.getBestMatchingBinding(for: downEvent)?.triggerEvent, trigger)
+    }
+
     func testSystemShortcutExecutionModes_mouseActionsStateful_nonMouseTrigger() {
         XCTAssertEqual(SystemShortcut.mouseLeftClick.executionMode, .stateful)
         XCTAssertEqual(SystemShortcut.logiSmartShiftToggle.executionMode, .trigger)
@@ -160,6 +178,134 @@ final class InputProcessorTests: XCTestCase {
         let upEvent = InputEvent(type: .mouse, code: 3, modifiers: .init(rawValue: 0),
                                  phase: .up, source: .hidPP, device: nil)
         XCTAssertEqual(InputProcessor.shared.process(upEvent), .passthrough)
+    }
+
+    func testButtonCore_consumesNativeSideClickAndSendsBothSpacesShortcutEvents() throws {
+        Options.shared.buttons.binding = [
+            sideButtonBinding(code: 3, modifiers: .maskCommand, shortcut: "moveSpaceRight")
+        ]
+        ButtonUtils.shared.invalidateCache()
+        var generated: [CGEvent] = []
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { generated.append($0) }
+
+        let down = try nativeSideButton(.down, code: 3, number: 41, modifiers: .maskCommand)
+        XCTAssertFalse(passesThroughButtonTap(down))
+        let resolved = SystemShortcut.resolveSystemShortcut("moveSpaceRight")
+        let shortcut = SystemShortcut.moveSpaceRight
+        let keyCode = resolved?.code ?? shortcut.code
+        let flags = resolved?.modifiers ?? UInt64(shortcut.modifiers.rawValue)
+        XCTAssertEqual(generated.map(\.type), [.keyDown, .keyUp])
+        XCTAssertEqual(generated.map(\.keyCode), [keyCode, keyCode])
+        XCTAssertEqual(generated.first?.flags.rawValue, flags)
+        for event in generated {
+            XCTAssertTrue(passesThroughButtonTap(event))
+        }
+
+        // Releasing the modifier or changing the active binding must not rematch the click.
+        Options.shared.buttons.binding = []
+        ButtonUtils.shared.invalidateCache()
+        let up = try nativeSideButton(.up, code: 3, number: 41)
+        XCTAssertFalse(passesThroughButtonTap(up))
+        XCTAssertTrue(passesThroughButtonTap(up))
+        XCTAssertEqual(generated.count, 2)
+    }
+
+    func testButtonCore_preservesOverlappingCustomAndAppSwitcherCombinations() throws {
+        let customFlags = CGEventFlags.maskAlternate.rawValue
+        Options.shared.buttons.binding = [
+            sideButtonBinding(code: 3, shortcut: "switchAppReverse"),
+            sideButtonBinding(code: 4, shortcut: "custom::12:\(customFlags)")
+        ]
+        ButtonUtils.shared.invalidateCache()
+        var generated: [CGEvent] = []
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { generated.append($0) }
+
+        XCTAssertFalse(passesThroughButtonTap(try nativeSideButton(.down, code: 4, number: 50)))
+        XCTAssertFalse(passesThroughButtonTap(try nativeSideButton(.down, code: 3, number: 51)))
+        XCTAssertFalse(passesThroughButtonTap(try nativeSideButton(.up, code: 3, number: 51)))
+        XCTAssertFalse(passesThroughButtonTap(try nativeSideButton(.up, code: 4, number: 50)))
+
+        let appSwitcher = SystemShortcut.switchAppReverse
+        let appSwitcherFlags = UInt64(appSwitcher.modifiers.rawValue)
+        XCTAssertEqual(generated.map(\.type), [.keyDown, .keyDown, .keyUp, .keyUp])
+        XCTAssertEqual(generated.map(\.keyCode), [12, appSwitcher.code, appSwitcher.code, 12])
+        XCTAssertEqual(generated.map { $0.flags.rawValue },
+                       [customFlags, appSwitcherFlags, appSwitcherFlags, customFlags])
+    }
+
+    func testButtonCore_preservesReleasesFromUnmatchedClicksAndOtherSources() throws {
+        Options.shared.buttons.binding = [
+            sideButtonBinding(code: 3, modifiers: .maskCommand, shortcut: "moveSpaceLeft")
+        ]
+        ButtonUtils.shared.invalidateCache()
+
+        let boundDown = try nativeSideButton(.down, code: 3, number: 61, modifiers: .maskCommand)
+        XCTAssertFalse(passesThroughButtonTap(boundDown))
+        XCTAssertTrue(passesThroughButtonTap(try nativeSideButton(.down, code: 3, number: 62)))
+        XCTAssertTrue(passesThroughButtonTap(try nativeSideButton(.up, code: 3, number: 62)))
+        XCTAssertTrue(passesThroughButtonTap(try nativeSideButton(.up, code: 4, number: 61)))
+
+        let hidRelease = InputEvent(type: .mouse, code: 3, modifiers: [], phase: .up,
+                                    source: .hidPP, device: nil)
+        XCTAssertEqual(InputProcessor.shared.process(hidRelease), .passthrough)
+        let syntheticUp = try nativeSideButton(.up, code: 3, number: 61)
+        syntheticUp.setIntegerValueField(.eventSourceUserData, value: MosEventMarker.syntheticCustom)
+        XCTAssertTrue(passesThroughButtonTap(syntheticUp))
+        XCTAssertFalse(passesThroughButtonTap(try nativeSideButton(.up, code: 3, number: 61)))
+    }
+
+    func testButtonCore_clearsPendingTriggerClickWhenTapIsDisabled() throws {
+        Options.shared.buttons.binding = [sideButtonBinding(code: 3, shortcut: "moveSpaceLeft")]
+        ButtonUtils.shared.invalidateCache()
+
+        let down = try nativeSideButton(.down, code: 3, number: 71)
+        XCTAssertFalse(passesThroughButtonTap(down))
+        let proxy = CGEventTapProxy(bitPattern: 1)!
+        XCTAssertNotNil(ButtonCore.shared.buttonEventCallBack(proxy, .tapDisabledByTimeout, down, nil))
+        XCTAssertTrue(passesThroughButtonTap(try nativeSideButton(.up, code: 3, number: 71)))
+
+        XCTAssertFalse(passesThroughButtonTap(try nativeSideButton(.down, code: 3, number: 72)))
+        XCTAssertFalse(passesThroughButtonTap(try nativeSideButton(.up, code: 3, number: 72)))
+    }
+
+    func testButtonCore_doesNotConsumeUnnumberedClickAfterAnUnmatchedDown() throws {
+        Options.shared.buttons.binding = [
+            sideButtonBinding(code: 3, modifiers: .maskCommand, shortcut: "moveSpaceLeft")
+        ]
+        ButtonUtils.shared.invalidateCache()
+
+        let down = try nativeSideButton(.down, code: 3, number: 0, modifiers: .maskCommand)
+        let up = try nativeSideButton(.up, code: 3, number: 0)
+        XCTAssertFalse(passesThroughButtonTap(down))
+        XCTAssertFalse(passesThroughButtonTap(up))
+
+        // Simulate a third-party producer that omits event numbers and drops an up.
+        XCTAssertFalse(passesThroughButtonTap(down))
+        XCTAssertTrue(passesThroughButtonTap(try nativeSideButton(.down, code: 3, number: 0)))
+        XCTAssertTrue(passesThroughButtonTap(up))
+    }
+
+    private func sideButtonBinding(code: UInt16, modifiers: CGEventFlags = [],
+                                   shortcut: String) -> ButtonBinding {
+        let trigger = RecordedEvent(type: .mouse, code: code, modifiers: UInt(modifiers.rawValue),
+                                    displayComponents: [], deviceFilter: nil)
+        return ButtonBinding(triggerEvent: trigger, systemShortcutName: shortcut, isEnabled: true)
+    }
+
+    private func nativeSideButton(_ phase: InputPhase, code: UInt16, number: Int64,
+                                  modifiers: CGEventFlags = []) throws -> CGEvent {
+        let event = try XCTUnwrap(CGEvent(mouseEventSource: nil,
+                                         mouseType: phase == .down ? .otherMouseDown : .otherMouseUp,
+                                         mouseCursorPosition: .zero, mouseButton: .center))
+        event.setIntegerValueField(.mouseEventButtonNumber, value: Int64(code))
+        event.setIntegerValueField(.mouseEventNumber, value: number)
+        event.flags = modifiers
+        return event
+    }
+
+    private func passesThroughButtonTap(_ event: CGEvent) -> Bool {
+        let proxy = CGEventTapProxy(bitPattern: 1)!
+        return ButtonCore.shared.buttonEventCallBack(proxy, event.type, event, nil) != nil
     }
 
     func testProcess_upEvent_consumedForStatefulMouseShortcut() {
@@ -934,81 +1080,6 @@ final class InputProcessorTests: XCTestCase {
         XCTAssertEqual(inputEvent.code, 3)
     }
 
-    func testMonitorLogStore_previewShowsNewestLinesWithoutDroppingExportHistory() {
-        let store = MonitorLogStore(previewLineLimit: 2)
-
-        store.append("first", to: .buttonEvent)
-        store.append("second", to: .buttonEvent)
-        store.append("third", to: .buttonEvent)
-
-        XCTAssertEqual(store.previewText(for: .buttonEvent), "third\nsecond")
-        XCTAssertEqual(store.exportText(for: .buttonEvent), "first\nsecond\nthird")
-    }
-
-    func testMonitorLogStore_clearChannelRemovesPreviewAndHistory() {
-        let store = MonitorLogStore(previewLineLimit: 3)
-
-        store.append("one", to: .buttonEvent)
-        store.append("two", to: .buttonEvent)
-        store.clear(.buttonEvent)
-
-        XCTAssertEqual(store.previewText(for: .buttonEvent), "")
-        XCTAssertEqual(store.exportText(for: .buttonEvent), "")
-    }
-
-    func testMonitorButtonEventLogLine_includesMouseModifierFlags() {
-        let controller = MonitorViewController()
-
-        let event = CGEvent(
-            mouseEventSource: nil,
-            mouseType: .mouseMoved,
-            mouseCursorPosition: CGPoint(x: 32, y: 48),
-            mouseButton: .left
-        )!
-        event.flags = [.maskShift, .maskCommand]
-        event.setIntegerValueField(.mouseEventDeltaX, value: 4)
-        event.setIntegerValueField(.mouseEventDeltaY, value: -2)
-        event.setIntegerValueField(.eventSourceUserData, value: 42)
-
-        let rendered = controller.buttonEventLogLine(for: event)
-        XCTAssertTrue(rendered.contains("mods:[⇧ ⌘]"))
-        XCTAssertTrue(rendered.contains("flags:0x"))
-        XCTAssertTrue(rendered.contains("userData: 42"))
-    }
-
-    func testMonitorButtonEventLogLine_includesFlagsChangedPhaseAndModifierFlags() {
-        let controller = MonitorViewController()
-
-        let event = CGEvent(source: nil)!
-        event.type = .flagsChanged
-        event.setIntegerValueField(.keyboardEventKeycode, value: Int64(KeyCode.optionL))
-        event.flags = [.maskAlternate, .maskShift]
-
-        let rendered = controller.buttonEventLogLine(for: event)
-        XCTAssertTrue(rendered.contains("flagsChanged"))
-        XCTAssertTrue(rendered.contains("phase: down"))
-        XCTAssertTrue(rendered.contains("mods:[⇧ ⌥]"))
-        XCTAssertTrue(rendered.contains("flags:0x"))
-    }
-
-    func testMonitorButtonEventLogLine_includesKeyDownModifiersAndKeyName() {
-        let controller = MonitorViewController()
-
-        let event = CGEvent(
-            keyboardEventSource: nil,
-            virtualKey: 0,
-            keyDown: true
-        )!
-        event.flags = [.maskCommand, .maskShift]
-
-        let rendered = controller.buttonEventLogLine(for: event)
-        XCTAssertTrue(rendered.contains("keyDown"))
-        XCTAssertTrue(rendered.contains("key:"))
-        XCTAssertTrue(rendered.contains("keyCode: 0"))
-        XCTAssertTrue(rendered.contains("mods:[⇧ ⌘]"))
-        XCTAssertTrue(rendered.contains("flags:0x"))
-    }
-
     func testButtonUtilsIndex_returnsOnlyMatchingTypeAndCodeCandidates() {
         let matchingTrigger = RecordedEvent(type: .mouse, code: 3, modifiers: 0, displayComponents: ["🖱4"], deviceFilter: nil)
         let matchingWithDifferentModifiers = RecordedEvent(type: .mouse, code: 3, modifiers: UInt(CGEventFlags.maskCommand.rawValue), displayComponents: ["⌘", "🖱4"], deviceFilter: nil)
@@ -1059,6 +1130,133 @@ final class InputProcessorTests: XCTestCase {
             ButtonCore.shared.dispatchEventTapLocation.rawValue,
             CGEventTapLocation.cgSessionEventTap.rawValue
         )
+    }
+
+    func testProcess_replacingVirtualModifierSessionEmitsReleaseBeforeNewAction() {
+        let trigger = RecordedEvent(type: .mouse, code: 3, modifiers: 0, displayComponents: ["🖱4"], deviceFilter: nil)
+        let modBinding = ButtonBinding(triggerEvent: trigger, systemShortcutName: "modifierCommand", isEnabled: true)
+        let clickBinding = ButtonBinding(triggerEvent: trigger, systemShortcutName: "mouseLeftClick", isEnabled: true)
+
+        var emittedFlags: [UInt64] = []
+        let prevObserver = ShortcutExecutor.shared.testingKeyboardEventObserver
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { event in
+            if event.type == .flagsChanged {
+                emittedFlags.append(event.flags.rawValue)
+            }
+        }
+        defer {
+            ShortcutExecutor.shared.testingKeyboardEventObserver = prevObserver
+            InputProcessor.shared.clearActiveBindings(reason: .cancelConfigChange)
+        }
+
+        // App A binds side button to modifierCommand; press down and drop the up.
+        Options.shared.buttons.binding = [modBinding]
+        ButtonUtils.shared.invalidateCache()
+        let down = InputEvent(type: .mouse, code: 3, modifiers: [], phase: .down, source: .hidPP, device: nil)
+        XCTAssertEqual(InputProcessor.shared.process(down), .consumed)
+        XCTAssertEqual(InputProcessor.shared.activeModifierFlags, CGEventFlags.maskCommand.rawValue)
+
+        // Switch policy to App B where the same button maps to mouseLeftClick, then press down again.
+        Options.shared.buttons.binding = [clickBinding]
+        ButtonUtils.shared.invalidateCache()
+        XCTAssertEqual(InputProcessor.shared.process(down), .consumed)
+
+        // Virtual Command MUST have been cleared and released via flagsChanged(flags: 0).
+        XCTAssertEqual(InputProcessor.shared.activeModifierFlags, 0)
+        XCTAssertTrue(
+            emittedFlags.contains(0),
+            "Replacing a virtual modifier session must emit a flagsChanged release before running the new action"
+        )
+    }
+
+    func testProcess_keyboardTriggerDroppedUpDoesNotPoisonNextPressInDisabledApp() {
+        let trigger = RecordedEvent(type: .keyboard, code: 18, modifiers: 0, displayComponents: ["1"], deviceFilter: nil)
+        let copyBinding = ButtonBinding(triggerEvent: trigger, systemShortcutName: "copy", isEnabled: true)
+        Options.shared.buttons.binding = [copyBinding]
+        ButtonUtils.shared.invalidateCache()
+        defer { InputProcessor.shared.clearActiveBindings(reason: .cancelConfigChange) }
+
+        let down = InputEvent(type: .keyboard, code: 18, modifiers: [], phase: .down, source: .hidPP, device: nil, runtimeDeviceID: .cgEvent)
+        let repeatDown = InputEvent(type: .keyboard, code: 18, modifiers: [], phase: .down, source: .hidPP, device: nil, runtimeDeviceID: .cgEvent, isAutorepeat: true)
+        let up = InputEvent(type: .keyboard, code: 18, modifiers: [], phase: .up, source: .hidPP, device: nil, runtimeDeviceID: .cgEvent)
+
+        // Consume trigger down in App A, then simulate dropped up.
+        XCTAssertEqual(InputProcessor.shared.process(down), .consumed)
+        XCTAssertTrue(InputProcessor.shared.hasPendingSessions)
+
+        // Switch to disabled App B (no bindings): fresh down supersedes stale key trigger so down, repeat, and up all passthrough.
+        Options.shared.buttons.binding = []
+        ButtonUtils.shared.invalidateCache()
+        XCTAssertEqual(InputProcessor.shared.process(down), .passthrough)
+        XCTAssertFalse(InputProcessor.shared.hasPendingSessions)
+        XCTAssertEqual(InputProcessor.shared.process(repeatDown), .passthrough)
+        XCTAssertEqual(InputProcessor.shared.process(up), .passthrough)
+    }
+
+    func testRecordedEvent_matchesLegacyReceiverPIDViaAlternateDevice() {
+        let receiverFilter = DeviceFilter(vendorId: 0x046D, productId: 0xC548)
+        let trigger = RecordedEvent(type: .mouse, code: 1002, modifiers: 0, displayComponents: ["Gesture"], deviceFilter: receiverFilter)
+        let pairedMouse = InputDevice(vendorId: 0x046D, productId: 0xB034, name: "MX Master 3S")
+        let boltReceiver = InputDevice(vendorId: 0x046D, productId: 0xC548, name: "Logi Bolt Receiver")
+
+        let event = InputEvent(
+            type: .mouse,
+            code: 1002,
+            modifiers: [],
+            phase: .down,
+            source: .hidPP,
+            device: pairedMouse,
+            alternateDevice: boltReceiver,
+            runtimeDeviceID: .hidPP(sessionID: UUID(), slot: 1)
+        )
+        XCTAssertNotNil(trigger.matchPriority(for: event))
+        XCTAssertTrue(trigger.matchesInput(event))
+    }
+
+    /// Regression test for #1055: removing or disabling a Back -> Function binding
+    /// after a dropped mouseUp must immediately release the orphaned virtual Fn state
+    /// so subsequent letter keys no longer receive maskSecondaryFn.
+    func testRemovingVirtualFunctionBindingReleasesOrphanedFnState() {
+        let trigger = RecordedEvent(type: .mouse, code: 3, modifiers: 0, displayComponents: ["🖱4"], deviceFilter: nil)
+        let fnBinding = ButtonBinding(triggerEvent: trigger, systemShortcutName: "custom::63:0", isEnabled: true)
+        Options.shared.buttons.binding = [fnBinding]
+        ButtonUtils.shared.invalidateCache()
+
+        var emittedFlags: [UInt64] = []
+        let prevObserver = ShortcutExecutor.shared.testingKeyboardEventObserver
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { event in
+            if event.type == .flagsChanged {
+                emittedFlags.append(event.flags.rawValue)
+            }
+        }
+        defer {
+            ShortcutExecutor.shared.testingKeyboardEventObserver = prevObserver
+            InputProcessor.shared.clearActiveBindings(reason: .cancelConfigChange)
+        }
+
+        let mouseDown = CGEvent(
+            mouseEventSource: nil,
+            mouseType: .otherMouseDown,
+            mouseCursorPosition: CGPoint(x: 50, y: 50),
+            mouseButton: .center
+        )!
+        mouseDown.setIntegerValueField(.mouseEventButtonNumber, value: 3)
+        let proxy = CGEventTapProxy(bitPattern: 1)!
+        XCTAssertNil(ButtonCore.shared.buttonEventCallBack(proxy, .otherMouseDown, mouseDown, nil))
+        XCTAssertEqual(InputProcessor.shared.activeModifierFlags, CGEventFlags.maskSecondaryFn.rawValue)
+
+        // Remove the Back -> Function binding without receiving otherMouseUp.
+        Options.shared.buttons.binding = []
+        ButtonUtils.shared.invalidateCache()
+        InputProcessor.shared.releaseOrphanedVirtualModifierSessions()
+
+        let letterDown = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
+        let output = ButtonCore.shared.buttonEventCallBack(proxy, .keyDown, letterDown, nil)
+        XCTAssertNotNil(output)
+        XCTAssertFalse(letterDown.flags.contains(.maskSecondaryFn), "Removing the Fn binding must stop injecting maskSecondaryFn")
+        XCTAssertEqual(InputProcessor.shared.activeModifierFlags, 0)
+        XCTAssertFalse(InputProcessor.shared.hasPendingSessions)
+        XCTAssertTrue(emittedFlags.contains(0), "Releasing orphaned virtual Fn must emit flagsChanged(flags: 0)")
     }
 
 }

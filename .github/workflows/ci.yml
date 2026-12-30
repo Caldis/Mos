@@ -1,0 +1,296 @@
+name: Mos CI
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'Mos/**'
+      - 'MosTests/**'
+      - 'Mos.xcodeproj/**'
+      - 'Config/**'
+      - 'PlugIns/**'
+      - 'scripts/qa/**'
+      - 'website/lib/kb/cli-schema.json'
+      - '.agents/**'
+      - '.github/workflows/ci.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'Mos/**'
+      - 'MosTests/**'
+      - 'Mos.xcodeproj/**'
+      - 'Config/**'
+      - 'PlugIns/**'
+      - 'scripts/qa/**'
+      - 'website/lib/kb/cli-schema.json'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Static Linters & Change Routing (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base_ref: ${{ steps.base.outputs.ref }}
+      needs_macos_build: ${{ steps.route.outputs.needs_macos_build }}
+      needs_headless_scroll: ${{ steps.route.outputs.needs_headless_scroll }}
+      needs_hotkey_gate: ${{ steps.route.outputs.needs_hotkey_gate }}
+      needs_release_audit: ${{ steps.route.outputs.needs_release_audit }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Determine diff base ref
+        id: base
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          else
+            BEFORE="${{ github.event.before }}"
+            if [[ -n "$BEFORE" && "$BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+              BASE_SHA="$BEFORE"
+            else
+              BASE_SHA="HEAD~1"
+            fi
+          fi
+          git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null
+          echo "ref=$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Run repository, boundary & PR hygiene linters
+        shell: bash
+        run: |
+          scripts/qa/lint-agents.sh
+          scripts/qa/lint-logi-boundary.sh
+          set +e
+          LINT_OUT="$(scripts/qa/lint-scroll-boundary.sh --check-gate-diff "${{ steps.base.outputs.ref }}" 2>&1)"
+          LINT_RC=$?
+          set -e
+          printf '%s\n' "$LINT_OUT"
+          if printf '%s\n' "$LINT_OUT" | grep -q '\[GATE-MODIFIED\]'; then
+            echo "::warning title=Protected Scroll Gate Modified::This PR modifies protected scroll-pipeline gate files. Maintainer review with visual before/after curve comparison is required."
+          fi
+          if printf '%s\n' "$LINT_OUT" | grep -q '\[HIGH-RISK-SURFACE\]'; then
+            echo "::warning title=High-Risk Event-Tap Surface Modified::This PR touches event-tap or dispatch primitives in Mos/ScrollCore/. Follow the event-tap review checklist in community-pr-loop."
+          fi
+          if [[ "$LINT_RC" -ne 0 ]]; then
+            exit "$LINT_RC"
+          fi
+          set +e
+          HOTKEY_LINT_OUT="$(scripts/qa/lint-hotkey-boundary.sh --check-gate-diff "${{ steps.base.outputs.ref }}" 2>&1)"
+          HOTKEY_LINT_RC=$?
+          set -e
+          printf '%s\n' "$HOTKEY_LINT_OUT"
+          if printf '%s\n' "$HOTKEY_LINT_OUT" | grep -q '\[HOTKEY-GATE-MODIFIED\]'; then
+            echo "::warning title=Protected Hotkey Gate Modified::This PR modifies protected hotkey-pipeline gate files. Maintainer review is required."
+          fi
+          if printf '%s\n' "$HOTKEY_LINT_OUT" | grep -q '\[HIGH-RISK-HOTKEY-SURFACE\]'; then
+            echo "::warning title=High-Risk Hotkey/HID Surface Modified::This PR touches event-tap, synthetic replay, or HID++ divert primitives. Verify full HotkeyPipelineRegressionTests matrix and real-device checklist."
+          fi
+          if [[ "$HOTKEY_LINT_RC" -ne 0 ]]; then
+            exit "$HOTKEY_LINT_RC"
+          fi
+          set +e
+          HYGIENE_OUT="$(scripts/qa/lint-pr-hygiene.sh --base "${{ steps.base.outputs.ref }}" 2>&1)"
+          HYGIENE_RC=$?
+          set -e
+          printf '%s\n' "$HYGIENE_OUT"
+          while IFS= read -r line; do
+            if [[ "$line" == NOTICE:* ]]; then
+              echo "::warning title=PR Hygiene Notice::${line#NOTICE: }"
+            fi
+          done <<< "$HYGIENE_OUT"
+          if [[ "$HYGIENE_RC" -ne 0 ]]; then
+            exit "$HYGIENE_RC"
+          fi
+
+      - name: Route macOS build steps from changed files
+        id: route
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "needs_macos_build=true" >> "$GITHUB_OUTPUT"
+            echo "needs_headless_scroll=true" >> "$GITHUB_OUTPUT"
+            echo "needs_hotkey_gate=true" >> "$GITHUB_OUTPUT"
+            echo "needs_release_audit=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED="$(git diff --no-renames --name-only "${{ steps.base.outputs.ref }}" --)"
+          NEEDS_MACOS="false"
+          NEEDS_SCROLL="false"
+          NEEDS_HOTKEY="false"
+          NEEDS_RELEASE="false"
+          while IFS= read -r f; do
+            [[ -z "$f" ]] && continue
+            case "$f" in
+              Mos/*|MosTests/*|Mos.xcodeproj/*|Config/*|PlugIns/*|\
+              scripts/qa/scroll-pipeline/*|scripts/qa/scroll-pipeline-benchmark.py|\
+              scripts/qa/check-scroll-pipeline.sh|\
+              scripts/qa/hotkey-pipeline/*|scripts/qa/check-hotkey-pipeline.sh|scripts/qa/lint-hotkey-boundary.sh|\
+              scripts/qa/audit-release-no-test-leak.sh|\
+              website/lib/kb/cli-schema.json|.github/workflows/ci.yml)
+                NEEDS_MACOS="true"
+                ;;
+            esac
+            case "$f" in
+              Mos/ScrollCore/*|Mos/AppDelegate.swift|Mos/Utils/Constants.swift|Mos/Utils/EnhanceArray.swift|\
+              scripts/qa/scroll-pipeline/*|scripts/qa/scroll-pipeline-benchmark.py|\
+              scripts/qa/check-scroll-pipeline.sh|.github/workflows/ci.yml)
+                NEEDS_SCROLL="true"
+                ;;
+            esac
+            case "$f" in
+              Mos/ButtonCore/*|Mos/InputEvent/*|Mos/Integration/*|Mos/Shortcut/*|\
+              Mos/Options/*|Mos/Logi/*|Mos/Keys/KeyRecorder.swift|Mos/ScrollCore/ScrollCore.swift|\
+              Mos/Windows/PreferencesWindow/ApplicationView/Application.swift|\
+              Mos/Windows/PreferencesWindow/ButtonsView/RecordedEvent.swift|\
+              MosTests/HotkeyPipelineRegressionTests.swift|\
+              scripts/qa/hotkey-pipeline/*|scripts/qa/check-hotkey-pipeline.sh|\
+              scripts/qa/lint-hotkey-boundary.sh|.github/workflows/ci.yml)
+                NEEDS_HOTKEY="true"
+                ;;
+            esac
+            case "$f" in
+              Mos/*|Mos.xcodeproj/*|Config/*|PlugIns/*|\
+              scripts/qa/audit-release-no-test-leak.sh|.github/workflows/ci.yml)
+                NEEDS_RELEASE="true"
+                ;;
+            esac
+          done <<< "$CHANGED"
+          echo "Routing: macos=$NEEDS_MACOS scroll=$NEEDS_SCROLL hotkey=$NEEDS_HOTKEY release=$NEEDS_RELEASE"
+          echo "needs_macos_build=$NEEDS_MACOS" >> "$GITHUB_OUTPUT"
+          echo "needs_headless_scroll=$NEEDS_SCROLL" >> "$GITHUB_OUTPUT"
+          echo "needs_hotkey_gate=$NEEDS_HOTKEY" >> "$GITHUB_OUTPUT"
+          echo "needs_release_audit=$NEEDS_RELEASE" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Build, Scroll Gate & Zero-Leak Audit (macOS)
+    needs: lint
+    if: >-
+      needs.lint.outputs.needs_macos_build == 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: macos-26
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Ensure Xcode 26+ (Swift 6.2+) is active
+        shell: bash
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          CURRENT_MAJOR="$(xcodebuild -version | awk '/^Xcode /{split($2,a,"."); print a[1]}')"
+          if [[ -z "$CURRENT_MAJOR" || "$CURRENT_MAJOR" -lt 26 ]]; then
+            BEST_XCODE="$(ls -d /Applications/Xcode_2*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [[ -n "$BEST_XCODE" ]]; then
+              sudo xcode-select -s "$BEST_XCODE"
+            fi
+          fi
+          xcodebuild -version
+
+      - name: Cache SwiftPM source packages
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/mos-spm-cache
+          key: spm-macos26-${{ hashFiles('Mos.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            spm-macos26-
+
+      - name: Verify Mos target deployment target remains macOS 10.13
+        shell: bash
+        run: |
+          TARGET_VER="$(xcodebuild -project Mos.xcodeproj -target Mos -configuration Release -showBuildSettings 2>/dev/null | awk -F' = ' '/MACOSX_DEPLOYMENT_TARGET =/{print $2; exit}')"
+          echo "Mos target MACOSX_DEPLOYMENT_TARGET=$TARGET_VER"
+          test "$TARGET_VER" = "10.13"
+
+      - name: Build Debug (ad-hoc isolated) & run Tier 1 scroll, hotkey matrix & CLI/Options parity tests
+        shell: bash
+        run: |
+          unset MOS_UPDATE_GOLDEN TEST_RUNNER_MOS_UPDATE_GOLDEN
+          mkdir -p "$RUNNER_TEMP/mos-spm-cache"
+          MOS_SPM_PACKAGES_DIR="$RUNNER_TEMP/mos-spm-cache" \
+          MOS_SCROLL_ISOLATED_DERIVED="$RUNNER_TEMP/mos-tier1-derived" \
+            scripts/qa/check-scroll-pipeline.sh --tier1-only --contributor --base "${{ needs.lint.outputs.base_ref }}"
+          TEST_RUNNER_MOS_HOTKEY_REPORT_OUT="$RUNNER_TEMP/mos-hotkey-tier1.json" \
+          MOS_HOTKEY_REPORT_OUT="$RUNNER_TEMP/mos-hotkey-tier1.json" \
+          xcodebuild -scheme Debug -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/mos-tier1-derived" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/mos-spm-cache" \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO \
+            ENABLE_HARDENED_RUNTIME=NO \
+            test-without-building \
+            -only-testing:MosTests/HotkeyPipelineRegressionTests \
+            -only-testing:MosTests/CLIRegistryCoverageTests \
+            -only-testing:MosTests/CLIRegistryRoundTripTests \
+            -only-testing:MosTests/CLIKnowledgeSyncTests \
+            -only-testing:MosTests/OptionsChangePropagationTests \
+            -only-testing:MosTests/OptionsScrollDefaultsTests \
+            -only-testing:MosTests/OptionsButtonsLoaderTests \
+            -only-testing:MosTests/OptionsMigrationTests \
+            -only-testing:MosTests/ApplicationPolicyPersistenceTests \
+            -only-testing:MosTests/ApplicationPolicyResolverTests \
+            -only-testing:MosTests/ButtonBindingTests \
+            -only-testing:MosTests/ButtonUtilsCacheTests \
+            -only-testing:MosTests/ButtonCoreLifecycleTests \
+            -only-testing:MosTests/InputProcessorTests \
+            -only-testing:MosTests/ShortcutExecutorOpenTargetTests \
+            -only-testing:MosTests/ScrollActionPortTests \
+            -only-testing:MosTests/ScrollCoreHotkeyTests \
+            -only-testing:MosTests/ScrollTargetApplicationRulesTests \
+            -only-testing:MosTests/LogiBoundaryEnforcementTests \
+            -only-testing:MosTests/LogiUsageBootstrapTests \
+            -only-testing:MosTests/LogiBridgeDispatchTests \
+            -only-testing:MosTests/UsageRegistryTests \
+            -only-testing:MosTests/UsageRegistryEndToEndTests \
+            -only-testing:MosTests/LogiDivertReconciliationTests \
+            -only-testing:MosTests/LogiTeardownTests
+
+      - name: Run headless -O scroll microbench, zero-alloc, stale-frame & postQueue latency audit
+        if: needs.lint.outputs.needs_headless_scroll == 'true'
+        shell: bash
+        run: |
+          python3 scripts/qa/scroll-pipeline-benchmark.py headless \
+            --baseline "${{ needs.lint.outputs.base_ref }}" \
+            --out "$RUNNER_TEMP/mos-headless-gate"
+
+      - name: Run headless -O hotkey real-slice microbench & zero-alloc audit
+        if: needs.lint.outputs.needs_hotkey_gate == 'true'
+        shell: bash
+        run: |
+          python3 scripts/qa/hotkey-pipeline/hotkey-benchmark.py \
+            --tier1-json "$RUNNER_TEMP/mos-hotkey-tier1.json" \
+            --out "$RUNNER_TEMP/mos-hotkey-gate"
+
+      - name: Build Release & audit zero test/benchmark symbol leak
+        if: needs.lint.outputs.needs_release_audit == 'true'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/mos-spm-cache"
+          xcodebuild -scheme Debug -configuration Release -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/mos-release-audit" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/mos-spm-cache" \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_ALLOWED=NO \
+            ENABLE_HARDENED_RUNTIME=NO \
+            build
+          APP_PATH="$RUNNER_TEMP/mos-release-audit/Build/Products/Release/Mos.app"
+          test -d "$APP_PATH"
+          scripts/qa/audit-release-no-test-leak.sh "$APP_PATH"

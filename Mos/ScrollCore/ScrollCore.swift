@@ -8,6 +8,14 @@
 
 import Cocoa
 
+/// 滚动事件的来源层级与平滑帧的投递方式
+enum ScrollRoute {
+    /// Annotated Session tap 捕获, 平滑帧 CGEventPostToPid 投递到事件目标进程
+    case standard
+    /// 应用适配器在 session 层捕获, 平滑帧交给适配器的输出端
+    case adapter(ScrollAdapterRoute)
+}
+
 class ScrollCore: ScrollActionPort {
 
     // 单例
@@ -19,20 +27,84 @@ class ScrollCore: ScrollActionPort {
     // 热键数据
     var dashScroll = false
     var dashAmplification = 1.0
+    private var suppressPosterShiftingSync = false
     var toggleScroll = false {
-        didSet { ScrollPoster.shared.updateShifting(enable: toggleScroll) }
+        didSet {
+            guard !suppressPosterShiftingSync else { return }
+            activeScrollPoster.updateShifting(enable: toggleScroll)
+        }
     }
     var blockSmooth = false
-    // 非修饰键热键的按下状态跟踪
-    var dashKeyHeld = false
-    var toggleKeyHeld = false
-    var blockKeyHeld = false
+    // 滚动热键的按下状态 (CGEventTap 与 Logi HID++ 合并视图; 直接写 false 时同步清零底层状态)
+    private var isSyncingKeyHeld = false
+    var dashKeyHeld = false {
+        didSet {
+            guard !dashKeyHeld, !isSyncingKeyHeld else { return }
+            clearCGInputs(for: ScrollUtils.shared.optionsDashKey(application: application))
+            hidDashHeldKeys.removeAll()
+        }
+    }
+    var toggleKeyHeld = false {
+        didSet {
+            guard !toggleKeyHeld, !isSyncingKeyHeld else { return }
+            clearCGInputs(for: ScrollUtils.shared.optionsToggleKey(application: application))
+            hidToggleHeldKeys.removeAll()
+        }
+    }
+    var blockKeyHeld = false {
+        didSet {
+            guard !blockKeyHeld, !isSyncingKeyHeld else { return }
+            clearCGInputs(for: ScrollUtils.shared.optionsBlockKey(application: application))
+            hidBlockHeldKeys.removeAll()
+        }
+    }
+    // Raw CGEventTap held inputs, separated from per-app role resolution so holding a trigger
+    // across app boundaries preserves the active hold when returning to a matching app.
+    private static let trackedModifierMasks: CGEventFlags = [
+        .maskCommand, .maskShift, .maskAlternate, .maskControl, .maskSecondaryFn
+    ]
+    private var heldCGModifierFlags: CGEventFlags = []
+    private var deferredCGModifierFlags: CGEventFlags = []
+    private var heldCGKeys: Set<UInt16> = []
+    private var heldCGMouseButtons: Set<UInt16> = []
     private var mosDashActionCount = 0
     private var mosToggleActionCount = 0
     private var mosBlockActionCount = 0
+    // Test seams for live OS state reads during scroll-time hotkey reconciliation.
+    var activeVirtualModifierFlagsProvider: () -> UInt64 = { InputProcessor.shared.activeModifierFlags }
+    var keyStateProvider: (UInt16) -> Bool = { CGEventSource.keyState(.combinedSessionState, key: $0) }
+    var pressedMouseButtonsProvider: () -> Int = { NSEvent.pressedMouseButtons }
+#if DEBUG
+    var scrollPosterForTests: ScrollPoster?
+    var applicationSwitcherActiveProviderForTests: (() -> Bool)?
+    @inline(__always)
+    private var activeScrollPoster: ScrollPoster { scrollPosterForTests ?? ScrollPoster.shared }
+    @inline(__always)
+    private var isApplicationSwitcherActive: Bool {
+        applicationSwitcherActiveProviderForTests?() ?? ApplicationSwitcherMonitor.shared.isActive
+    }
+#else
+    @inline(__always)
+    private var activeScrollPoster: ScrollPoster { ScrollPoster.shared }
+    @inline(__always)
+    private var isApplicationSwitcherActive: Bool { ApplicationSwitcherMonitor.shared.isActive }
+#endif
     // 例外应用数据
     var application: Application?
-    var currentApplication: Application? // 用于区分按下热键及抬起时的作用目标
+    private var lastScrollTargetRunningApplication: NSRunningApplication?
+    private var optionsObserverInstalled = false
+    private var nonModifierHotkeyCacheDirty = true
+    private var cachedNonModifierKeyHotkeys: Set<UInt16> = []
+    private var cachedNonModifierMouseHotkeys: Set<UInt16> = []
+    private var retainsTrackpadIdentity = false
+    private lazy var observeScrollOptions: Void = {
+        optionsObserverInstalled = true
+        Options.shared.observe([.scroll, .application]) { [weak self] _ in
+            self?.nonModifierHotkeyCacheDirty = true
+            self?.syncTrackpadIdentity()
+            self?.reconcileHotkeyStatesAfterOptionsChange()
+        }
+    }()
     // 拦截层
     var scrollEventInterceptor: Interceptor?
     var hotkeyEventInterceptor: Interceptor?
@@ -67,6 +139,17 @@ class ScrollCore: ScrollActionPort {
 #endif
             return Unmanaged.passUnretained(event)
         }
+        // 适配器已在 session 层处理过该事件 (放行的未平滑轴); 未激活适配器时只读取一个布尔值
+        if ScrollAdapterCenter.shared.screenStandardScroll(event) {
+            return Unmanaged.passUnretained(event)
+        }
+        return ScrollCore.shared.handleScroll(event, route: .standard)
+    }
+
+    /// 鼠标滚轮的翻转与平滑决策。返回 nil 表示原始事件已被平滑管线接管
+    func handleScroll(_ event: CGEvent, route: ScrollRoute) -> Unmanaged<CGEvent>? {
+        let isMonitoring = ScrollMonitorTrace.isRecording
+            && ScrollMonitorTrace.shared.recordCapture(event, route: route)
         // 滚动事件
         let scrollEvent = ScrollEvent(with: event)
         let hasVerticalDelta = scrollEvent.Y.valid && scrollEvent.Y.usableValue != 0.0
@@ -80,17 +163,56 @@ class ScrollCore: ScrollActionPort {
         // 无法区分黑苹果, 因为黑苹果的触控板驱动直接模拟鼠标输入
         // 无法区分 Magic Mouse, 因为其滚动特征与内置的 Trackpad 一致
         if scrollEvent.isTrackpad() {
+            if isMonitoring {
+                recordScrollDecision(.passthroughTrackpad, event: event, targetApplication: nil, route: route)
+            }
             return Unmanaged.passUnretained(event)
         }
         // 当事件来自远程桌面，且其发送的事件 isContinuous=1.0，此时跳过本地平滑
         if ScrollUtils.shared.isRemoteSmoothedEvent(event) {
+            if isMonitoring {
+                recordScrollDecision(.passthroughRemoteSmoothed, event: event, targetApplication: nil, route: route)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+        // Application Switcher (Cmd+Tab) captures scroll events on Dock's private CGS connection;
+        // posting via CGEventPostToPid bypasses that capture and scrolls the window behind it.
+        if isApplicationSwitcherActive {
+            if !Options.shared.application.allowlist && Options.shared.scroll.reverse {
+                if hasVerticalDelta && Options.shared.scroll.reverseVertical {
+                    ScrollEvent.reverseY(scrollEvent)
+                }
+                if hasHorizontalDelta && Options.shared.scroll.reverseHorizontal {
+                    ScrollEvent.reverseX(scrollEvent)
+                }
+            }
+            if isMonitoring {
+                recordScrollDecision(.passthroughApplicationSwitcher, event: event, targetApplication: nil, route: route)
+            }
             return Unmanaged.passUnretained(event)
         }
         // 当鼠标输入, 根据需要执行翻转方向/平滑滚动
-        // 获取事件目标
-        let targetRunningApplication = ScrollUtils.shared.getRunningApplication(from: event)
+        // 获取事件目标: session 层事件的目标 pid 为前台应用, 适配器路由直接使用适配器给出的应用
+        let targetRunningApplication: NSRunningApplication?
+        let adapterSink: ScrollOutputSink?
+        switch route {
+        case .standard:
+            targetRunningApplication = ScrollUtils.shared.getRunningApplication(from: event)
+            adapterSink = nil
+        case .adapter(let adapterRoute):
+            targetRunningApplication = adapterRoute.application
+            adapterSink = adapterRoute.sink
+        }
         // 获取列表中应用程序的列外设置信息
-        ScrollCore.shared.application = ScrollUtils.shared.getTargetApplication(from: targetRunningApplication)
+        let previousApplication = application
+        lastScrollTargetRunningApplication = targetRunningApplication
+        application = ScrollUtils.shared.getTargetApplication(from: targetRunningApplication)
+        let targetAppChanged = application != previousApplication
+        reconcileHotkeyStatesForScroll(
+            event: event,
+            application: application,
+            syncPosterShifting: !targetAppChanged
+        )
         // 平滑/翻转
         var enableSmooth = false,
             enableSmoothVertical = false,
@@ -100,17 +222,19 @@ class ScrollCore: ScrollActionPort {
         var step = Options.shared.scroll.step,
             speed = Options.shared.scroll.speed,
             duration = Options.shared.scroll.durationTransition
-        if let targetApplication = ScrollCore.shared.application {
-            enableSmooth = targetApplication.isSmooth(ScrollCore.shared.blockSmooth)
-            enableSmoothVertical = targetApplication.isSmoothVertical(ScrollCore.shared.blockSmooth)
-            enableSmoothHorizontal = targetApplication.isSmoothHorizontal(ScrollCore.shared.blockSmooth)
-            enableReverseVertical = targetApplication.isReverseVertical()
-            enableReverseHorizontal = targetApplication.isReverseHorizontal()
-            step = targetApplication.getStep()
-            speed = targetApplication.getSpeed()
-            duration = targetApplication.getDuration()
+        if let targetApplication = application {
+            if targetApplication.appliesScroll(allowlistEnabled: Options.shared.application.allowlist) {
+                enableSmooth = targetApplication.isSmooth(blockSmooth)
+                enableSmoothVertical = targetApplication.isSmoothVertical(blockSmooth)
+                enableSmoothHorizontal = targetApplication.isSmoothHorizontal(blockSmooth)
+                enableReverseVertical = targetApplication.isReverseVertical()
+                enableReverseHorizontal = targetApplication.isReverseHorizontal()
+                step = targetApplication.getStep()
+                speed = targetApplication.getSpeed()
+                duration = targetApplication.getDuration()
+            }
         } else if !Options.shared.application.allowlist {
-            enableSmooth = Options.shared.scroll.smooth && !ScrollCore.shared.blockSmooth
+            enableSmooth = Options.shared.scroll.smooth && !blockSmooth
             enableSmoothVertical = enableSmooth && Options.shared.scroll.smoothVertical
             enableSmoothHorizontal = enableSmooth && Options.shared.scroll.smoothHorizontal
             let allowReverse = Options.shared.scroll.reverse
@@ -118,17 +242,20 @@ class ScrollCore: ScrollActionPort {
             enableReverseHorizontal = allowReverse && Options.shared.scroll.reverseHorizontal
         }
         // Launchpad 激活则强制屏蔽平滑
-        if ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: targetRunningApplication) {
+        let isLaunchpadActive = ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: targetRunningApplication)
+        if isLaunchpadActive {
             enableSmooth = false
             enableSmoothVertical = false
             enableSmoothHorizontal = false
         }
-        let willShiftVerticalToHorizontal = ScrollCore.shared.toggleScroll && hasVerticalDelta && !hasHorizontalDelta
+        let willShiftVerticalToHorizontal = toggleScroll && hasVerticalDelta && !hasHorizontalDelta
         let verticalReversePreference = willShiftVerticalToHorizontal ? enableReverseHorizontal : enableReverseVertical
-        if hasVerticalDelta && verticalReversePreference {
+        let reversedVertical = hasVerticalDelta && verticalReversePreference
+        let reversedHorizontal = hasHorizontalDelta && enableReverseHorizontal
+        if reversedVertical {
             ScrollEvent.reverseY(scrollEvent)
         }
-        if hasHorizontalDelta && enableReverseHorizontal {
+        if reversedHorizontal {
             ScrollEvent.reverseX(scrollEvent)
         }
 
@@ -163,13 +290,18 @@ class ScrollCore: ScrollActionPort {
         let shouldSmoothAny = (smoothedY != 0.0) || (smoothedX != 0.0)
 
         if shouldSmoothAny {
-            ScrollPoster.shared.update(
+            if targetAppChanged {
+                activeScrollPoster.updateShifting(enable: toggleScroll)
+            }
+            activeScrollPoster.update(
                 event: event,
                 duration: duration,
                 y: smoothedY,
                 x: smoothedX,
                 speed: speed,
-                amplification: ScrollCore.shared.dashAmplification
+                amplification: dashAmplification,
+                route: adapterSink.map { .adapter($0) } ?? .process,
+                targetPID: targetRunningApplication?.processIdentifier
             ).tryStart()
         }
 
@@ -180,27 +312,149 @@ class ScrollCore: ScrollActionPort {
             if shouldSmoothHorizontal {
                 ScrollEvent.clearX(scrollEvent)
             }
+            if let sink = adapterSink {
+                sink.preparePassthrough(event, reversedY: reversedVertical, reversedX: reversedHorizontal,
+                                        clearedY: shouldSmoothVertical, clearedX: shouldSmoothHorizontal)
+            }
+            if isMonitoring {
+                let decision: ScrollDiagnosticDecision
+                if shouldSmoothAny {
+                    decision = .smoothedPartialPassthrough
+                } else if isLaunchpadActive {
+                    decision = .passthroughLaunchpad
+                } else if reversedVertical || reversedHorizontal {
+                    decision = .passthroughReverseOnly
+                } else {
+                    decision = .passthroughDisabled
+                }
+                recordScrollDecision(decision, event: event, targetApplication: targetRunningApplication, route: route)
+            }
             return Unmanaged.passUnretained(event)
         }
 
-        if shouldSmoothAny {
-            if ScrollPoster.shared.isAvailable {
-                return nil
-            } else {
-                return Unmanaged.passUnretained(event)
+        if shouldSmoothAny && activeScrollPoster.isAvailable {
+            if isMonitoring {
+                recordScrollDecision(.smoothed, event: event, targetApplication: targetRunningApplication, route: route)
             }
-        } else {
-            return Unmanaged.passUnretained(event)
+            return nil
         }
+        if let sink = adapterSink {
+            sink.preparePassthrough(event, reversedY: reversedVertical, reversedX: reversedHorizontal,
+                                    clearedY: false, clearedX: false)
+        }
+        if isMonitoring {
+            let decision: ScrollDiagnosticDecision
+            if shouldSmoothAny {
+                decision = .passthroughPosterUnavailable
+            } else if isLaunchpadActive {
+                decision = .passthroughLaunchpad
+            } else if reversedVertical || reversedHorizontal {
+                decision = .passthroughReverseOnly
+            } else {
+                decision = .passthroughDisabled
+            }
+            recordScrollDecision(decision, event: event, targetApplication: targetRunningApplication, route: route)
+        }
+        return Unmanaged.passUnretained(event)
+    }
+
+    private func recordScrollDecision(
+        _ decision: ScrollDiagnosticDecision,
+        event: CGEvent,
+        targetApplication: NSRunningApplication?,
+        route: ScrollRoute
+    ) {
+        let isAdapter: Bool
+        let pid: pid_t
+        switch route {
+        case .standard:
+            isAdapter = false
+            pid = targetApplication?.processIdentifier
+                ?? pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
+        case .adapter(let adapterRoute):
+            // Session-tap targetPID belongs to the foreground app, not the background adapter window.
+            isAdapter = true
+            pid = adapterRoute.application.processIdentifier
+        }
+        ScrollMonitorTrace.shared.recordScrollDecision(decision, targetPID: pid, isAdapterRoute: isAdapter)
     }
     
+    private func syncTrackpadIdentity() {
+        guard #available(macOS 15.0, *) else { return }
+        let options = Options.shared
+        let applications = options.application.applications
+        let shouldRetain = isActive && (
+            (options.scroll.smooth && options.scroll.smoothSimTrackpad)
+            || (0..<applications.count).contains { index in
+                guard let app = applications.get(by: index), app.scrollMode == .custom else { return false }
+                return app.scroll.smooth && app.scroll.smoothSimTrackpad
+            }
+        )
+        guard shouldRetain != retainsTrackpadIdentity else { return }
+        retainsTrackpadIdentity = shouldRetain
+        let identity = VirtualTrackpadIdentity.shared
+        if shouldRetain {
+            identity.retain()
+        } else {
+            ScrollPoster.shared.endTrackpadSenderSession()
+            ScrollDispatchContext.shared.afterPendingAdapterOutput { identity.release() }
+        }
+    }
+
     // MARK: - HID++ 滚动热键处理
 
-    /// 跟踪当前由哪个 HID++ 按键码激活了热键状态
-    /// key-up 时按 code 清除, 不依赖当前 app 的热键配置, 避免跨应用释放时状态卡死
-    private var hidDashHeldCode: UInt16?
-    private var hidToggleHeldCode: UInt16?
-    private var hidBlockHeldCode: UInt16?
+    /// 按 (device, code) 跟踪当前激活滚动热键的 HID++ 持有者集合,
+    /// 隔离多设备/接收器多槽位并发按住, 仅在最后一个持有者释放时取消角色.
+    private struct HIDScrollHoldKey: Hashable {
+        let device: RuntimeDeviceID
+        let code: UInt16
+    }
+
+    private var hidDashHeldKeys: Set<HIDScrollHoldKey> = []
+    private var hidToggleHeldKeys: Set<HIDScrollHoldKey> = []
+    private var hidBlockHeldKeys: Set<HIDScrollHoldKey> = []
+
+    /// 显式取消所有 HID++ 滚动热键持有状态 (录制接管 / 权限撤销 / 停用时调用)
+    func cancelAllHIDScrollHotkeys() {
+        assertMainThread()
+        let hadDash = !hidDashHeldKeys.isEmpty
+        let hadToggle = !hidToggleHeldKeys.isEmpty
+        let hadBlock = !hidBlockHeldKeys.isEmpty
+        hidDashHeldKeys.removeAll()
+        hidToggleHeldKeys.removeAll()
+        hidBlockHeldKeys.removeAll()
+        if hadDash { refreshDashState() }
+        if hadToggle { refreshToggleState() }
+        if hadBlock { refreshBlockState() }
+    }
+
+    /// 显式取消指定设备/槽位上的全部 HID++ 滚动热键持有状态 (单槽位断连时调用)
+    func cancelHIDScrollHotkeys(forDevice device: RuntimeDeviceID) {
+        assertMainThread()
+        let hadDash = hidDashHeldKeys.contains(where: { $0.device == device })
+        let hadToggle = hidToggleHeldKeys.contains(where: { $0.device == device })
+        let hadBlock = hidBlockHeldKeys.contains(where: { $0.device == device })
+        if hadDash {
+            hidDashHeldKeys = hidDashHeldKeys.filter { $0.device != device }
+            refreshDashState()
+        }
+        if hadToggle {
+            hidToggleHeldKeys = hidToggleHeldKeys.filter { $0.device != device }
+            refreshToggleState()
+        }
+        if hadBlock {
+            hidBlockHeldKeys = hidBlockHeldKeys.filter { $0.device != device }
+            refreshBlockState()
+        }
+    }
+
+    private func isScrollPolicyActive(for app: Application?) -> Bool {
+        let allowlistEnabled = Options.shared.application.allowlist
+        if let app {
+            return app.appliesScroll(allowlistEnabled: allowlistEnabled)
+        }
+        return !allowlistEnabled
+    }
 
     func handleMosScrollAction(role: ScrollRole, isDown: Bool) {
         assertMainThread()
@@ -224,49 +478,317 @@ class ScrollCore: ScrollActionPort {
         return max(0, count - 1)
     }
 
-    private func refreshDashState() {
-        dashScroll = dashKeyHeld || mosDashActionCount > 0
-        dashAmplification = dashScroll ? 5.0 : 1.0
+    private func effectiveCGModifierFlags() -> CGEventFlags {
+        CGEventFlags(rawValue: heldCGModifierFlags.rawValue & ~deferredCGModifierFlags.rawValue)
     }
 
-    private func refreshToggleState() {
-        toggleScroll = toggleKeyHeld || mosToggleActionCount > 0
+    private func isCGHotkeyActive(_ hotkey: ScrollHotkey?, modifiers: CGEventFlags) -> Bool {
+        guard let hotkey = hotkey else { return false }
+        if hotkey.isModifierKey {
+            return modifiers.contains(hotkey.modifierMask)
+        }
+        switch hotkey.type {
+        case .keyboard:
+            return heldCGKeys.contains(hotkey.code)
+        case .mouse:
+            return heldCGMouseButtons.contains(hotkey.code)
+        }
     }
 
-    private func refreshBlockState() {
-        blockSmooth = blockKeyHeld || mosBlockActionCount > 0
+    private func refreshDashState(for targetApplication: Application? = nil, useExplicitTarget: Bool = false) {
+        let app = useExplicitTarget ? targetApplication : application
+        let cgActive = isScrollPolicyActive(for: app) && isCGHotkeyActive(
+            ScrollUtils.shared.optionsDashKey(application: app),
+            modifiers: effectiveCGModifierFlags()
+        )
+        let newHeld = cgActive || !hidDashHeldKeys.isEmpty
+        if dashKeyHeld != newHeld {
+            isSyncingKeyHeld = true
+            dashKeyHeld = newHeld
+            isSyncingKeyHeld = false
+        }
+        let newDash = newHeld || mosDashActionCount > 0
+        if dashScroll != newDash {
+            dashScroll = newDash
+        }
+        let newAmp = newDash ? 5.0 : 1.0
+        if dashAmplification != newAmp {
+            dashAmplification = newAmp
+        }
+    }
+
+    private func refreshToggleState(for targetApplication: Application? = nil, useExplicitTarget: Bool = false) {
+        let app = useExplicitTarget ? targetApplication : application
+        let cgActive = isScrollPolicyActive(for: app) && isCGHotkeyActive(
+            ScrollUtils.shared.optionsToggleKey(application: app),
+            modifiers: effectiveCGModifierFlags()
+        )
+        let newHeld = cgActive || !hidToggleHeldKeys.isEmpty
+        if toggleKeyHeld != newHeld {
+            isSyncingKeyHeld = true
+            toggleKeyHeld = newHeld
+            isSyncingKeyHeld = false
+        }
+        let newToggle = newHeld || mosToggleActionCount > 0
+        if toggleScroll != newToggle {
+            toggleScroll = newToggle
+        }
+    }
+
+    private func refreshBlockState(for targetApplication: Application? = nil, useExplicitTarget: Bool = false) {
+        let app = useExplicitTarget ? targetApplication : application
+        let cgActive = isScrollPolicyActive(for: app) && isCGHotkeyActive(
+            ScrollUtils.shared.optionsBlockKey(application: app),
+            modifiers: effectiveCGModifierFlags()
+        )
+        let newHeld = cgActive || !hidBlockHeldKeys.isEmpty
+        if blockKeyHeld != newHeld {
+            isSyncingKeyHeld = true
+            blockKeyHeld = newHeld
+            isSyncingKeyHeld = false
+        }
+        let newBlock = newHeld || mosBlockActionCount > 0
+        if blockSmooth != newBlock {
+            blockSmooth = newBlock
+        }
+    }
+
+    private func refreshHotkeyStates(for targetApplication: Application? = nil, useExplicitTarget: Bool = false) {
+        refreshDashState(for: targetApplication, useExplicitTarget: useExplicitTarget)
+        refreshToggleState(for: targetApplication, useExplicitTarget: useExplicitTarget)
+        refreshBlockState(for: targetApplication, useExplicitTarget: useExplicitTarget)
+    }
+
+    /// Reconciles CGEventTap hotkey states against the scroll event's live modifier flags and
+    /// active non-modifier/mouse holds so dropped or malformed releases cannot latch scroll modes.
+    func reconcileHotkeyStatesForScroll(
+        event: CGEvent,
+        application targetApplication: Application?,
+        syncPosterShifting: Bool = true
+    ) {
+        let rawScrollModifiers = event.flags.intersection(Self.trackedModifierMasks)
+        // Clear any deferred modifier once the scroll event flags no longer contain it.
+        deferredCGModifierFlags.formIntersection(rawScrollModifiers)
+
+        // Strip modifier bits that only exist due to Mos's own virtual modifier bindings.
+        // We compare against heldCGModifierFlags (which skips MosEventMarker.syntheticCustom)
+        // instead of CGEventSource.flagsState(.hidSystemState), because ShortcutExecutor.executeCustom
+        // posts synthetic flagsChanged via .hidSystemState to .cghidEventTap.
+        let activeVirtualModifiers = activeVirtualModifierFlagsProvider()
+        let effectiveScrollModifiers: CGEventFlags
+        if activeVirtualModifiers != 0 {
+            let virtualOnly = activeVirtualModifiers & ~heldCGModifierFlags.rawValue
+            effectiveScrollModifiers = CGEventFlags(rawValue: rawScrollModifiers.rawValue & ~virtualOnly)
+        } else {
+            effectiveScrollModifiers = rawScrollModifiers
+        }
+
+        heldCGModifierFlags = CGEventFlags(
+            rawValue: effectiveScrollModifiers.rawValue & ~deferredCGModifierFlags.rawValue
+        )
+
+        // Live OS release fallback only runs when non-modifier keys or CG mouse buttons are tracked,
+        // keeping default modifier hotkeys at zero extra syscalls. Like InputProcessor's CG mouse
+        // fallback, this favors immediate lost-release recovery over a millisecond-scale queue race.
+        if !heldCGKeys.isEmpty {
+            var releasedKeys: [UInt16] = []
+            for code in heldCGKeys where !keyStateProvider(code) {
+                releasedKeys.append(code)
+            }
+            for code in releasedKeys {
+                heldCGKeys.remove(code)
+            }
+        }
+        if !heldCGMouseButtons.isEmpty {
+            let pressedMask = pressedMouseButtonsProvider()
+            var releasedButtons: [UInt16] = []
+            for button in heldCGMouseButtons where !isCGMouseButtonPressed(button, in: pressedMask) {
+                releasedButtons.append(button)
+            }
+            for button in releasedButtons {
+                heldCGMouseButtons.remove(button)
+            }
+        }
+
+        let previousSuppress = suppressPosterShiftingSync
+        if !syncPosterShifting {
+            suppressPosterShiftingSync = true
+        }
+        defer { suppressPosterShiftingSync = previousSuppress }
+        refreshHotkeyStates(for: targetApplication, useExplicitTarget: true)
+    }
+
+    private func isCGMouseButtonPressed(_ buttonNumber: UInt16, in pressedMask: Int) -> Bool {
+        let button = Int(buttonNumber)
+        guard button >= 0, button < Int.bitWidth else { return true }
+        return (pressedMask & (1 << button)) != 0
+    }
+
+    private func clearCGInputs(for hotkey: ScrollHotkey?) {
+        guard let hotkey = hotkey else { return }
+        if hotkey.isModifierKey {
+            heldCGModifierFlags.remove(hotkey.modifierMask)
+            deferredCGModifierFlags.remove(hotkey.modifierMask)
+        } else if hotkey.type == .keyboard {
+            heldCGKeys.remove(hotkey.code)
+        } else if hotkey.type == .mouse {
+            heldCGMouseButtons.remove(hotkey.code)
+        }
+    }
+
+    func clearCGHotkeyStates() {
+        let hadAny = !heldCGModifierFlags.isEmpty
+            || !deferredCGModifierFlags.isEmpty
+            || !heldCGKeys.isEmpty
+            || !heldCGMouseButtons.isEmpty
+        heldCGModifierFlags = []
+        deferredCGModifierFlags = []
+        heldCGKeys.removeAll(keepingCapacity: true)
+        heldCGMouseButtons.removeAll(keepingCapacity: true)
+        if hadAny {
+            refreshHotkeyStates()
+        }
+    }
+
+    func installOptionsObserverIfNeeded() {
+        _ = observeScrollOptions
+    }
+
+    func reconcileHotkeyStatesAfterOptionsChange() {
+        refreshCachedTargetApplication()
+        refreshHotkeyStates()
+    }
+
+    private func refreshCachedTargetApplication() {
+        if let runningApp = lastScrollTargetRunningApplication {
+            application = ScrollUtils.shared.getTargetApplication(from: runningApp)
+            return
+        }
+        if let existing = application {
+            application = Options.shared.application.applications.get(by: existing.path)
+        }
+    }
+
+    private func rebuildNonModifierHotkeyCache() {
+        cachedNonModifierKeyHotkeys.removeAll(keepingCapacity: true)
+        cachedNonModifierMouseHotkeys.removeAll(keepingCapacity: true)
+        let record: (ScrollHotkey?) -> Void = { hotkey in
+            guard let hotkey = hotkey, !hotkey.isModifierKey else { return }
+            switch hotkey.type {
+            case .keyboard:
+                self.cachedNonModifierKeyHotkeys.insert(hotkey.code)
+            case .mouse:
+                self.cachedNonModifierMouseHotkeys.insert(hotkey.code)
+            }
+        }
+        let global = Options.shared.scroll
+        record(global.dash)
+        record(global.toggle)
+        record(global.block)
+        let apps = Options.shared.application.applications
+        for index in 0..<apps.count {
+            guard let app = apps.get(by: index), app.scrollMode == .custom else { continue }
+            let appScroll = app.scroll
+            record(appScroll.dash)
+            record(appScroll.toggle)
+            record(appScroll.block)
+        }
+        nonModifierHotkeyCacheDirty = false
+    }
+
+    private func hasConfiguredNonModifierHotkey(type: EventType, code: UInt16) -> Bool {
+        // When Options observer is active (production after enable()), use O(1) cached sets so
+        // normal typing keyDown events never scan exception lists.
+        if optionsObserverInstalled {
+            if nonModifierHotkeyCacheDirty {
+                rebuildNonModifierHotkeyCache()
+            }
+            let cachedMatch = (type == .keyboard)
+                ? cachedNonModifierKeyHotkeys.contains(code)
+                : cachedNonModifierMouseHotkeys.contains(code)
+            if cachedMatch { return true }
+            if let currentApp = application, currentApp.scrollMode == .custom {
+                let s = currentApp.scroll
+                let match: (ScrollHotkey?) -> Bool = { h in
+                    guard let h = h, !h.isModifierKey else { return false }
+                    return h.type == type && h.code == code
+                }
+                return match(s.dash) || match(s.toggle) || match(s.block)
+            }
+            return false
+        }
+
+        let matches: (ScrollHotkey?) -> Bool = { hotkey in
+            guard let hotkey = hotkey, !hotkey.isModifierKey else { return false }
+            return hotkey.type == type && hotkey.code == code
+        }
+        let global = Options.shared.scroll
+        if matches(global.dash) || matches(global.toggle) || matches(global.block) {
+            return true
+        }
+        if let currentApp = application, currentApp.scrollMode == .custom {
+            let appScroll = currentApp.scroll
+            if matches(appScroll.dash) || matches(appScroll.toggle) || matches(appScroll.block) {
+                return true
+            }
+        }
+        let apps = Options.shared.application.applications
+        for index in 0..<apps.count {
+            guard let app = apps.get(by: index), app.scrollMode == .custom else { continue }
+            let appScroll = app.scroll
+            if matches(appScroll.dash) || matches(appScroll.toggle) || matches(appScroll.block) {
+                return true
+            }
+        }
+        return false
     }
 
     /// 处理来自 Logitech HID++ 的按键事件, 匹配 dash/toggle/block 滚动热键
     @discardableResult
-    func handleScrollHotkey(code: UInt16, isDown: Bool) -> Bool {
+    func handleScrollHotkey(
+        code: UInt16,
+        isDown: Bool,
+        device: RuntimeDeviceID = .unknown
+    ) -> Bool {
         assertMainThread()
-        // Key-up: 按跟踪的 code 清除状态 (不依赖当前 app 配置, 防止焦点切换导致状态卡死)
+        let holdKey = HIDScrollHoldKey(device: device, code: code)
+        // Key-up: 按 (device, code) 清除持有状态 (不依赖当前 app 配置, 防止焦点切换或多槽位串扰)
         if !isDown {
             var matched = false
-            if hidDashHeldCode == code {
-                dashKeyHeld = false
-                hidDashHeldCode = nil
+            if hidDashHeldKeys.remove(holdKey) != nil {
                 refreshDashState()
                 matched = true
             }
-            if hidToggleHeldCode == code {
-                toggleKeyHeld = false
-                hidToggleHeldCode = nil
+            if hidToggleHeldKeys.remove(holdKey) != nil {
                 refreshToggleState()
                 matched = true
             }
-            if hidBlockHeldCode == code {
-                blockKeyHeld = false
-                hidBlockHeldCode = nil
+            if hidBlockHeldKeys.remove(holdKey) != nil {
                 refreshBlockState()
                 matched = true
             }
             return matched
         }
 
-        // Key-down: 刷新前台应用上下文 (HID++ 事件不经过滚动事件路径, application 可能陈旧)
-        application = ScrollUtils.shared.getTargetApplication(from: NSWorkspace.shared.frontmostApplication)
+        // Key-down: 优先使用 O(1) FrontmostApplicationTracker 快照, 避免热路径同步 IPC;
+        // 仅在 tracker 尚未初始化为空快照时回落 NSWorkspace.
+        let snapshot = FrontmostApplicationTracker.shared.currentSnapshot
+        if !snapshot.isEmpty {
+            lastScrollTargetRunningApplication = nil
+            application = ApplicationMatcher.match(
+                context: snapshot.policyContext,
+                in: Options.shared.application.applications
+            )
+        } else {
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            lastScrollTargetRunningApplication = frontmost
+            application = ScrollUtils.shared.getTargetApplication(from: frontmost)
+        }
+
+        // 若当前应用被白名单或 scrollMode == .disabled 排除, 滚动热键不生效, 避免误吞标准按键重放
+        guard isScrollPolicyActive(for: application) else {
+            return false
+        }
 
         let dashHotkey = ScrollUtils.shared.optionsDashKey(application: application)
         let toggleHotkey = ScrollUtils.shared.optionsToggleKey(application: application)
@@ -275,20 +797,17 @@ class ScrollCore: ScrollActionPort {
         var matched = false
 
         if let h = dashHotkey, h.type == .mouse, h.code == code {
-            dashKeyHeld = true
-            hidDashHeldCode = code
+            hidDashHeldKeys.insert(holdKey)
             refreshDashState()
             matched = true
         }
         if let h = toggleHotkey, h.type == .mouse, h.code == code {
-            toggleKeyHeld = true
-            hidToggleHeldCode = code
+            hidToggleHeldKeys.insert(holdKey)
             refreshToggleState()
             matched = true
         }
         if let h = blockHotkey, h.type == .mouse, h.code == code {
-            blockKeyHeld = true
-            hidBlockHeldCode = code
+            hidBlockHeldKeys.insert(holdKey)
             refreshBlockState()
             matched = true
         }
@@ -298,94 +817,108 @@ class ScrollCore: ScrollActionPort {
 
     // MARK: - 热键事件处理 (CGEventTap)
     let hotkeyEventCallBack: CGEventTapCallBack = { (proxy, type, event, refcon) in
+        _ = proxy
+        _ = refcon
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            ScrollCore.shared.clearCGHotkeyStates()
+            return nil
+        }
         // 跳过 Mos 合成事件, 避免 executeCustom 的 flagsChanged 误触发 dash/toggle/block
         if event.getIntegerValueField(.eventSourceUserData) == MosEventMarker.syntheticCustom {
             return nil  // listenOnly tap 返回值无影响
         }
-        if type == .keyDown || type == .flagsChanged || type == .otherMouseDown,
-           ScrollCore.shared.shouldDeferToMosScrollButtonBinding(event) {
-            // Mos Scroll 动作由 ButtonCore/InputProcessor 接管。若同一触发器也被旧滚动
-            // 热键配置使用, listenOnly tap 不能再创建第二份 held 状态。
-            return nil
-        }
+        return ScrollCore.shared.handleHotkeyCGEvent(type: type, event: event)
+    }
 
+    func handleHotkeyCGEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         let keyCode = event.keyCode
         let mouseButton = UInt16(event.getIntegerValueField(.mouseEventButtonNumber))
 
-        // 判断事件类型
-        let isMouseEvent = (type == .otherMouseDown || type == .otherMouseUp)
         let isKeyDown = (type == .keyDown || type == .otherMouseDown)
-        let isKeyUp = (type == .keyUp || type == .otherMouseUp)
         let isFlagsChanged = (type == .flagsChanged)
+        let modifierKeyMask = isFlagsChanged ? KeyCode.getKeyMask(keyCode) : []
+        let isModifierPress = isFlagsChanged && !modifierKeyMask.isEmpty && event.flags.contains(modifierKeyMask)
 
-        // 记录按键时的目标应用
-        if (event.isKeyDown || isKeyDown) && ScrollCore.shared.currentApplication == nil {
-            ScrollCore.shared.currentApplication = ScrollCore.shared.application
-        }
-
-        // 获取配置的热键
-        let dashHotkey = ScrollUtils.shared.optionsDashKey(application: ScrollCore.shared.application)
-        let toggleHotkey = ScrollUtils.shared.optionsToggleKey(application: ScrollCore.shared.application)
-        let blockHotkey = ScrollUtils.shared.optionsBlockKey(application: ScrollCore.shared.application)
-
-        // 检测热键是否匹配并更新状态
-        func checkAndUpdateHotkey(_ hotkey: ScrollHotkey?, keyHeld: inout Bool) -> Bool? {
-            guard let hotkey = hotkey else { return nil }
-
-            if hotkey.isModifierKey {
-                // 修饰键：通过 flagsChanged 事件检测
-                if isFlagsChanged && keyCode == hotkey.code {
-                    return event.flags.contains(hotkey.modifierMask)
-                }
-            } else if hotkey.matches(event, keyCode: keyCode, mouseButton: mouseButton, isMouseEvent: isMouseEvent) {
-                // 普通按键或鼠标按键
-                if isKeyDown { keyHeld = true }
-                if isKeyUp { keyHeld = false }
-                return keyHeld
+        // 1. Always process releases first regardless of current app config or button-binding deferral.
+        var changed = false
+        if isFlagsChanged {
+            let clearedHeld = heldCGModifierFlags.subtracting(event.flags)
+            if !clearedHeld.isEmpty {
+                heldCGModifierFlags.subtract(clearedHeld)
+                changed = true
             }
-            return nil
+            let clearedDeferred = deferredCGModifierFlags.subtracting(event.flags)
+            if !clearedDeferred.isEmpty {
+                deferredCGModifierFlags.subtract(clearedDeferred)
+                changed = true
+            }
+        } else if type == .keyUp {
+            if heldCGKeys.remove(keyCode) != nil {
+                changed = true
+            }
+            let releasedModifierMask = KeyCode.getKeyMask(keyCode)
+            if !releasedModifierMask.isEmpty && !event.flags.contains(releasedModifierMask) {
+                if heldCGModifierFlags.remove(releasedModifierMask) != nil {
+                    changed = true
+                }
+                if deferredCGModifierFlags.remove(releasedModifierMask) != nil {
+                    changed = true
+                }
+            }
+        } else if type == .otherMouseUp {
+            if heldCGMouseButtons.remove(mouseButton) != nil {
+                changed = true
+            }
         }
 
-        // Dash
-        if let isPressed = checkAndUpdateHotkey(dashHotkey, keyHeld: &ScrollCore.shared.dashKeyHeld) {
-            ScrollCore.shared.dashKeyHeld = isPressed
-            ScrollCore.shared.refreshDashState()
-        }
-        // Toggle
-        if let isPressed = checkAndUpdateHotkey(toggleHotkey, keyHeld: &ScrollCore.shared.toggleKeyHeld) {
-            ScrollCore.shared.toggleKeyHeld = isPressed
-            ScrollCore.shared.refreshToggleState()
-        }
-        // Block
-        if let isPressed = checkAndUpdateHotkey(blockHotkey, keyHeld: &ScrollCore.shared.blockKeyHeld) {
-            ScrollCore.shared.blockKeyHeld = isPressed
-            ScrollCore.shared.refreshBlockState()
+        // 2. Handle press events.
+        if isKeyDown || isModifierPress {
+            if shouldDeferToMosScrollButtonBinding(event) {
+                if isModifierPress {
+                    deferredCGModifierFlags.insert(modifierKeyMask)
+                    if heldCGModifierFlags.remove(modifierKeyMask) != nil {
+                        changed = true
+                    }
+                }
+                if changed { refreshHotkeyStates() }
+                return nil
+            }
+
+            if isModifierPress {
+                if !heldCGModifierFlags.contains(modifierKeyMask) {
+                    heldCGModifierFlags.insert(modifierKeyMask)
+                    changed = true
+                }
+            } else if type == .keyDown,
+                      !KeyCode.modifierKeys.contains(keyCode),
+                      event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                if hasConfiguredNonModifierHotkey(type: .keyboard, code: keyCode),
+                   heldCGKeys.insert(keyCode).inserted {
+                    changed = true
+                }
+            } else if type == .otherMouseDown {
+                if hasConfiguredNonModifierHotkey(type: .mouse, code: mouseButton),
+                   heldCGMouseButtons.insert(mouseButton).inserted {
+                    changed = true
+                }
+            }
         }
 
-        // 处理抬起时焦点 App 变化
-        let isAppTargetChanged = ScrollCore.shared.currentApplication != ScrollCore.shared.application
-        let isAnyKeyUp = event.isKeyUp || isKeyUp
-        if isAppTargetChanged && isAnyKeyUp {
-            // 重置按键状态
-            ScrollCore.shared.dashKeyHeld = false
-            ScrollCore.shared.toggleKeyHeld = false
-            ScrollCore.shared.blockKeyHeld = false
-            ScrollCore.shared.refreshDashState()
-            ScrollCore.shared.refreshToggleState()
-            ScrollCore.shared.refreshBlockState()
-            // 并更新记录器
-            ScrollCore.shared.currentApplication = nil
+        if changed {
+            refreshHotkeyStates()
         }
-        // 不返回原始事件
         return nil
     }
 
     private func shouldDeferToMosScrollButtonBinding(_ event: CGEvent) -> Bool {
+        guard ButtonUtils.shared.hasMosScrollBindingsInActivePolicy() else {
+            return false
+        }
         let inputEvent = InputEvent(fromCGEvent: event)
-        return ButtonUtils.shared.getBestMatchingBinding(
-            for: inputEvent,
-            where: { ShortcutExecutor.isMosScrollActionIdentifier($0.systemShortcutName) }
-        ) != nil
+        guard let winner = ButtonUtils.shared.resolveWinningBinding(for: inputEvent) else {
+            return false
+        }
+        return ShortcutExecutor.isMosScrollActionIdentifier(winner.systemShortcutName)
     }
     
     // MARK: - 鼠标事件处理
@@ -420,6 +953,9 @@ class ScrollCore: ScrollActionPort {
                 placeAt: .tailAppendEventTap,
                 for: .listenOnly
             )
+            hotkeyEventInterceptor?.onRestart = {
+                ScrollCore.shared.clearCGHotkeyStates()
+            }
             mouseEventInterceptor = try Interceptor(
                 event: mouseLeftEventMask,
                 handleBy: mouseLeftEventCallBack,
@@ -430,19 +966,47 @@ class ScrollCore: ScrollActionPort {
             // 初始化滚动事件发送器
             ScrollPoster.shared.create()
             ScrollPoster.shared.startKeeper()
+            installOptionsObserverIfNeeded()
+            syncTrackpadIdentity()
+            ApplicationSwitcherMonitor.shared.onActiveChanged = { [weak self] active in
+                if active {
+                    self?.activeScrollPoster.stop(.TrackingEnd)
+                }
+            }
+            ApplicationSwitcherMonitor.shared.start()
+            // 应用滚动适配器: 只在目标应用运行时创建 session 层 tap
+            ScrollAdapterCenter.shared.start()
         } catch {
+            disable()
             print("[ScrollCore] Create Interceptor failure: \(error)")
         }
     }
     // 停止
     func disable() {
+        heldCGModifierFlags = []
+        deferredCGModifierFlags = []
+        heldCGKeys.removeAll(keepingCapacity: true)
+        heldCGMouseButtons.removeAll(keepingCapacity: true)
+        hidDashHeldKeys.removeAll()
+        hidToggleHeldKeys.removeAll()
+        hidBlockHeldKeys.removeAll()
+        mosDashActionCount = 0
+        mosToggleActionCount = 0
+        mosBlockActionCount = 0
+        lastScrollTargetRunningApplication = nil
+        nonModifierHotkeyCacheDirty = true
+        refreshHotkeyStates()
         // Guard
         if !isActive {return}
         isActive = false
+        ApplicationSwitcherMonitor.shared.onActiveChanged = nil
+        ApplicationSwitcherMonitor.shared.stop()
         // 停止滚动事件发送器
         ScrollPoster.shared.stop()
         ScrollPoster.shared.stopKeeper()
+        syncTrackpadIdentity()
         // 停止截取事件
+        ScrollAdapterCenter.shared.stop()
         scrollEventInterceptor?.stop()
         hotkeyEventInterceptor?.stop()
         mouseEventInterceptor?.stop()

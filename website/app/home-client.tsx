@@ -112,7 +112,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
     <div className="min-h-[100dvh] text-[color:var(--fg0)]">
       <a
         href="#content"
-        className="sr-only focus:not-sr-only focus:fixed focus:z-[100] focus:top-4 focus:left-4 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-black/70 focus:text-white focus:outline-none"
+        className="sr-only focus:not-sr-only focus:fixed focus:z-[100] focus:top-4 focus:left-4 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-black/70 focus:text-white focus:outline-hidden"
       >
         {t.a11y.skipToContent}
       </a>
@@ -127,7 +127,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
         <FlowField className="absolute inset-0" />
       </div>
 
-      <header className="fixed left-0 right-0 top-0 z-50 px-4 sm:px-6">
+      <header data-i18n-gated="" className="fixed left-0 right-0 top-0 z-50 px-4 sm:px-6">
         <nav
           className="mx-auto mt-4 flex max-w-6xl items-center justify-between rounded-2xl border border-white/[0.06] px-4 py-2.5 backdrop-blur-xl sm:mt-5 sm:px-5"
           style={{
@@ -143,6 +143,15 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            <Magnetic strength={14}>
+              <Link
+                href={language.startsWith("zh") ? "/kb/zh/" : "/kb/en/"}
+                title={t.footer.kb}
+                className="inline-flex h-10 items-center gap-1.5 rounded-2xl border border-white/5 bg-white/4 px-3.5 font-mono text-xs text-white/75 transition-colors hover:border-white/9 hover:bg-white/7 hover:text-white"
+              >
+                <span aria-hidden>✦</span> {t.footer.kb}
+              </Link>
+            </Magnetic>
             <Magnetic strength={14}>
               <Link
                 href="/wall/"
@@ -172,7 +181,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
         </nav>
       </header>
 
-      <main id="content" className="mx-auto max-w-5xl px-4 sm:px-6">
+      <main id="content" data-i18n-gated="" className="mx-auto max-w-5xl px-4 sm:px-6">
         {/* ---------- hero (English) ---------- */}
         <section className="flex min-h-[100dvh] flex-col justify-center pt-28 sm:pt-36">
           <motion.h1
@@ -195,7 +204,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
                   pathLength={1}
                   strokeDasharray={1}
                   strokeDashoffset={1}
-                  style={{ animation: "stroke-in 900ms var(--ease-out) 350ms both" }}
+                  className="hero-stroke-in"
                 />
               </svg>
             </span>
@@ -348,7 +357,7 @@ export default function HomeClient({ initialRelease }: { initialRelease?: unknow
               <Link href="/about/" className="transition-colors hover:text-white/85">{t.footer.about}</Link>
               <Link href="/compare/" className="transition-colors hover:text-white/85">{t.footer.compare}</Link>
               <Link href="/privacy/" className="transition-colors hover:text-white/85">{t.footer.privacy}</Link>
-              <a href="https://github.com/Caldis/Mos/wiki" target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-white/85">{t.footer.wiki}</a>
+              <Link href={language.startsWith("zh") ? "/kb/zh/" : "/kb/en/"} className="transition-colors hover:text-white/85">{t.footer.kb}</Link>
               <a href="https://github.com/Caldis/Mos/releases" target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-white/85">{t.footer.releases}</a>
               <span aria-hidden="true" className="h-3 w-px shrink-0 bg-white/15" />
               <Link href="/wall/" className="transition-colors hover:text-white/85">{t.wall.title}</Link>

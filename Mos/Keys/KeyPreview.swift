@@ -190,12 +190,15 @@ class KeyPreview: NSStackView {
         label.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(label)
 
-        // 设置约束
+        // 设置约束 (低优先级首选项消除多 >= 宽度约束引起的 Auto Layout 歧义)
+        let preferredWidth = container.widthAnchor.constraint(equalToConstant: KeyPreview.VIEW_SIZE)
+        preferredWidth.priority = .defaultLow
         NSLayoutConstraint.activate([
             label.centerXAnchor.constraint(equalTo: container.centerXAnchor),
             label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
             container.widthAnchor.constraint(greaterThanOrEqualTo: label.widthAnchor, constant: 12),
             container.widthAnchor.constraint(greaterThanOrEqualToConstant: KeyPreview.VIEW_SIZE),
+            preferredWidth,
             container.heightAnchor.constraint(equalToConstant: KeyPreview.VIEW_SIZE),
         ])
 

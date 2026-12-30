@@ -69,12 +69,24 @@ class PrimaryButton: NSControl {
         path.stroke()
     }
 
+    override var isEnabled: Bool {
+        didSet {
+            if !isEnabled {
+                isHovered = false
+            }
+            alphaValue = isEnabled ? 1.0 : 0.45
+            needsDisplay = true
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
         super.mouseDown(with: event)
         onMouseDown?(self)
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard isEnabled else { return }
         super.mouseEntered(with: event)
         isHovered = true
         needsDisplay = true

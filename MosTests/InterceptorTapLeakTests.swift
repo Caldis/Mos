@@ -54,4 +54,43 @@ final class InterceptorTapLeakTests: XCTestCase {
         interceptor = nil
         XCTAssertEqual(baseline, ownTapCount())
     }
+
+    /// Regression test for #1092: concurrent teardown from permission-scheduler and
+    /// main-thread stop/deinit must serialize safely and invalidate the tap once.
+    func testTapResourcesConcurrentTeardownIsIdempotentAndThreadSafe() throws {
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgAnnotatedSessionEventTap,
+            place: .tailAppendEventTap,
+            options: .listenOnly,
+            eventsOfInterest: CGEventMask(1 << CGEventType.null.rawValue),
+            callback: { _, _, event, _ in Unmanaged.passUnretained(event) },
+            userInfo: nil
+        ) else {
+            throw XCTSkip("无法创建 event tap")
+        }
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CFMachPortInvalidate(tap)
+            throw XCTSkip("无法创建 runLoopSource")
+        }
+
+        let resources = Interceptor.TapResources(tap: tap, source: source, ownerRunLoop: CFRunLoopGetCurrent())
+        resources.activate()
+        XCTAssertTrue(resources.isValid)
+
+        let group = DispatchGroup()
+        let queue = DispatchQueue(label: "MosTests.TapResourcesRace", attributes: .concurrent)
+        for _ in 0..<8 {
+            group.enter()
+            queue.async {
+                resources.teardown()
+                _ = resources.isEnabled()
+                resources.pause()
+                group.leave()
+            }
+        }
+        resources.teardown()
+        XCTAssertEqual(group.wait(timeout: .now() + 3), .success)
+        XCTAssertFalse(resources.isValid)
+        XCTAssertFalse(CFMachPortIsValid(tap))
+    }
 }

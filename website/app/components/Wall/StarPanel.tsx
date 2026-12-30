@@ -6,12 +6,23 @@ import { DEFAULT_STAR_CONFIG, type StarfieldConfig } from "./Starfield";
 // Live tuning panel for the starfield backdrop — toggle real colour / Milky Way and
 // scrub the magnitude curve + density to compare looks. Desktop-only, collapsed by
 // default so it stays out of the way.
-export function StarPanel({ config, onChange }: { config: StarfieldConfig; onChange: (c: StarfieldConfig) => void }) {
+export function StarPanel({
+  config,
+  onChange,
+  embedded = false,
+}: {
+  config: StarfieldConfig;
+  onChange: (c: StarfieldConfig) => void;
+  embedded?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const set = (patch: Partial<StarfieldConfig>) => onChange({ ...config, ...patch });
 
   return (
-    <div className="pointer-events-auto absolute left-6 top-20 z-40 hidden sm:block">
+    <div
+      data-no-pan=""
+      className={embedded ? "pointer-events-auto" : "pointer-events-auto absolute left-6 top-20 z-40 hidden sm:block"}
+    >
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -51,7 +62,7 @@ function Toggle({ label, hint, on, onClick }: { label: string; hint: string; on:
         style={{ background: on ? "rgba(120,170,255,0.8)" : "rgba(255,255,255,0.14)" }}
       >
         <span
-          className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform"
+          className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform"
           style={{ transform: on ? "translateX(18px)" : "translateX(2px)" }}
         />
       </span>

@@ -8,7 +8,18 @@
 
 import Cocoa
 
-class PreferencesButtonsViewController: NSViewController {
+class PreferencesButtonsViewController: NSViewController, ButtonOptionsContextProviding {
+
+    // MARK: - Target Application (nil = global Buttons tab)
+    var currentTargetApplication: Application? {
+        didSet {
+            if isViewLoaded {
+                stopActiveInteractions()
+                loadOptionsToView()
+            }
+        }
+    }
+    var onBindingsChanged: (() -> Void)?
 
     // MARK: - Recorder
     private var recorder = KeyRecorder()
@@ -16,6 +27,19 @@ class PreferencesButtonsViewController: NSViewController {
     // MARK: - Data
     private var buttonBindings: [ButtonBinding] = []
     private var currentOpenTargetPopover: OpenTargetConfigPopover?
+    private var pendingRecordedCommitWorkItem: DispatchWorkItem?
+    private var pendingRecordedCommitAction: (() -> Void)?
+    private weak var emptyTitleLabel: NSTextField?
+    private weak var emptySubtitleLabel: NSTextField?
+    private var tableEmptyTopConstraint: NSLayoutConstraint?
+    private var tableEmptyCenterYConstraint: NSLayoutConstraint?
+    private var defaultEmptyTitle: String = ""
+    private var defaultEmptySubtitle: String = ""
+    private lazy var rowContextMenu: NSMenu = {
+        let menu = NSMenu(title: "")
+        menu.delegate = self
+        return menu
+    }()
 
     // MARK: - UI Elements
     // 表格
@@ -55,19 +79,37 @@ class PreferencesButtonsViewController: NSViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // 设置代理
+        // 缓存空态标题/副标题的原始 Storyboard 本地化文案, 供全局与自定义空态恢复
+        captureEmptyStateLabels()
+        captureEmptyStateConstraints()
+        // 设置代理与右键菜单
         recorder.delegate = self
         tableView.delegate = self
         tableView.dataSource = self
+        tableView.menu = rowContextMenu
+        tableView.intercellSpacing = .zero
+        syncColumnWidthToViewport()
         // 读取设置
         loadOptionsToView()
         // 指示器: tooltip + 订阅 Manager 活动状态变化通知
         setupActivityIndicator()
+        // 外部通道 (CLI) 修改设置后刷新面板
+        // 注意方向: 此处必须用 loadOptionsToView (Options → 视图);
+        // syncViewWithOptions 是反向写入, 会拿旧视图数据覆盖外部改动
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleExternalOptionsChange),
+            name: .mosOptionsChangedExternally, object: nil
+        )
+    }
+
+    @objc private func handleExternalOptionsChange() {
+        loadOptionsToView()
     }
 
     override func viewWillAppear() {
-        // 检查表格数据
-        toggleNoDataHint()
+        super.viewWillAppear()
+        // 检查表格数据与可编辑态
+        loadOptionsToView()
         // 设置录制按钮回调
         setupRecordButtonCallback()
         // 触发一次冲突状态刷新 (30s 内最多跑一次,异步)
@@ -76,31 +118,96 @@ class PreferencesButtonsViewController: NSViewController {
         syncActivityIndicatorWithManager()
     }
 
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        syncColumnWidthToViewport()
+        tableView.tile()
+    }
+
+    private func syncColumnWidthToViewport() {
+        guard let column = tableView.tableColumns.first else { return }
+        let insetMargin: CGFloat
+        if #available(macOS 11.0, *) {
+            insetMargin = 16
+        } else {
+            insetMargin = 0
+        }
+        let viewportWidth: CGFloat
+        if let clipWidth = tableView.enclosingScrollView?.contentView.bounds.width, clipWidth > 0 {
+            viewportWidth = clipWidth
+        } else if tableHead.bounds.width > 0 {
+            viewportWidth = tableHead.bounds.width
+        } else {
+            viewportWidth = 450
+        }
+        let targetWidth = max(120, viewportWidth - insetMargin * 2)
+        if abs(column.width - targetWidth) > 0.5 {
+            column.width = targetWidth
+        }
+    }
+
     override func viewWillDisappear() {
-        // 切 tab / 关窗时彻底收敛 popover + 轮询, 避免后台空转.
-        closeActivityPopoverIfNeeded()
+        super.viewWillDisappear()
+        stopActiveInteractions(flushPendingRecord: true)
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
         pendingActivityStopWorkItem?.cancel()
+        pendingRecordedCommitWorkItem?.cancel()
         activityPopoverPollTimer?.invalidate()
         activityPopover?.performClose(nil)
+        currentOpenTargetPopover?.hide()
+    }
+
+    func stopActiveInteractions(flushPendingRecord: Bool = false) {
+        if flushPendingRecord {
+            flushPendingRecordedCommitIfNeeded()
+        } else {
+            cancelPendingRecordedCommit()
+        }
+        recorder.stopRecording()
+        currentOpenTargetPopover?.hide()
+        currentOpenTargetPopover = nil
+        closeActivityPopoverIfNeeded()
+        if isViewLoaded {
+            for row in 0..<tableView.numberOfRows {
+                if let cell = tableView.view(atColumn: 0, row: row, makeIfNecessary: false) as? ButtonTableCellView {
+                    cell.stopActiveRecordingIfNeeded()
+                }
+            }
+        }
+    }
+
+    func flushPendingRecordedCommitIfNeeded() {
+        pendingRecordedCommitWorkItem?.cancel()
+        pendingRecordedCommitWorkItem = nil
+        if let commit = pendingRecordedCommitAction {
+            pendingRecordedCommitAction = nil
+            commit()
+        }
+    }
+
+    private func cancelPendingRecordedCommit() {
+        pendingRecordedCommitWorkItem?.cancel()
+        pendingRecordedCommitWorkItem = nil
+        pendingRecordedCommitAction = nil
     }
 
     // 添加
     @IBAction func addItemClick(_ sender: NSButton) {
+        guard canEditButtonBindings() else { return }
         recorder.startRecording(from: sender)
     }
     // 删除
     @IBAction func removeItemClick(_ sender: NSButton) {
+        guard canEditButtonBindings() else { return }
         // 确保选择了行
-        guard tableView.selectedRow != -1 else { return }
+        let selectedRow = tableView.selectedRow
+        guard selectedRow >= 0, selectedRow < buttonBindings.count else { return }
         // 统一通过 removeButtonBinding 处理删除逻辑
-        let binding = buttonBindings[tableView.selectedRow]
+        let binding = buttonBindings[selectedRow]
         removeButtonBinding(id: binding.id)
-        // 更新删除按钮状态
-        updateDelButtonState()
     }
 }
 
@@ -108,32 +215,115 @@ class PreferencesButtonsViewController: NSViewController {
  * 数据持久化
  **/
 extension PreferencesButtonsViewController {
-    // 从 Options 加载到界面
+    // 从 Options (全局或目标应用) 加载到界面
     func loadOptionsToView() {
-        buttonBindings = Options.shared.buttons.binding
+        if !canEditButtonBindings() {
+            stopActiveInteractions()
+        }
+        buttonBindings = effectiveDisplayedButtonBindings()
+        updateEmptyStateCopy()
+        applyEditabilityState()
         tableView.reloadData()
         toggleNoDataHint()
+        updateDelButtonState()
     }
 
-    // 保存界面到 Options
+    // 保存界面到 Options (全局或目标应用草案)
     // 缓存失效与 HID++ divert 用量同步由 Options 订阅自动完成 (ButtonUtils / LogiUsageBootstrap)
     func syncViewWithOptions() {
-        Options.shared.buttons.binding = buttonBindings
+        guard canEditButtonBindings() else { return }
+        persistButtonBindings(buttonBindings)
+        onBindingsChanged?()
     }
 
     // 更新删除按钮状态
     func updateDelButtonState() {
-        delButton.isEnabled = tableView.selectedRow != -1
+        delButton.isEnabled = canEditButtonBindings() && tableView.selectedRow != -1
+    }
+
+    private func captureEmptyStateLabels() {
+        let labels = tableEmpty.subviews.compactMap { $0 as? NSTextField }
+            .sorted { ($0.font?.pointSize ?? 0) > ($1.font?.pointSize ?? 0) }
+        if labels.count >= 2 {
+            emptyTitleLabel = labels[0]
+            emptySubtitleLabel = labels[1]
+            defaultEmptyTitle = labels[0].stringValue
+            defaultEmptySubtitle = labels[1].stringValue
+        }
+    }
+
+    private func captureEmptyStateConstraints() {
+        tableEmptyTopConstraint = view.constraints.first { constraint in
+            (constraint.firstItem === tableEmpty && constraint.firstAttribute == .top)
+                || (constraint.secondItem === tableEmpty && constraint.secondAttribute == .top)
+        }
+        tableEmptyCenterYConstraint = tableEmpty.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+    }
+
+    private func updateEmptyStateVerticalAlignment(centered: Bool) {
+        guard let topConstraint = tableEmptyTopConstraint,
+              let centerYConstraint = tableEmptyCenterYConstraint else { return }
+        if centered {
+            topConstraint.isActive = false
+            centerYConstraint.isActive = true
+        } else {
+            centerYConstraint.isActive = false
+            topConstraint.isActive = true
+        }
+    }
+
+    private func updateEmptyStateCopy() {
+        guard let titleLabel = emptyTitleLabel, let subtitleLabel = emptySubtitleLabel else { return }
+        guard let mode = targetApplicationButtonMode() else {
+            titleLabel.stringValue = defaultEmptyTitle
+            subtitleLabel.stringValue = defaultEmptySubtitle
+            return
+        }
+        switch mode {
+        case .custom:
+            titleLabel.stringValue = defaultEmptyTitle
+            subtitleLabel.stringValue = defaultEmptySubtitle
+        case .inherit:
+            titleLabel.stringValue = NSLocalizedString(
+                "app_buttons_inherit_empty_title",
+                comment: "Empty state title when app inherits empty global button bindings"
+            )
+            subtitleLabel.stringValue = NSLocalizedString(
+                "app_buttons_inherit_empty_subtitle",
+                comment: "Empty state subtitle when app inherits empty global button bindings"
+            )
+        case .disabled:
+            titleLabel.stringValue = NSLocalizedString(
+                "app_buttons_disabled_title",
+                comment: "Empty state title when button remapping is disabled for an app"
+            )
+            subtitleLabel.stringValue = NSLocalizedString(
+                "app_buttons_disabled_subtitle",
+                comment: "Empty state subtitle when button remapping is disabled for an app"
+            )
+        }
+    }
+
+    private func applyEditabilityState() {
+        let editable = canEditButtonBindings()
+        addButton.isEnabled = editable
+        createButton.isEnabled = editable
+        tableView.isEnabled = editable
+        if !editable {
+            tableView.deselectAll(nil)
+        }
     }
 
     // 设置录制按钮回调
     private func setupRecordButtonCallback() {
         createButton.onMouseDown = { [weak self] target in
-            self?.recorder.startRecording(from: target)
+            guard let self = self, self.canEditButtonBindings() else { return }
+            self.recorder.startRecording(from: target)
         }
     }
     
     private func addRecordedEvent(_ event: InputEvent, isDuplicate: Bool) {
+        guard canEditButtonBindings() else { return }
         let recordedEvent = normalizedRecordedEventForButtonBinding(from: event)
         let normalizedDuplicate = buttonBindings.contains(where: { $0.triggerEvent == recordedEvent })
 
@@ -174,10 +364,13 @@ extension PreferencesButtonsViewController {
 
     // 删除按钮绑定
     func removeButtonBinding(id: UUID) {
+        guard canEditButtonBindings() else { return }
+        stopActiveInteractions()
         buttonBindings.removeAll(where: { $0.id == id })
         tableView.reloadData()
         toggleNoDataHint()
         syncViewWithOptions()
+        updateDelButtonState()
     }
 
     /// 更新按钮绑定
@@ -185,6 +378,7 @@ extension PreferencesButtonsViewController {
     ///   - id: 绑定记录的唯一标识
     ///   - shortcut: 系统快捷键对象,nil 表示清除绑定
     func updateButtonBinding(id: UUID, with shortcut: SystemShortcut.Shortcut?) {
+        guard canEditButtonBindings() else { return }
         guard let index = buttonBindings.firstIndex(where: { $0.id == id }) else { return }
 
         let oldBinding = buttonBindings[index]
@@ -214,6 +408,7 @@ extension PreferencesButtonsViewController {
 
     /// 更新按钮绑定 (自定义快捷键)
     func updateButtonBinding(id: UUID, withCustomName name: String) {
+        guard canEditButtonBindings() else { return }
         guard let index = buttonBindings.firstIndex(where: { $0.id == id }) else { return }
         let old = buttonBindings[index]
         buttonBindings[index] = ButtonBinding(
@@ -228,6 +423,7 @@ extension PreferencesButtonsViewController {
 
     /// 更新按钮绑定 ("打开应用" 动作)
     func updateButtonBinding(id: UUID, withOpenTarget payload: OpenTargetPayload) {
+        guard canEditButtonBindings() else { return }
         guard let index = buttonBindings.firstIndex(where: { $0.id == id }) else { return }
         let old = buttonBindings[index]
         buttonBindings[index] = ButtonBinding(
@@ -242,6 +438,7 @@ extension PreferencesButtonsViewController {
     }
 
     func replaceButtonBinding(_ binding: ButtonBinding) {
+        guard canEditButtonBindings() else { return }
         guard buttonBindings.contains(where: { $0.id == binding.id }) else { return }
         buttonBindings = ButtonBindingReplacement.replacing(binding, in: buttonBindings)
         tableView.reloadData()
@@ -250,6 +447,7 @@ extension PreferencesButtonsViewController {
     }
 
     private func presentOpenTargetPopover(forBindingID id: UUID) {
+        guard canEditButtonBindings() else { return }
         guard let index = buttonBindings.firstIndex(where: { $0.id == id }) else { return }
         guard let row = tableView.row(forBinding: id, in: buttonBindings) else { return }
         guard let cell = tableView.view(atColumn: 0, row: row, makeIfNecessary: false) as? ButtonTableCellView else { return }
@@ -275,15 +473,22 @@ extension PreferencesButtonsViewController {
 extension PreferencesButtonsViewController: NSTableViewDelegate, NSTableViewDataSource {
     // 无数据
     func toggleNoDataHint() {
-        let hasData = buttonBindings.count != 0
-        updateViewVisibility(view: createButton, visible: !hasData)
+        let hasData = !buttonBindings.isEmpty
+        let canEdit = canEditButtonBindings()
+        let showsCreateButton = !hasData && canEdit
+        updateViewVisibility(view: createButton, visible: showsCreateButton)
         updateViewVisibility(view: tableEmpty, visible: !hasData)
         updateViewVisibility(view: tableHead, visible: hasData)
         updateViewVisibility(view: tableFoot, visible: hasData)
+        updateEmptyStateVerticalAlignment(centered: !hasData && !showsCreateButton)
     }
     private func updateViewVisibility(view: NSView, visible: Bool) {
         view.isHidden = !visible
-        view.animator().alphaValue = visible ? 1 : 0
+        if view.window != nil {
+            view.animator().alphaValue = visible ? 1 : 0
+        } else {
+            view.alphaValue = visible ? 1 : 0
+        }
     }
     
     // 表格数据源
@@ -296,6 +501,7 @@ extension PreferencesButtonsViewController: NSTableViewDelegate, NSTableViewData
 
             cell.configure(
                 with: binding,
+                isEditable: canEditButtonBindings(),
                 onShortcutSelected: { [weak self] shortcut in
                     self?.updateButtonBinding(id: binding.id, with: shortcut)
                 },
@@ -544,14 +750,60 @@ extension PreferencesButtonsViewController: KeyRecorderDelegate {
     }
 
     func onEventRecorded(_ recorder: KeyRecorder, didRecordEvent event: InputEvent, isDuplicate: Bool) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + KeyRecorder.recordingFeedbackDelay(isDuplicate: isDuplicate)) { [weak self] in
-            self?.addRecordedEvent(event, isDuplicate: isDuplicate)
+        cancelPendingRecordedCommit()
+        let commitAction: () -> Void = { [weak self] in
+            guard let self = self else { return }
+            self.pendingRecordedCommitWorkItem = nil
+            self.pendingRecordedCommitAction = nil
+            self.addRecordedEvent(event, isDuplicate: isDuplicate)
         }
+        // 仅非重复录制需要保留待提交闭包, 切换模式或关窗时提前落盘不丢刚录好的按键
+        if !isDuplicate {
+            pendingRecordedCommitAction = commitAction
+        }
+        let work = DispatchWorkItem(block: commitAction)
+        pendingRecordedCommitWorkItem = work
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + KeyRecorder.recordingFeedbackDelay(isDuplicate: isDuplicate),
+            execute: work
+        )
     }
 
     private func normalizedRecordedEventForButtonBinding(from event: InputEvent) -> RecordedEvent {
         let recordedEvent = RecordedEvent(from: event)
         let diagnosis = LogiCenter.shared.buttonCaptureDiagnosis(forMosCode: event.code)
         return recordedEvent.normalizedForButtonBinding(diagnosis: diagnosis)
+    }
+}
+
+// MARK: - Row Context Menu
+extension PreferencesButtonsViewController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === rowContextMenu else { return }
+        populateRowContextMenu(menu, forRow: tableView.clickedRow)
+    }
+
+    func populateRowContextMenu(_ menu: NSMenu, forRow row: Int) {
+        menu.removeAllItems()
+        guard canEditButtonBindings(), row >= 0, row < buttonBindings.count else {
+            return
+        }
+        let binding = buttonBindings[row]
+        let removeItem = NSMenuItem(
+            title: NSLocalizedString("Remove", comment: "Context menu item to remove a table row"),
+            action: #selector(removeContextMenuItemClick(_:)),
+            keyEquivalent: ""
+        )
+        if #available(macOS 11.0, *) {
+            removeItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+        }
+        removeItem.target = self
+        removeItem.representedObject = binding.id
+        menu.addItem(removeItem)
+    }
+
+    @objc private func removeContextMenuItemClick(_ sender: NSMenuItem) {
+        guard canEditButtonBindings(), let id = sender.representedObject as? UUID else { return }
+        removeButtonBinding(id: id)
     }
 }

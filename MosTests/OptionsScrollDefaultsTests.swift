@@ -20,6 +20,7 @@ final class OptionsScrollDefaultsTests: XCTestCase {
     // In-memory snapshot of every scroll field readOptions() writes, so the
     // shared singleton is left exactly as we found it.
     private var scrollSnapshot: ScrollSnapshot?
+    private var savedNormalizeTiming = false
 
     private let expectedStep = OPTIONS_SCROLL_DEFAULT().step         // 33.6
     private let expectedSpeed = OPTIONS_SCROLL_DEFAULT().speed       // 2.70
@@ -59,6 +60,40 @@ final class OptionsScrollDefaultsTests: XCTestCase {
                        "a real stored speed must not be overwritten by the default")
     }
 
+    // MARK: - Legacy persisted zero / invalid values fall back to defaults (#1113)
+
+    func testReadOptions_restoresDefaults_whenLegacyZeroValuesStored() {
+        snapshotUserDefaultsAndSet(OptionItem.General.OptionsExist, to: "optionsExist")
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Step, to: 0.0)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Speed, to: 0.0)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Duration, to: 0.0)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.DeadZone, to: 0.0)
+        Options.shared.readOptions()
+
+        XCTAssertEqual(Options.shared.scroll.step, expectedStep, accuracy: 1e-9,
+                       "legacy stored step == 0.0 must fall back to default")
+        XCTAssertEqual(Options.shared.scroll.speed, expectedSpeed, accuracy: 1e-9,
+                       "legacy stored speed == 0.0 must fall back to default")
+        XCTAssertEqual(Options.shared.scroll.duration, expectedDuration, accuracy: 1e-9,
+                       "legacy stored duration == 0.0 must fall back to default")
+        XCTAssertEqual(Options.shared.scroll.deadZone, 0.0, accuracy: 1e-9,
+                       "deadZone == 0.0 is valid and must be preserved")
+    }
+
+    func testReadOptions_restoresDefaults_whenNegativeOrNonFiniteValuesStored() {
+        snapshotUserDefaultsAndSet(OptionItem.General.OptionsExist, to: "optionsExist")
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Step, to: Double.nan)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Speed, to: -2.0)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.Duration, to: Double.infinity)
+        snapshotUserDefaultsAndSet(OptionItem.Scroll.DeadZone, to: -5.0)
+        Options.shared.readOptions()
+
+        XCTAssertEqual(Options.shared.scroll.step, expectedStep, accuracy: 1e-9)
+        XCTAssertEqual(Options.shared.scroll.speed, expectedSpeed, accuracy: 1e-9)
+        XCTAssertEqual(Options.shared.scroll.duration, expectedDuration, accuracy: 1e-9)
+        XCTAssertEqual(Options.shared.scroll.deadZone, OPTIONS_SCROLL_DEFAULT().deadZone, accuracy: 1e-9)
+    }
+
     // MARK: - Invariant: a missing speed key must never deaden scrolling
 
     func testReadOptions_doesNotDeadenScrolling_whenSpeedKeyMissing() {
@@ -72,11 +107,48 @@ final class OptionsScrollDefaultsTests: XCTestCase {
                           "missing speed key must never resolve to 0.0 (deadens scrolling)")
     }
 
+    func testNormalizationInheritsEitherExistingToggleUntilSaved() throws {
+        let domain = "MosTests.NormalizeTiming.\(UUID())"
+        let isolatedDefaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { isolatedDefaults.removePersistentDomain(forName: domain) }
+        XCTAssertFalse(OptionItem.Scroll.readNormalizeTiming(from: isolatedDefaults))
+
+        isolatedDefaults.set(true, forKey: OptionItem.Scroll.TimeNormalization)
+        XCTAssertTrue(OptionItem.Scroll.readNormalizeTiming(from: isolatedDefaults))
+        isolatedDefaults.set(false, forKey: OptionItem.Scroll.TimeNormalization)
+        isolatedDefaults.set(true, forKey: OptionItem.Scroll.ScreenFrameClock)
+        XCTAssertTrue(OptionItem.Scroll.readNormalizeTiming(from: isolatedDefaults))
+
+        isolatedDefaults.set(false, forKey: OptionItem.Scroll.NormalizeTiming)
+        XCTAssertFalse(OptionItem.Scroll.readNormalizeTiming(from: isolatedDefaults))
+    }
+
+    func testReadOptionsRecoversTheUnlockedDurationOfALegacyAppPreset() throws {
+        let originalApplications = Options.shared.application.applications
+        defer { Options.shared.withReadingLockForTests { Options.shared.application.applications = originalApplications } }
+        let app = Application(path: "/Applications/Trackpad Fixture.app")
+        Options.shared.withReadingLockForTests {
+            app.inherit = false
+            app.scroll.smoothSimTrackpad = true
+            app.scroll.duration = 4.75
+            app.scroll.durationBeforeSimTrackpadLock = 3.25
+        }
+        snapshotUserDefaultsAndSet(OptionItem.General.OptionsExist, to: "optionsExist")
+        snapshotUserDefaultsAndSet(OptionItem.Application.Applications, to: try JSONEncoder().encode([app]))
+        Options.shared.readOptions()
+
+        let restored = try XCTUnwrap(Options.shared.application.applications.get(by: app.path))
+        XCTAssertEqual(restored.scroll.duration, 3.25)
+        XCTAssertTrue(restored.scroll.smoothSimTrackpad)
+        XCTAssertNil(restored.scroll.durationBeforeSimTrackpadLock)
+    }
+
     // MARK: - setUp / tearDown
 
     override func setUp() {
         super.setUp()
         scrollSnapshot = ScrollSnapshot(of: Options.shared.scroll)
+        savedNormalizeTiming = Options.shared.scrollNormalizeTiming
     }
 
     override func tearDown() {
@@ -92,6 +164,7 @@ final class OptionsScrollDefaultsTests: XCTestCase {
         defaultsSnapshots.removeAll()
         scrollSnapshot?.restore(into: Options.shared.scroll)
         scrollSnapshot = nil
+        Options.shared.scrollNormalizeTiming = savedNormalizeTiming
         super.tearDown()
     }
 

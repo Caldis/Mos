@@ -15,6 +15,27 @@ enum InputPhase {
     case up
 }
 
+// MARK: - RuntimeDeviceID
+/// 运行时物理设备 / 接收器槽位身份, 用于隔离多设备并发按压会话
+enum RuntimeDeviceID: Hashable {
+    case cgEvent
+    case hidPP(sessionID: UUID, slot: UInt8)
+    case unknown
+}
+
+// MARK: - InputReleaseReason
+/// 活跃按压会话的释放原因: 仅 physicalUp 允许触发点击重放 (如 mosScroll 轻点重放),
+/// 所有 cancel 原因只清理解除状态动作, 不产生误触点击.
+enum InputReleaseReason: Equatable, CaseIterable {
+    case physicalUp
+    case cancelConfigChange
+    case cancelDeviceDisconnect
+    case cancelPermissionRevoked
+    case cancelRecordingTakeover
+    case cancelTapRecovery
+    case cancelExternalDivertLoss
+}
+
 // MARK: - InputSource
 /// 事件来源 - 携带源头特有的数据
 /// 注意: 因为 cgEvent 关联值包含 CGEvent (非 Codable), InputEvent 整体不可序列化
@@ -36,7 +57,7 @@ struct InputDevice: Codable, Equatable {
 
 // MARK: - DeviceFilter
 /// 设备过滤器 - 用于 ButtonBinding 中限制触发设备
-struct DeviceFilter: Codable, Equatable {
+struct DeviceFilter: Codable, Equatable, Hashable {
     let vendorId: UInt16?     // nil = 不限厂商
     let productId: UInt16?    // nil = 不限型号
 
@@ -56,7 +77,10 @@ struct InputEvent {
     let modifiers: CGEventFlags   // 修饰键状态
     let phase: InputPhase      // 按下 / 抬起
     let source: InputSource    // 事件来源
-    let device: InputDevice?   // 设备信息 (CGEventTap 来源为 nil)
+    let device: InputDevice?   // 设备信息 (CGEventTap 来源为 nil; 接收器为配对无线设备)
+    let alternateDevice: InputDevice? // 接收器宿主设备信息, 兼容使用接收器 PID 的旧 DeviceFilter
+    let runtimeDeviceID: RuntimeDeviceID
+    let isAutorepeat: Bool
 
     /// 从 CGEvent 构造
     /// 注意: .flagsChanged 事件也属于键盘域 (修饰键按下/抬起), 必须和 keyDown/keyUp 同类处理
@@ -65,25 +89,35 @@ struct InputEvent {
         if event.isKeyboardEvent || event.type == .flagsChanged {
             self.type = .keyboard
             self.code = event.keyCode
+            self.isAutorepeat = event.type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         } else {
             self.type = .mouse
             self.code = event.mouseCode
+            self.isAutorepeat = false
         }
         self.modifiers = event.flags
         self.phase = event.isKeyDown ? .down : .up
         self.source = .cgEvent(event)
         self.device = nil
+        self.alternateDevice = nil
+        self.runtimeDeviceID = .cgEvent
     }
 
     /// 从 HID++ 数据构造
     init(type: EventType, code: UInt16, modifiers: CGEventFlags,
-         phase: InputPhase, source: InputSource, device: InputDevice?) {
+         phase: InputPhase, source: InputSource, device: InputDevice?,
+         alternateDevice: InputDevice? = nil,
+         runtimeDeviceID: RuntimeDeviceID = .unknown,
+         isAutorepeat: Bool = false) {
         self.type = type
         self.code = code
         self.modifiers = modifiers
         self.phase = phase
         self.source = source
         self.device = device
+        self.alternateDevice = alternateDevice
+        self.runtimeDeviceID = runtimeDeviceID
+        self.isAutorepeat = isAutorepeat
     }
 
     // MARK: - Display
@@ -149,9 +183,7 @@ struct InputEvent {
             if !hasModifiers { return false }
             return true
         case .mouse:
-            if LogiCenter.shared.isLogiCode(code) { return true }
-            if KeyCode.mouseMainKeys.contains(code) { return hasModifiers }
-            return true
+            return !KeyCode.mouseMainKeys.contains(code) && !LogiCenter.isPrimaryMouseButton(code)
         }
     }
 
@@ -166,7 +198,7 @@ struct InputEvent {
             }
             return true
         case .mouse:
-            if KeyCode.mouseMainKeys.contains(code) { return false }
+            if KeyCode.mouseMainKeys.contains(code) || LogiCenter.isPrimaryMouseButton(code) { return false }
             return true
         }
     }

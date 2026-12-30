@@ -1,7 +1,5 @@
 # Button-Button Stateful Mapping Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Add true `down/up` stateful execution for the existing mouse-button action category while keeping every other predefined action on the current trigger path, and rename `MosInput*` to `Input*`.
 
 **Architecture:** Rename the input model and processor layer, introduce an explicit action execution mode plus resolved-action representation, and let `InputProcessor` own all stateful session pairing for both custom-key output and the new mouse-button output path. Keep non-mouse predefined actions trigger-only, and centralize fail-safe release so disabled taps or teardown cannot leave synthetic outputs stuck.

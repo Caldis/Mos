@@ -243,6 +243,17 @@ internal class LogiSessionManager {
         }
     }
 
+    #if DEBUG
+    /// Unthrottled reporting refresh for real-device integration tests.
+    func refreshReportingStatesNowForTests() {
+        lastReportingRefresh = nil
+        LogiTrace.log("[Manager] refreshReportingStatesNowForTests sessions=\(sessions.count)")
+        for session in sessions.values where session.isHIDPPCandidate {
+            session.refreshReportingState()
+        }
+    }
+    #endif
+
     /// 查询某 Logi MosCode 当前是否被第三方 (如 Logitech Options+) 接管.
     /// 未连接设备 / 未完成 reporting 查询 / 非 Logi code -> unknown.
     func conflictStatus(forMosCode mosCode: UInt16) -> ConflictStatus {
@@ -378,22 +389,24 @@ internal class LogiSessionManager {
     // MARK: - Divert Control
 
     /// 录制模式标志: 录制期间跳过动作执行, 只转发事件给 KeyRecorder
-    private(set) var isRecording = false
+    private(set) var recordingIncludesPrimaryButtons: Bool?
+    var isRecording: Bool { recordingIncludesPrimaryButtons != nil }
 
-    /// 录制模式: 临时 divert 所有按键
-    func temporarilyDivertAll() {
-        isRecording = true
+    /// 录制模式: 先释放所有在途活跃按键会话, 再临时 divert 所有按键
+    func temporarilyDivertAll(includingPrimaryButtons: Bool) {
+        recordingIncludesPrimaryButtons = includingPrimaryButtons
+        LogiCenter.shared.externalBridge.cancelAllActiveButtonSessions(reason: .cancelRecordingTakeover)
         #if DEBUG
         LogiTrace.log("[Manager] beginRecording sessions=\(sessions.count) candidates=\(sessions.values.filter { $0.isHIDPPCandidate }.count)")
         #endif
         for (_, session) in sessions where session.isHIDPPCandidate {
-            session.temporarilyDivertAll()
+            session.temporarilyDivertAll(includingPrimaryButtons: includingPrimaryButtons)
         }
     }
 
     /// 录制结束: 恢复到只 divert 有绑定的按键
     func restoreDivertToBindings() {
-        isRecording = false
+        recordingIncludesPrimaryButtons = nil
         #if DEBUG
         LogiTrace.log("[Manager] endRecording sessions=\(sessions.count) candidates=\(sessions.values.filter { $0.isHIDPPCandidate }.count)")
         #endif
@@ -429,4 +442,52 @@ internal class LogiSessionManager {
         guard let session = primarySession else { return }
         session.executeDPICycle(direction: direction)
     }
+
+    #if DEBUG
+    func probePrimaryDPIStateForTests(
+        timeout: TimeInterval = 5.0,
+        completion: @escaping (LogiDeviceSession.DebugDPIProbeResult) -> Void
+    ) {
+        guard let session = primarySession else {
+            completion(LogiDeviceSession.DebugDPIProbeResult(supported: false, currentDPI: 0, steps: [], stepSize: 0))
+            return
+        }
+        session.probeDPIStateForTests(timeout: timeout, completion: completion)
+    }
+
+    func setPrimaryDPIForTests(
+        _ dpi: UInt16,
+        timeout: TimeInterval = 5.0,
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard let session = primarySession else {
+            completion(false)
+            return
+        }
+        session.setDPIForTests(dpi, timeout: timeout, completion: completion)
+    }
+
+    func probePrimarySmartShiftModeForTests(
+        timeout: TimeInterval = 5.0,
+        completion: @escaping (LogiDeviceSession.DebugSmartShiftProbeResult) -> Void
+    ) {
+        guard let session = primarySession else {
+            completion(LogiDeviceSession.DebugSmartShiftProbeResult(supported: false, enhanced: false, mode: 0))
+            return
+        }
+        session.probeSmartShiftModeForTests(timeout: timeout, completion: completion)
+    }
+
+    func setPrimarySmartShiftModeForTests(
+        _ mode: UInt8,
+        timeout: TimeInterval = 5.0,
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard let session = primarySession else {
+            completion(false)
+            return
+        }
+        session.setSmartShiftModeForTests(mode, timeout: timeout, completion: completion)
+    }
+    #endif
 }

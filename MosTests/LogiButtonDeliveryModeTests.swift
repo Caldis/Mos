@@ -240,7 +240,7 @@ final class LogiButtonDeliveryModeTests: XCTestCase {
     func testDefaultRecordingStillDispatchesHIDPPRecordingEvents() {
         let manager = LogiSessionManager()
 
-        manager.temporarilyDivertAll()
+        manager.temporarilyDivertAll(includingPrimaryButtons: true)
 
         XCTAssertTrue(manager.isRecording)
     }

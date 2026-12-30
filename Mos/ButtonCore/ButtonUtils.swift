@@ -1,7 +1,7 @@
 //
 //  ButtonUtils.swift
 //  Mos
-//  按钮绑定工具类 - 获取配置和管理绑定 (带缓存)
+//  按钮绑定策略编译与活跃快照解析器 (支持全局 + 分应用 + 预留按设备二级槽位)
 //  Created by Claude on 2025/8/10.
 //  Copyright © 2025年 Caldis. All rights reserved.
 //
@@ -18,90 +18,159 @@ class ButtonUtils {
     // 单例
     static let shared = ButtonUtils()
     init() {
-        // 绑定组变更时自动失效缓存 (订阅者为进程级单例, 无需注销)
-        Options.shared.observe([.buttons]) { [weak self] _ in
+        // 订阅全局绑定与应用列表变更 (进程级单例, 无需注销)
+        Options.shared.observe([.buttons, .application]) { [weak self] _ in
             self?.invalidateCache()
+        }
+        // 前台应用变化时 O(1) 切换活跃策略快照
+        FrontmostApplicationTracker.shared.observe { [weak self] snapshot in
+            self?.handleFrontmostApplicationChanged(snapshot)
         }
     }
 
-    // MARK: - 缓存
+    // MARK: - 预编译策略缓存
 
-    /// 缓存的绑定列表 (已预解析 custom:: 字段)
-    private var cachedBindings: [ButtonBinding] = []
-    private var cachedBindingsByTriggerKey: [ButtonBindingTriggerKey: [ButtonBinding]] = [:]
+    private var compiledGlobalTable = ActivePolicyTable(defaultPolicy: .emptyInherit)
+    private var compiledTablesByAppPath: [String: ActivePolicyTable] = [:]
+    private var compiledTablesByUniqueBundleID: [String: ActivePolicyTable] = [:]
+    private var activePolicyTable = ActivePolicyTable(defaultPolicy: .emptyInherit)
+    private var cachedHasAnyEnabledBindingAcrossAllScopes = false
     private var isDirty = true
 
-    // MARK: - 获取按钮绑定配置
-
-    /// 获取当前应用的按钮绑定配置 (带缓存和预解析)
-    /// - Returns: 按钮绑定列表
-    func getButtonBindings() -> [ButtonBinding] {
+    /// 供 P2 ButtonInterceptionPlan 判断是否需要保持 ButtonCore 主动拦截 tap
+    var hasAnyEnabledBindingAcrossAllScopes: Bool {
         refreshCacheIfNeeded()
-        return cachedBindings
+        return cachedHasAnyEnabledBindingAcrossAllScopes
+    }
+
+    // MARK: - 活跃策略与统一获胜绑定查询
+
+    /// 返回给定上下文 (默认当前前台应用) 的预编译按键策略.
+    func activePolicy(for context: PolicyContext? = nil) -> CompiledButtonPolicy {
+        refreshCacheIfNeeded()
+        guard let context else {
+            return activePolicyTable.defaultPolicy
+        }
+        return resolveTable(for: context).policy(for: context.device)
+    }
+
+    /// 热路径快筛: 当前活跃按键策略是否包含任何 Mos Scroll 动作绑定.
+    func hasMosScrollBindingsInActivePolicy(for context: PolicyContext? = nil) -> Bool {
+        return activePolicy(for: context).hasMosScrollBindings
+    }
+
+    /// 唯一获胜绑定解析: 在所有动作类型中按统一优先级选出单个获胜绑定, 消除多消费者分歧.
+    func resolveWinningBinding(
+        for event: InputEvent,
+        context: PolicyContext? = nil
+    ) -> ButtonBinding? {
+        refreshCacheIfNeeded()
+        let deviceKey = context?.device ?? event.device.map { DeviceProfileKey(device: $0) }
+        let table: ActivePolicyTable
+        if let context {
+            table = resolveTable(for: context)
+        } else {
+            table = activePolicyTable
+        }
+        return table.policy(for: deviceKey).winningBinding(for: event)
+    }
+
+    // MARK: - 兼容旧调用面
+
+    /// 获取当前活跃策略的按钮绑定列表 (已预解析 custom:: 缓存)
+    func getButtonBindings() -> [ButtonBinding] {
+        return activePolicy().allBindings
     }
 
     func getButtonBindings(for type: EventType, code: UInt16) -> [ButtonBinding] {
-        refreshCacheIfNeeded()
-        return cachedBindingsByTriggerKey[ButtonBindingTriggerKey(type: type, code: code)] ?? []
+        return activePolicy().enabledBindings(for: type, code: code)
     }
 
     func getBestMatchingBinding(
         for event: InputEvent,
         where predicate: ((ButtonBinding) -> Bool)? = nil
     ) -> ButtonBinding? {
-        let candidates = getButtonBindings(for: event.type, code: event.code)
-        var bestBinding: ButtonBinding?
-        var bestPriority = Int.min
-
-        for binding in candidates {
-            guard binding.isEnabled else {
-                continue
-            }
-            if let predicate, !predicate(binding) {
-                continue
-            }
-            guard let priority = binding.triggerEvent.matchPriority(for: event) else {
-                continue
-            }
-            if priority > bestPriority {
-                bestBinding = binding
-                bestPriority = priority
-            }
-        }
-
-        return bestBinding
+        refreshCacheIfNeeded()
+        let deviceKey = event.device.map { DeviceProfileKey(device: $0) }
+        return activePolicyTable.policy(for: deviceKey).winningBinding(for: event, where: predicate)
     }
 
-    /// 标记缓存失效 (绑定变更后调用)
+    /// 标记缓存失效 (绑定或应用策略变更后调用)
     func invalidateCache() {
         assertMainThread()
         isDirty = true
     }
 
-    private func refreshCacheIfNeeded() {
-        guard isDirty else { return }
+    // MARK: - 离线编译与 O(1) 快照切换
 
-        cachedBindings = Options.shared.buttons.binding.map { binding in
-            var b = binding
-            b.prepareCustomCache()
-            return b
-        }
-
-        cachedBindingsByTriggerKey = Dictionary(grouping: cachedBindings) { binding in
-            ButtonBindingTriggerKey(
-                type: binding.triggerEvent.type,
-                code: binding.triggerEvent.code
-            )
-        }
-
-        isDirty = false
+    private func handleFrontmostApplicationChanged(_ snapshot: FrontmostApplicationSnapshot) {
+        guard !isDirty else { return }
+        activePolicyTable = resolveTable(for: snapshot.policyContext)
     }
 
-    // MARK: - 分应用支持 (预留接口)
+    private func refreshCacheIfNeeded() {
+        guard isDirty else { return }
+        recompileAllPolicies()
+    }
 
-    /// 获取当前焦点应用的配置对象 (预留)
-    /// - Returns: Application 对象或 nil
-    private func getTargetApplication() -> Application? {
-        return nil
+    private func recompileAllPolicies() {
+        let globalPolicy = CompiledButtonPolicy.compile(
+            mode: .custom,
+            rawBindings: Options.shared.buttons.binding
+        )
+        compiledGlobalTable = ActivePolicyTable(defaultPolicy: globalPolicy)
+
+        var pathTables: [String: ActivePolicyTable] = [:]
+        var bundleCounts: [String: Int] = [:]
+        let apps = Options.shared.application.applications.allElements
+        for app in apps {
+            if let bid = app.bundleIdentifier, !bid.isEmpty {
+                bundleCounts[bid, default: 0] += 1
+            }
+        }
+
+        var uniqueBundleTables: [String: ActivePolicyTable] = [:]
+        var anyEnabled = !globalPolicy.isEmpty
+
+        for app in apps {
+            let table: ActivePolicyTable
+            if app.buttonMode == .inherit {
+                table = compiledGlobalTable
+            } else {
+                let policy = CompiledButtonPolicy.compile(
+                    mode: app.buttonMode,
+                    rawBindings: app.buttons.binding
+                )
+                table = ActivePolicyTable(defaultPolicy: policy)
+                if !policy.isEmpty {
+                    anyEnabled = true
+                }
+            }
+            pathTables[app.path] = table
+            if let bid = app.bundleIdentifier, !bid.isEmpty, bundleCounts[bid] == 1 {
+                uniqueBundleTables[bid] = table
+            }
+        }
+
+        compiledTablesByAppPath = pathTables
+        compiledTablesByUniqueBundleID = uniqueBundleTables
+        cachedHasAnyEnabledBindingAcrossAllScopes = anyEnabled
+        isDirty = false
+
+        // 同步刷新当前前台应用对应的活跃策略表
+        activePolicyTable = resolveTable(for: FrontmostApplicationTracker.shared.currentSnapshot.policyContext)
+    }
+
+    private func resolveTable(for context: PolicyContext) -> ActivePolicyTable {
+        if let bundlePath = context.targetBundlePath, let table = compiledTablesByAppPath[bundlePath] {
+            return table
+        }
+        if let executablePath = context.targetExecutablePath, let table = compiledTablesByAppPath[executablePath] {
+            return table
+        }
+        if let bundleID = context.targetBundleIdentifier, let table = compiledTablesByUniqueBundleID[bundleID] {
+            return table
+        }
+        return compiledGlobalTable
     }
 }
