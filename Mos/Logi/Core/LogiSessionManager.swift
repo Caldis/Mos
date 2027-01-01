@@ -31,10 +31,38 @@ internal class LogiSessionManager {
     private(set) var isActive = false
     private let deliveryModes = LogiButtonDeliveryModeStore()
 
+    #if DEBUG
+    internal struct TestingHIDManagerOps {
+        var schedule: (IOHIDManager) -> Void
+        var open: (IOHIDManager) -> IOReturn
+        var teardown: (IOHIDManager) -> Void
+    }
+    internal var testingHIDManagerOps: TestingHIDManagerOps?
+    internal var hasHIDManagerForTests: Bool { hidManager != nil }
+    #endif
+
     // MARK: - Lifecycle
+
+    /// Classify `IOHIDManagerOpen` status for the broad vendor-matched manager (`0x046D`).
+    ///
+    /// On macOS, `IOHIDManagerOpen` attempts to open every matched HID interface and returns
+    /// the last non-zero error even when unrestricted interfaces (such as Vendor HID++
+    /// `0xFF43`/`0xFF00`) opened cleanly and remain scheduled on the RunLoop:
+    /// - `kIOReturnNotPermitted`: Mouse/Keyboard interfaces blocked by missing Input Monitoring TCC.
+    /// - `kIOReturnExclusiveAccess`: another process seized one matched interface exclusively.
+    /// Keep the manager active for these partial-open outcomes so `stop()` tears down live
+    /// sessions and closes `IOHIDManager`; tear down immediately on all other open failures.
+    static func shouldKeepManagerActive(afterOpenResult result: IOReturn) -> Bool {
+        return result == kIOReturnSuccess
+            || result == kIOReturnNotPermitted
+            || result == kIOReturnExclusiveAccess
+    }
 
     func start() {
         guard !isActive else { return }
+        if hidManager != nil || !sessions.isEmpty {
+            teardownManagerAndSessions()
+        }
         LogiDebugPanel.log("[LogitechHID] Starting")
 
         hidManager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
@@ -55,22 +83,40 @@ internal class LogiSessionManager {
         IOHIDManagerRegisterDeviceRemovalCallback(manager, Self.deviceRemovedCallback, context)
 
         // Schedule 到 main RunLoop (HID++ 事件低频, 避免线程同步)
+        #if DEBUG
+        if let ops = testingHIDManagerOps {
+            ops.schedule(manager)
+        } else {
+            IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+        }
+        let result = testingHIDManagerOps?.open(manager) ?? IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        #else
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-
         let result = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        if result != kIOReturnSuccess {
-            LogiDebugPanel.log("[LogitechHID] Failed to open IOHIDManager: \(String(format: "0x%08x", result))")
+        #endif
+
+        guard Self.shouldKeepManagerActive(afterOpenResult: result) else {
+            LogiDebugPanel.log("[LogitechHID] Failed to open IOHIDManager: \(String(format: "0x%08x", result)); cleaning up")
+            teardownManagerAndSessions()
             return
         }
 
         isActive = true
-        LogiDebugPanel.log("[LogitechHID] Started")
+        if result == kIOReturnSuccess {
+            LogiDebugPanel.log("[LogitechHID] Started")
+        } else {
+            LogiDebugPanel.log("[LogitechHID] Started with partial IOHIDManagerOpen status \(String(format: "0x%08x", result)) (restricted interfaces unavailable; unrestricted HID++ interfaces remain active)")
+        }
     }
 
     func stop() {
-        guard isActive else { return }
+        guard isActive || hidManager != nil || !sessions.isEmpty else { return }
         LogiDebugPanel.log("[LogitechHID] Stopping")
+        teardownManagerAndSessions()
+        LogiDebugPanel.log("[LogitechHID] Stopped")
+    }
 
+    private func teardownManagerAndSessions() {
         // 清理所有设备会话
         for (_, session) in sessions {
             session.teardown()
@@ -78,14 +124,24 @@ internal class LogiSessionManager {
         sessions.removeAll()
 
         if let manager = hidManager {
+            IOHIDManagerRegisterDeviceMatchingCallback(manager, nil, nil)
+            IOHIDManagerRegisterDeviceRemovalCallback(manager, nil, nil)
+            #if DEBUG
+            if let ops = testingHIDManagerOps {
+                ops.teardown(manager)
+            } else {
+                IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+                IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+            }
+            #else
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
             IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+            #endif
         }
         hidManager = nil
         isActive = false
         // sessions 被清空后重算一次, 把 lastKnownBusy 归位并让 UI 同步关闭 spinner.
         recomputeAndNotifyActivityState()
-        LogiDebugPanel.log("[LogitechHID] Stopped")
     }
 
     // MARK: - Device Callbacks (C function pointers)

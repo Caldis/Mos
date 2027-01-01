@@ -351,4 +351,108 @@ final class LogiTeardownTests: XCTestCase {
             XCTAssertEqual(session.isHIDPPCandidate, hasMouseCollection)
         }
     }
+
+    // MARK: - IOHIDManager partial-open and hard-failure lifecycle
+
+    func test_shouldKeepManagerActive_classifiesOpenResults() {
+        XCTAssertTrue(LogiSessionManager.shouldKeepManagerActive(afterOpenResult: kIOReturnSuccess))
+        XCTAssertTrue(LogiSessionManager.shouldKeepManagerActive(afterOpenResult: kIOReturnNotPermitted))
+        XCTAssertTrue(LogiSessionManager.shouldKeepManagerActive(afterOpenResult: kIOReturnExclusiveAccess))
+
+        XCTAssertFalse(LogiSessionManager.shouldKeepManagerActive(afterOpenResult: kIOReturnError))
+        XCTAssertFalse(LogiSessionManager.shouldKeepManagerActive(afterOpenResult: kIOReturnNoMemory))
+        XCTAssertFalse(LogiSessionManager.shouldKeepManagerActive(afterOpenResult: kIOReturnNotOpen))
+        XCTAssertFalse(LogiSessionManager.shouldKeepManagerActive(afterOpenResult: kIOReturnBusy))
+    }
+
+    func test_sessionManager_partialOpenNotPermitted_staysActiveAndStopsCleanly() {
+        let manager = LogiSessionManager()
+        var scheduleCount = 0
+        var openCount = 0
+        var teardownCount = 0
+        manager.testingHIDManagerOps = LogiSessionManager.TestingHIDManagerOps(
+            schedule: { _ in scheduleCount += 1 },
+            open: { _ in
+                openCount += 1
+                return kIOReturnNotPermitted
+            },
+            teardown: { _ in teardownCount += 1 }
+        )
+        defer { manager.stop() }
+
+        manager.start()
+        XCTAssertTrue(manager.isActive, "Partial kIOReturnNotPermitted open must mark manager active so stop() tears down live 0xFF43 sessions")
+        XCTAssertTrue(manager.hasHIDManagerForTests)
+        XCTAssertEqual(scheduleCount, 1)
+        XCTAssertEqual(openCount, 1)
+        XCTAssertEqual(teardownCount, 0)
+
+        // Duplicate start() must be a no-op rather than leaking a second IOHIDManager.
+        manager.start()
+        XCTAssertEqual(scheduleCount, 1)
+        XCTAssertEqual(openCount, 1)
+
+        // stop() must tear down the manager once and reset state.
+        manager.stop()
+        XCTAssertFalse(manager.isActive)
+        XCTAssertFalse(manager.hasHIDManagerForTests)
+        XCTAssertEqual(teardownCount, 1)
+
+        // Repeated stop() is a clean no-op.
+        manager.stop()
+        XCTAssertEqual(teardownCount, 1)
+    }
+
+    func test_sessionManager_exclusiveAccessPartialOpen_staysActiveAndStopsCleanly() {
+        let manager = LogiSessionManager()
+        var teardownCount = 0
+        manager.testingHIDManagerOps = LogiSessionManager.TestingHIDManagerOps(
+            schedule: { _ in },
+            open: { _ in kIOReturnExclusiveAccess },
+            teardown: { _ in teardownCount += 1 }
+        )
+        defer { manager.stop() }
+
+        manager.start()
+        XCTAssertTrue(manager.isActive)
+        XCTAssertTrue(manager.hasHIDManagerForTests)
+        XCTAssertEqual(teardownCount, 0)
+
+        manager.stop()
+        XCTAssertFalse(manager.isActive)
+        XCTAssertFalse(manager.hasHIDManagerForTests)
+        XCTAssertEqual(teardownCount, 1)
+    }
+
+    func test_sessionManager_hardOpenFailure_cleansUpManagerImmediatelyAndAllowsRetry() {
+        let manager = LogiSessionManager()
+        var nextResult: IOReturn = kIOReturnError
+        var scheduleCount = 0
+        var teardownCount = 0
+        manager.testingHIDManagerOps = LogiSessionManager.TestingHIDManagerOps(
+            schedule: { _ in scheduleCount += 1 },
+            open: { _ in nextResult },
+            teardown: { _ in teardownCount += 1 }
+        )
+        defer { manager.stop() }
+
+        manager.start()
+        XCTAssertFalse(manager.isActive, "Hard open failure must not leave manager active")
+        XCTAssertFalse(manager.hasHIDManagerForTests, "Hard open failure must release hidManager instead of leaving a half-open manager scheduled")
+        XCTAssertEqual(scheduleCount, 1)
+        XCTAssertEqual(teardownCount, 1)
+
+        // Subsequent start() after failure recovers cleanly without leaking the failed manager.
+        nextResult = kIOReturnSuccess
+        manager.start()
+        XCTAssertTrue(manager.isActive)
+        XCTAssertTrue(manager.hasHIDManagerForTests)
+        XCTAssertEqual(scheduleCount, 2)
+        XCTAssertEqual(teardownCount, 1)
+
+        manager.stop()
+        XCTAssertFalse(manager.isActive)
+        XCTAssertFalse(manager.hasHIDManagerForTests)
+        XCTAssertEqual(teardownCount, 2)
+    }
 }
