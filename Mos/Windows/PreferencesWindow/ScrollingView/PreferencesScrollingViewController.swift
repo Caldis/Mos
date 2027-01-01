@@ -25,13 +25,13 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
     @IBOutlet weak var disableKeyBindButton: NSButton!
     @IBOutlet weak var disableKeyDelButton: NSButton!
     @IBOutlet weak var scrollStepSlider: NSSlider!
-    @IBOutlet weak var scrollStepInput: NSTextField!
+    @IBOutlet weak var scrollStepInput: ScrubbableNumberField!
     @IBOutlet weak var scrollStepStepper: NSStepper!
     @IBOutlet weak var scrollSpeedSlider: NSSlider!
-    @IBOutlet weak var scrollSpeedInput: NSTextField!
+    @IBOutlet weak var scrollSpeedInput: ScrubbableNumberField!
     @IBOutlet weak var scrollSpeedStepper: NSStepper!
     @IBOutlet weak var scrollDurationSlider: NSSlider!
-    @IBOutlet weak var scrollDurationInput: NSTextField!
+    @IBOutlet weak var scrollDurationInput: ScrubbableNumberField!
     @IBOutlet weak var scrollDurationStepper: NSStepper!
     @IBOutlet weak var resetToDefaultsButton: NSButton!
     var resetButtonHeightConstraint: NSLayoutConstraint?
@@ -54,12 +54,8 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
     #endif
 
     override func viewDidLoad() {
-        // 禁止自动 Focus, 等宽数字避免拖动时文本抖动
-        for input in [scrollStepInput, scrollSpeedInput, scrollDurationInput] {
-            input?.refusesFirstResponder = true
-            let pointSize = input?.font?.pointSize ?? NSFont.systemFontSize(for: .mini)
-            input?.font = NSFont.monospacedDigitSystemFont(ofSize: pointSize, weight: .regular)
-        }
+        // 配置可拖拽数值输入框 (禁止自动 Focus, 等宽数字避免拖动时文本抖动)
+        configureNumericInputs()
         // 创建高度约束
         resetButtonHeightConstraint = resetToDefaultsButton.heightAnchor.constraint(equalToConstant: 24)
         resetButtonHeightConstraint?.isActive = true
@@ -72,6 +68,35 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
             self, selector: #selector(handleExternalOptionsChange),
             name: .mosOptionsChangedExternally, object: nil
         )
+    }
+
+    private func configureNumericInputs() {
+        scrollStepInput.configure(
+            min: scrollStepSlider.minValue,
+            max: scrollStepSlider.maxValue,
+            scrubPerPoint: 0.025
+        )
+        scrollStepInput.onValueChange = { [weak self] value, isContinuous in
+            self?.setScrollStep(value: value, deferCommit: isContinuous)
+        }
+
+        scrollSpeedInput.configure(
+            min: scrollSpeedSlider.minValue,
+            max: scrollSpeedSlider.maxValue,
+            scrubPerPoint: 0.0125
+        )
+        scrollSpeedInput.onValueChange = { [weak self] value, isContinuous in
+            self?.setScrollSpeed(value: value, deferCommit: isContinuous)
+        }
+
+        scrollDurationInput.configure(
+            min: scrollDurationSlider.minValue,
+            max: scrollDurationSlider.maxValue,
+            scrubPerPoint: 0.01
+        )
+        scrollDurationInput.onValueChange = { [weak self] value, isContinuous in
+            self?.setScrollDuration(value: value, deferCommit: isContinuous)
+        }
     }
 
     @objc private func handleExternalOptionsChange() {
@@ -162,9 +187,6 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
     @IBAction func scrollStepSliderChange(_ sender: NSSlider) {
         setScrollStep(value: sender.doubleValue, deferCommit: isContinuousSliderDrag())
     }
-    @IBAction func scrollStepInputChange(_ sender: NSTextField) {
-        setScrollStep(value: sender.doubleValue, deferCommit: false)
-    }
     @IBAction func scrollStepStepperChange(_ sender: NSStepper) {
         setScrollStep(value: sender.doubleValue, deferCommit: false)
     }
@@ -183,9 +205,6 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
     @IBAction func scrollSpeedSliderChange(_ sender: NSSlider) {
         setScrollSpeed(value: sender.doubleValue, deferCommit: isContinuousSliderDrag())
     }
-    @IBAction func scrollSpeedInputChange(_ sender: NSTextField) {
-        setScrollSpeed(value: sender.doubleValue, deferCommit: false)
-    }
     @IBAction func scrollSpeedStepperChange(_ sender: NSStepper) {
         setScrollSpeed(value: sender.doubleValue, deferCommit: false)
     }
@@ -203,9 +222,6 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
     // 过渡
     @IBAction func scrollDurationSliderChange(_ sender: NSSlider) {
         setScrollDuration(value: sender.doubleValue, deferCommit: isContinuousSliderDrag())
-    }
-    @IBAction func scrollDurationInputChange(_ sender: NSTextField) {
-        setScrollDuration(value: sender.doubleValue, deferCommit: false)
     }
     @IBAction func scrollDurationStepperChange(_ sender: NSStepper) {
         setScrollDuration(value: sender.doubleValue, deferCommit: false)
@@ -297,11 +313,16 @@ extension PreferencesScrollingViewController {
         rawValue: Double,
         slider: NSSlider,
         stepper: NSStepper,
-        input: NSTextField,
+        input: ScrubbableNumberField,
         deferCommit: Bool
     ) {
         guard isTargetApplicationScrollEditable() else { return }
-        let sanitized = sanitizeScrollValue(rawValue, min: slider.minValue, max: slider.maxValue)
+        let sanitized = ScrubbableNumberField.quantize(
+            rawValue,
+            min: slider.minValue,
+            max: slider.maxValue,
+            fractionDigits: 2
+        )
         syncNumericControls(
             slider: slider,
             stepper: stepper,
@@ -356,16 +377,10 @@ extension PreferencesScrollingViewController {
         }
     }
 
-    private func sanitizeScrollValue(_ raw: Double, min minValue: Double, max maxValue: Double) -> Double {
-        guard raw.isFinite else { return minValue }
-        let clamped = Swift.min(Swift.max(raw, minValue), maxValue)
-        return (clamped * 100.0).rounded() / 100.0
-    }
-
     private func syncNumericControls(
         slider: NSSlider,
         stepper: NSStepper,
-        input: NSTextField,
+        input: ScrubbableNumberField,
         value: Double,
         enabled: Bool
     ) {
@@ -373,8 +388,8 @@ extension PreferencesScrollingViewController {
         slider.isEnabled = enabled
         stepper.doubleValue = value
         stepper.isEnabled = enabled
-        input.stringValue = String(format: "%.2f", value)
         input.isEnabled = enabled
+        input.setNumericValue(value)
     }
 
     private func scrollDiffersFromDefault(_ scroll: OPTIONS_SCROLL_DEFAULT) -> Bool {
