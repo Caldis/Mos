@@ -237,6 +237,7 @@ jobs:
             ENABLE_HARDENED_RUNTIME=NO \
             test-without-building \
             -only-testing:MosTests/HotkeyPipelineRegressionTests \
+            -only-testing:MosTests/UIInteractionAuditTests \
             -only-testing:MosTests/CLIRegistryCoverageTests \
             -only-testing:MosTests/CLIRegistryRoundTripTests \
             -only-testing:MosTests/CLIKnowledgeSyncTests \

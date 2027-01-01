@@ -198,6 +198,12 @@ require_not_contains .agents/skills 'xcodebuild.*-target Mos'
 require_not_contains .agents/INDEX.md 'cross-review'
 require_not_contains .agents/skills/README.md 'cross-review'
 
+if python3 "$ROOT_DIR/scripts/qa/lint-storyboard.py"; then
+  pass "storyboard static integrity lint passed"
+else
+  fail "storyboard static integrity lint failed"
+fi
+
 if [[ "$failures" -gt 0 ]]; then
   echo "AGENTS lint failed with $failures issue(s)."
   exit 1
