@@ -34,23 +34,23 @@ When this skill is not active, high-risk release confirmations are not part of t
 | Mos.app | Built via `xcodebuild archive` + Developer ID export (`Mos Developer ID` profile) + `notarytool` + `stapler` (Step 0) |
 | Version / Build | `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `Mos.xcodeproj/project.pbxproj` |
 | Channel | User specifies: `stable`, `beta`, or `alpha` |
-| Apple Auth | macOS Keychain: `xcrun notarytool` (`notarytool` profile) for notarization and `asc` CLI (`team_key_main` profile) for App Store Connect / provisioning; no plaintext `.p8` files on disk |
-| Developer ID Signing | 5-year `Developer ID Application: BIAO CHEN (N7Z52F27XK)` cert + private key imported into `login.keychain-db` (valid to `2031-03-29`) + `Mos Developer ID` (`MAC_APP_DIRECT`) provisioning profile (or Xcode Apple ID cloud-managed signing without `-authenticationKeyPath`) |
+| Apple Auth | macOS Keychain: `xcrun notarytool` (`<NOTARY_PROFILE>`) for notarization and `asc` CLI (`<ASC_PROFILE>`) for App Store Connect / provisioning; no plaintext `.p8` files on disk |
+| Developer ID Signing | Local `Developer ID Application` cert + private key imported into `login.keychain-db` + `Mos Developer ID` (`MAC_APP_DIRECT`) provisioning profile (or Xcode Apple ID cloud-managed signing without `-authenticationKeyPath`) |
 | Sparkle EdDSA Key | macOS Keychain (`https://sparkle-project.org`, account `ed25519`, default for `sign_update`), matching `SUPublicEDKey` in `Mos/Info.plist` (`SPARKLE_KEY_FILE` optional override) |
 
 ## Maintainer New-Machine Bootstrap
 
-Keep **all** long-lived credentials in **macOS Keychain** — **never** leave plaintext `.p8`, `.p12`, or `.env` files inside the repository or scattered under `~/`.
+Keep **all** long-lived credentials in **macOS Keychain** — **never** leave plaintext `.p8`, `.p12`, or `.env` files inside the repository or scattered under `~/`. Refer to your private local operator notes for your Keychain profile names and certificate backup location.
 
 1. **App Store Connect API Key (stored in macOS Keychain via `asc` and `notarytool`)**:
    - Store the **Admin** Team API Key (`AuthKey_<KEY_ID>.p8`) in Keychain for both `asc` and `notarytool`, then delete the temporary `.p8` file from disk:
      ```bash
-     asc auth login --name team_key_main \
+     asc auth login --name "<ASC_PROFILE>" \
        --key-id "<KEY_ID>" \
        --issuer-id "<ISSUER_UUID>" \
        --private-key "/path/to/AuthKey_<KEY_ID>.p8" \
        --network
-     xcrun notarytool store-credentials notarytool \
+     xcrun notarytool store-credentials "<NOTARY_PROFILE>" \
        --key "/path/to/AuthKey_<KEY_ID>.p8" \
        --key-id "<KEY_ID>" \
        --issuer "<ISSUER_UUID>"
@@ -59,25 +59,25 @@ Keep **all** long-lived credentials in **macOS Keychain** — **never** leave pl
    - Register the Mac's **Provisioning UDID** (not Hardware UUID) if local builds need `com.apple.developer.hid.virtual.device`:
      ```bash
      PROV_UDID=$(system_profiler SPHardwareDataType | awk -F': ' '/Provisioning UDID/{print $2}')
-     asc --profile team_key_main devices register --name "$(scutil --get ComputerName)" --udid "$PROV_UDID" --platform MAC_OS
+     asc --profile "<ASC_PROFILE>" devices register --name "$(scutil --get ComputerName)" --udid "$PROV_UDID" --platform MAC_OS
      ```
-2. **5-Year Local Developer ID Certificate (`.p12`) + `Mos Developer ID` Profile**:
-   - Why local `.p12` in `login.keychain-db`: Apple's App Store Connect API forbids Team API Keys from accessing cloud-managed Developer ID certificates (`403 FORBIDDEN_ERROR, resultCode: 7495`). Importing the backed-up 5-year `Developer ID Application` `.p12` (valid to `2031-03-29`, SHA-1 `A23AFFD4C701B02874A7855F92E832D5D45707E2`) into `login.keychain-db` and deleting the temporary `.p12` enables zero-Xcode-login signing with zero plaintext key files on disk:
+2. **Local Developer ID Certificate (`.p12`) + `Mos Developer ID` Profile**:
+   - Why local `.p12` in `login.keychain-db`: Apple's App Store Connect API forbids Team API Keys from accessing cloud-managed Developer ID certificates (`403 FORBIDDEN_ERROR, resultCode: 7495`). Importing the backed-up `Developer ID Application` `.p12` into `login.keychain-db` and deleting the temporary `.p12` enables zero-Xcode-login signing with zero plaintext key files on disk:
      ```bash
-     security import /path/to/DeveloperID-N7Z52F27XK.p12 \
+     security import /path/to/DeveloperID.p12 \
        -k ~/Library/Keychains/login.keychain-db \
        -T /usr/bin/codesign -T /usr/bin/security
-     rm -f /path/to/DeveloperID-N7Z52F27XK.p12
+     rm -f /path/to/DeveloperID.p12
      ```
    - Download the existing `Mos Developer ID` (`MAC_APP_DIRECT`, includes `com.apple.developer.hid.virtual.device`) provisioning profile via `asc` into Xcode's profiles directory:
      ```bash
-     PROFILE_ID=$(asc --profile team_key_main profiles list --output json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["id"] for x in d["data"] if x["attributes"]["name"]=="Mos Developer ID"))')
-     asc --profile team_key_main profiles download --id "$PROFILE_ID" --output /tmp/mos-devid.provisionprofile
+     PROFILE_ID=$(asc --profile "<ASC_PROFILE>" profiles list --output json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["id"] for x in d["data"] if x["attributes"]["name"]=="Mos Developer ID"))')
+     asc --profile "<ASC_PROFILE>" profiles download --id "$PROFILE_ID" --output /tmp/mos-devid.provisionprofile
      PROF_UUID=$(security cms -D -i /tmp/mos-devid.provisionprofile 2>/dev/null | plutil -extract UUID raw -o - -)
      mv /tmp/mos-devid.provisionprofile "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/${PROF_UUID}.provisionprofile"
      ```
 3. **Mos Sparkle EdDSA Private Key (stored in `login.keychain-db`)**:
-   - Import the 44-byte base64 EdDSA private key matching `SUPublicEDKey` in `Mos/Info.plist` (`zskqekl7thqvIANuR8SLKrfQ4LpqsZckKiDWfcD86JQ=`) into `login.keychain-db` (`https://sparkle-project.org`, account `ed25519`) via Sparkle's `generate_keys -f <temp_key_file>`, then remove the temporary file.
+   - Import the base64 EdDSA private key matching `SUPublicEDKey` in `Mos/Info.plist` into `login.keychain-db` (`https://sparkle-project.org`, account `ed25519`) via Sparkle's `generate_keys -f <temp_key_file>`, then remove the temporary file.
    - `scripts/release/update_appcast.sh` reads from Keychain by default (and still honors `SPARKLE_KEY_FILE` if explicitly set).
 4. **GitHub CLI**:
    - Confirm `gh auth status` is authenticated as `Caldis` with write access to `Caldis/Mos`.
@@ -141,9 +141,10 @@ digraph release {
      --config "$TMP_ASC/config.json" \
      --private-key-dir "$TMP_ASC/keys" >/dev/null
    read -r ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH < <(python3 -c '
-   import json, sys
+   import json, os, sys
    keys = json.load(open(sys.argv[1])).get("keys", [])
-   e = next((k for k in keys if k.get("name") == "team_key_main"), keys[0])
+   target = os.environ.get("ASC_PROFILE", "")
+   e = next((k for k in keys if target and k.get("name") == target), keys[0])
    print(e["key_id"], e["issuer_id"], e["private_key_path"])
    ' "$TMP_ASC/config.json")
    chmod 600 "$ASC_KEY_PATH"
@@ -161,7 +162,7 @@ digraph release {
      -authenticationKeyIssuerID "$ASC_ISSUER_ID"
    ```
    Note: The scheme is named "Debug" but `-configuration Release` ensures Release build settings.
-   `-allowProvisioningUpdates` is required: `Mos/MosRelease.entitlements` contains the managed capability `com.apple.developer.hid.virtual.device` (iPhone Mirroring scroll adapter), so Xcode must fetch a provisioning profile that includes it. Exporting the Keychain-stored `team_key_main` key into an ephemeral `0700` temp directory (wiped on exit) avoids both expired Xcode Apple ID sessions and persistent plaintext `.p8` files on disk.
+   `-allowProvisioningUpdates` is required: `Mos/MosRelease.entitlements` contains the managed capability `com.apple.developer.hid.virtual.device` (iPhone Mirroring scroll adapter), so Xcode must fetch a provisioning profile that includes it. Exporting the Keychain-stored `asc` key into an ephemeral `0700` temp directory (wiped on exit) avoids both expired Xcode Apple ID sessions and persistent plaintext `.p8` files on disk.
 
 3. **Export with Local Developer ID Certificate + `Mos Developer ID` Profile**:
    ```bash
@@ -192,7 +193,7 @@ digraph release {
      -authenticationKeyID "$ASC_KEY_ID" \
      -authenticationKeyIssuerID "$ASC_ISSUER_ID"
    ```
-   Using `signingStyle=manual` + `Mos Developer ID` avoids Apple's `403 resultCode: 7495` error (Team API Keys cannot use Apple cloud-managed Developer ID signing). Ensure the `Mos Developer ID` profile is present under `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` (fetchable via `asc --profile team_key_main profiles download`).
+   Using `signingStyle=manual` + `Mos Developer ID` avoids Apple's `403 resultCode: 7495` error (Team API Keys cannot use Apple cloud-managed Developer ID signing). Ensure the `Mos Developer ID` profile is present under `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` (fetchable via `asc --profile "<ASC_PROFILE>" profiles download`).
    *(Fallback when a Mac has no local `Developer ID Application` private key in Keychain: sign in with the team Apple ID in Xcode Settings, switch `signingStyle` to `automatic`, and omit `-authenticationKeyPath` / `ID` / `IssuerID` so Xcode uses cloud-managed Developer ID signing.)*
 
 4. **Notarize & Staple (using Keychain `notarytool` profile)**:
@@ -201,16 +202,16 @@ digraph release {
    # AppleDouble flags (--norsrc --noextattr) are only needed in prepare_zip.sh for the release zip.
    ditto -c -k --keepParent /tmp/MosExport/Mos.app /tmp/Mos-notarize.zip
    xcrun notarytool submit /tmp/Mos-notarize.zip \
-     --keychain-profile notarytool \
+     --keychain-profile "<NOTARY_PROFILE>" \
      --wait
    xcrun stapler staple /tmp/MosExport/Mos.app
    ```
-   *(Fallback if `notarytool` Keychain profile is missing: `asc --profile team_key_main notarization submit --file /tmp/Mos-notarize.zip --wait --output json`.)*
+   *(Fallback if `notarytool` Keychain profile is missing: `asc --profile "<ASC_PROFILE>" notarization submit --file /tmp/Mos-notarize.zip --wait --output json`.)*
 
 5. **Verify**:
    ```bash
    codesign -dvv /tmp/MosExport/Mos.app 2>&1 | grep Authority
-   # Should show: Developer ID Application: BIAO CHEN (N7Z52F27XK)
+   # Should show: Developer ID Application: <Team Name> (N7Z52F27XK)
    xcrun stapler validate /tmp/MosExport/Mos.app
    # Should show: The validate action worked!
    spctl --assess --type execute --verbose /tmp/MosExport/Mos.app
@@ -357,11 +358,11 @@ Stop here and ask the user to review the draft on GitHub. Do not publish the rel
 
 | Problem | Fix |
 |---------|-----|
-| `Unable to log in with account '...'. The login details ... were rejected.` | Xcode GUI Apple ID session expired in CLI. Export the Keychain-stored `team_key_main` key via `asc auth export-to-config` into a temporary `0700` dir (Step 0.2) and pass `-authenticationKeyPath` / `ID` / `IssuerID` |
-| `403 FORBIDDEN_ERROR (resultCode: 7495): You haven't been given access to cloud-managed distribution certificates` | Apple forbids App Store Connect Team API Keys from accessing cloud-managed Developer ID certs. Use `signingStyle=manual` + `Mos Developer ID` profile + local 5-year `Developer ID Application` cert in `login.keychain-db` (Step 0.3), or omit `-authenticationKeyPath` when using Xcode Apple ID cloud signing |
-| `Developer ID Application` missing from `security find-identity` | Import the backed-up 5-year `.p12` into `login.keychain-db` with `security import <temp.p12> -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign -T /usr/bin/security` and remove the temporary `.p12` |
-| `No profiles for 'com.caldis.Mos' were found` | Download the `Mos Developer ID` (`MAC_APP_DIRECT`) profile via `asc --profile team_key_main profiles download` into `~/Library/Developer/Xcode/UserData/Provisioning Profiles/<UUID>.provisionprofile` |
-| `spctl --assess` rejected after export | Ensure `xcrun notarytool submit ... --keychain-profile notarytool --wait` returned `Accepted` and `xcrun stapler staple /tmp/MosExport/Mos.app` succeeded |
+| `Unable to log in with account '...'. The login details ... were rejected.` | Xcode GUI Apple ID session expired in CLI. Export the Keychain-stored `asc` key via `asc auth export-to-config` into a temporary `0700` dir (Step 0.2) and pass `-authenticationKeyPath` / `ID` / `IssuerID` |
+| `403 FORBIDDEN_ERROR (resultCode: 7495): You haven't been given access to cloud-managed distribution certificates` | Apple forbids App Store Connect Team API Keys from accessing cloud-managed Developer ID certs. Use `signingStyle=manual` + `Mos Developer ID` profile + local `Developer ID Application` cert in `login.keychain-db` (Step 0.3), or omit `-authenticationKeyPath` when using Xcode Apple ID cloud signing |
+| `Developer ID Application` missing from `security find-identity` | Import the backed-up `.p12` into `login.keychain-db` with `security import <temp.p12> -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign -T /usr/bin/security` and remove the temporary `.p12` |
+| `No profiles for 'com.caldis.Mos' were found` | Download the `Mos Developer ID` (`MAC_APP_DIRECT`) profile via `asc --profile "<ASC_PROFILE>" profiles download` into `~/Library/Developer/Xcode/UserData/Provisioning Profiles/<UUID>.provisionprofile` |
+| `spctl --assess` rejected after export | Ensure `xcrun notarytool submit ... --keychain-profile "<NOTARY_PROFILE>" --wait` returned `Accepted` and `xcrun stapler staple /tmp/MosExport/Mos.app` succeeded |
 | `sign_update` not found | Build project in Xcode / `xcodebuild` first to fetch Sparkle SPM package |
 | Sparkle signing key missing | Import the Mos EdDSA private key into `login.keychain-db` (`https://sparkle-project.org`, account `ed25519`) via `generate_keys -f <temp_key_file>` (or pass `SPARKLE_KEY_FILE`). Verify it corresponds to `SUPublicEDKey` in `Mos/Info.plist` |
 | Appcast URL mismatch | Verify GH release tag matches appcast `<enclosure>` URL path |
