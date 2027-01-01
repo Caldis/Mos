@@ -226,6 +226,7 @@ static esp_hid_raw_report_map_t s_report_maps[1];
 static esp_hid_device_config_t s_hid_cfg;
 static ble_uuid16_t s_hid_uuid = BLE_UUID16_INIT(GATT_SVC_HID_UUID);
 static struct ble_hs_adv_fields s_adv_fields;
+static struct ble_hs_adv_fields s_rsp_fields;
 
 static bench_profile_t s_profile = BENCH_PROFILE_BLE_LOGI;
 static uint8_t s_addr_salt = 0;
@@ -311,6 +312,11 @@ static void start_advertising(void)
     int rc = ble_gap_adv_set_fields(&s_adv_fields);
     if (rc != 0) {
         ESP_LOGW(TAG, "ble_gap_adv_set_fields rc=%d", rc);
+        return;
+    }
+    rc = ble_gap_adv_rsp_set_fields(&s_rsp_fields);
+    if (rc != 0) {
+        ESP_LOGW(TAG, "ble_gap_adv_rsp_set_fields rc=%d", rc);
         return;
     }
     struct ble_gap_adv_params params;
@@ -434,21 +440,11 @@ bool ble_hid_transport_init(
     }
     xTaskCreate(ble_tx_task, "ble_hid_tx", 3072, NULL, 6, NULL);
 
-    esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
     esp_err_t err = esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
         ESP_LOGW(TAG, "mem_release rc=0x%x", err);
     }
-    err = esp_bt_controller_init(&bt_cfg);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "bt_controller_init failed: 0x%x", err);
-        return false;
-    }
-    err = esp_bt_controller_enable(ESP_BT_MODE_BLE);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "bt_controller_enable failed: 0x%x", err);
-        return false;
-    }
+    /* In ESP-IDF v5+/v6+, nimble_port_init() initializes and enables the BLE controller internally. */
     err = nimble_port_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "nimble_port_init failed: 0x%x", err);
@@ -458,18 +454,22 @@ bool ble_hid_transport_init(
     const char *dev_name = bench_profile_product_name(s_profile);
     ble_svc_gap_device_name_set(dev_name);
 
+    /* Primary ADV (14 bytes <= 31B BLE limit): Flags + Appearance + TX Power + 16-bit HID UUID 0x1812.
+     * Scan Response (<= 31B): Complete Local Name so long profile names never hit BLE_HS_EMSGSIZE (rc=4). */
     memset(&s_adv_fields, 0, sizeof(s_adv_fields));
     s_adv_fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
     s_adv_fields.appearance = ESP_HID_APPEARANCE_MOUSE;
     s_adv_fields.appearance_is_present = 1;
     s_adv_fields.tx_pwr_lvl = BLE_HS_ADV_TX_PWR_LVL_AUTO;
     s_adv_fields.tx_pwr_lvl_is_present = 1;
-    s_adv_fields.name = (const uint8_t *)dev_name;
-    s_adv_fields.name_len = (uint8_t)strlen(dev_name);
-    s_adv_fields.name_is_complete = 1;
     s_adv_fields.uuids16 = &s_hid_uuid;
     s_adv_fields.num_uuids16 = 1;
     s_adv_fields.uuids16_is_complete = 1;
+
+    memset(&s_rsp_fields, 0, sizeof(s_rsp_fields));
+    s_rsp_fields.name = (const uint8_t *)dev_name;
+    s_rsp_fields.name_len = (uint8_t)strlen(dev_name);
+    s_rsp_fields.name_is_complete = 1;
 
     /* Just Works bonding so macOS pairs seamlessly without passkey dialogs. */
     ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_NO_IO;
