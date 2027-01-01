@@ -12977,7 +12977,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "\"%@\" başlatılamadı"
           }
         },
@@ -13060,7 +13060,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "\"%@\" uygulaması bulunamadı — taşınmış veya silinmiş olabilir"
           }
         },
@@ -13143,7 +13143,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "\"%@\" komut dosyası başlatılamadı"
           }
         },
@@ -13226,7 +13226,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "\"%@\" komut dosyası çalıştırılabilir değil — chmod +x çalıştırın"
           }
         },
@@ -13309,7 +13309,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "\"%@\" komut dosyası bulunamadı"
           }
         },
@@ -13392,7 +13392,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Aç…"
           }
         },
@@ -13475,7 +13475,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "(kullanılamaz)"
           }
         },
@@ -13558,7 +13558,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Argümanlar"
           }
         },
@@ -13641,7 +13641,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "(isteğe bağlı)"
           }
         },
@@ -13724,7 +13724,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Boşlukla ayrılmış; boşluk içeren argümanları tırnak içine alın"
           }
         },
@@ -13807,8 +13807,8 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "İptal"
+            "state": "translated",
+            "value": "Vazgeç"
           }
         },
         "uk": {
@@ -13890,8 +13890,8 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Tamam"
+            "state": "translated",
+            "value": "Bitti"
           }
         },
         "uk": {
@@ -13973,7 +13973,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Bir uygulama veya komut dosyası seçin"
           }
         },
@@ -14056,7 +14056,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "veya bir dosyayı buraya bırakın"
           }
         },
@@ -14139,7 +14139,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Dosya seçmek için tıklayın veya bir .app/komut dosyasını buraya sürükleyin"
           }
         },
@@ -14222,7 +14222,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Farklı bir tane seçmek için tıklayın"
           }
         },
@@ -14305,7 +14305,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Temizle"
           }
         },
@@ -14388,7 +14388,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Açılacak bir uygulama, komut dosyası veya dosya seçin"
           }
         },
@@ -14471,7 +14471,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "\"%@\" dosyası bulunamadı"
           }
         },
@@ -14554,7 +14554,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "\"%@\" açılamadı"
           }
         },
@@ -14637,7 +14637,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Seç"
           }
         },
@@ -14720,7 +14720,7 @@
         },
         "tr": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Daha önce seçilen uygulama artık bulunamıyor"
           }
         },
@@ -17994,6 +17994,12 @@
             "value": "ปุ่มนี้อาจถูกจัดการโดยแอปอื่น"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Düğme başka bir uygulama tarafından yönetiliyor olabilir"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -18045,6 +18051,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ปุ่มนี้ดูเหมือนกำลังถูกจัดการโดยแอปอื่น การรับสัญญาณพร้อมกันจากหลายแอปอาจทำให้เกิดพฤติกรรมผิดปกติ โปรดปลดปุ่มนี้ในแอปอื่น หรือปิดใช้งานแอปนั้น เพื่อการรับสัญญาณที่เสถียรยิ่งขึ้น แนะนำให้เชื่อมต่ออุปกรณ์ผ่านตัวรับสัญญาณ Bolt/Unifying หากเป็นไปได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu düğme başka bir uygulama tarafından yönetiliyor gibi görünüyor. Aynı anda birden fazla uygulamada yakalanması beklenmedik davranışlara yol açabilir. Düğmeyi diğer uygulamada serbest bırakın ya da o uygulamayı kapatın. Daha kararlı yakalama için mümkünse aygıtı Bolt/Unifying alıcısı üzerinden bağlayın."
           }
         },
         "zh-Hans": {
@@ -18100,6 +18112,12 @@
             "value": "การครองสิทธิ์ปุ่มนี้กำลังถูกแย่งใช้"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Düğmenin sahipliği için çekişme var"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -18151,6 +18169,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "แอปอื่นกำลังล้างสิทธิ์ครอง HID++ ของ Mos อยู่เรื่อยๆ ผ่านการเชื่อมต่อ BLE สาเหตุมักมาจาก Logi Options+ และการควบคุมนี้ไม่มีทางเลือกปุ่มเมาส์มาตรฐานที่ปลอดภัย โปรดปิดแอปที่ขัดแย้งกัน หรือเชื่อมต่อผ่านตัวรับสัญญาณ Bolt หรือ Unifying เพื่อความเสถียรที่ดีขึ้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir uygulama Mos'un HID++ sahipliğini sürekli kaldırıyor. BLE üzerinden bu genellikle Logi Options+ kaynaklıdır ve bu denetimin güvenli bir standart fare düğmesi karşılığı yoktur. Çakışan uygulamadan çıkın ya da daha kararlı çalışma için Bolt veya Unifying alıcısı üzerinden bağlanın."
           }
         },
         "zh-Hans": {
@@ -18206,6 +18230,12 @@
             "value": "ใช้ปุ่มเมาส์ของระบบ"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistem fare düğmesini kullan"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -18257,6 +18287,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "มีปุ่มเมาส์ของระบบให้ใช้งาน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistem fare düğmesi kullanılabilir"
           }
         },
         "zh-Hans": {
@@ -18312,6 +18348,12 @@
             "value": "ปุ่ม HID++ ของ Logitech นี้มีความหมายเดียวกับปุ่มเมาส์มาตรฐานของ macOS สลับการผูกนี้ไปใช้เหตุการณ์ปุ่มเมาส์ของระบบเพื่อหลีกเลี่ยงปัญหาการครองสิทธิ์ BLE HID++ เพื่อความเสถียรที่ดีขึ้น แนะนำให้เชื่อมต่อผ่านตัวรับสัญญาณ Bolt หรือ Unifying หากเป็นไปได้"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Logitech HID++ düğmesi standart bir macOS fare düğmesiyle aynı anlama geliyor. BLE HID++ sahiplik sorunlarından kaçınmak için bu atamayı sistem fare düğmesi olayına geçirin. Daha kararlı çalışma için mümkünse Bolt veya Unifying alıcısı üzerinden bağlanın."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -18363,6 +18405,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "การรับรู้ปุ่มนี้อาจไม่น่าเชื่อถือ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu düğme güvenilir şekilde algılanmayabilir"
           }
         },
         "zh-Hans": {
@@ -18418,6 +18466,12 @@
             "value": "ปุ่ม Logi นี้ไม่มีทางเลือกสำรองเป็นปุ่มเมาส์มาตรฐานของ macOS เมื่อเชื่อมต่อผ่านบลูทูธ กระแสข้อมูลอาจถูก Logitech Options แย่งใช้หรือขัดจังหวะ เพื่อให้ทำงานได้เสถียร ลองเชื่อมต่อผ่านตัวรับสัญญาณ Bolt/Unifying หรือลองปิดใช้งาน Logitech Options"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Logi düğmesinin standart bir macOS fare düğmesi karşılığı yok. Bluetooth bağlantısında veri akışı Logitech Options tarafından devralınabilir ya da kesilebilir. Kararlı tetikleme için Bolt/Unifying alıcısı üzerinden bağlanmayı ya da Logitech Options'ı kapatmayı deneyin."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -18469,6 +18523,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ ใช้การแจ้งเตือน BLE HID++ ซึ่งอาจถูก Logi Options+ ขัดจังหวะได้ โดยทั่วไป Bolt/Unifying จะเสถียรกว่า"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ BLE HID++ bildirimlerini kullanıyor; bunlar Logi Options+ tarafından kesilebilir. Bolt/Unifying genellikle daha güvenilirdir."
           }
         },
         "zh-Hans": {
@@ -18524,6 +18584,12 @@
             "value": "การครองสิทธิ์ BLE HID++ ของ %@ กำลังถูกแอปอื่นล้างอยู่ Mos สามารถสลับการผูกนี้ไปใช้ปุ่มเมาส์ของระบบได้ โดยทั่วไป Bolt/Unifying จะเสถียรกว่า"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ için BLE HID++ yakalaması başka bir uygulama tarafından kaldırılıyor. Mos bu atamayı sistem fare düğmesine geçirebilir. Bolt/Unifying genellikle daha kararlıdır."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -18575,6 +18641,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "การครองสิทธิ์ HID++ ของ %@ กำลังถูกแอปอื่นล้างอยู่ โปรดปลดสิทธิ์ที่แอปนั้น หรือใช้ Bolt/Unifying เพื่อความเสถียรที่ดีขึ้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ için HID++ yakalaması başka bir uygulama tarafından kaldırılıyor. Onu orada serbest bırakın ya da daha kararlı çalışma için Bolt/Unifying kullanın."
           }
         },
         "zh-Hans": {
@@ -18630,6 +18702,12 @@
             "value": "กำลังเริ่มต้นอุปกรณ์"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aygıt hazırlanıyor"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -18683,6 +18761,12 @@
             "value": "กำลังรีเฟรชสถานะปุ่ม"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Düğme durumu yenileniyor"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -18734,6 +18818,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "กำลังดำเนินการให้เสร็จสิ้น…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamamlanıyor…"
           }
         },
         "zh-Hans": {
