@@ -14,11 +14,15 @@ After updating Mos, moving the app or upgrading macOS, the Mos entry may remain 
 
 ## Option 2: Reset via Terminal
 
+Quit Mos, then run:
+
 ```bash
-# Clears Mos from the Accessibility permission list
+# Clears Mos from Accessibility, PostEvent, and ListenEvent TCC records
 tccutil reset Accessibility com.caldis.Mos
+tccutil reset PostEvent com.caldis.Mos
+tccutil reset ListenEvent com.caldis.Mos
 ```
 
-After the reset, relaunch Mos and follow the authorization prompts.
+On macOS 27.3 and later, an outdated record from an earlier build can keep the event tap denied even when System Settings shows Mos enabled. Resetting all three services clears the stale record before you relaunch Mos and grant access again.
 
 Further leads: conflicting software in [Compatibility](/kb/en/faq/compatibility/), [AI-Assisted Diagnostics](/kb/en/troubleshooting/ai-diagnostics/), and the [issue tracker](https://github.com/Caldis/Mos/issues).

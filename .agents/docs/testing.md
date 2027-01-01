@@ -24,6 +24,7 @@ xcodebuild -scheme Debug -destination 'platform=macOS' test -only-testing:MosTes
 | ButtonCore / Shortcut / InputEvent / 分应用策略 | `scripts/qa/check-hotkey-pipeline.sh --tier1-only`（含 `HotkeyPipelineRegressionTests` 21 场景矩阵）与 `scripts/qa/lint-hotkey-boundary.sh` | 收尾提交前跑 `scripts/qa/check-hotkey-pipeline.sh --auto`（触发 Tier 2 真实切片 `-O` 预算与可视化报告），必要时人工验证 |
 | Logi / HID | `scripts/qa/check-hotkey-pipeline.sh --auto`，`scripts/qa/lint-logi-boundary.sh`，相关 `MosTests/Logi*` 测试 | `scripts/qa/check-hil-bench.sh --auto`（已接 ESP32 自动闭环，无硬件自动跳过不阻拦），真实设备测试 |
 | ESP32-S3 HIL 台架 (`hardware/hid-bench/`) | `scripts/qa/check-hil-bench.sh --force`（主机协议/显示/LED 单测 + 在位 ESP32 闭环） | 有屏设备回读目检 `.harness/*_running.png` / `*_pass.png`，无屏 Zero 核对 LED 状态跃迁 |
+| UI / Storyboard 交互与布局 | `scripts/qa/render-ui.sh --audit-only`（含 `lint-storyboard.py` 静态检查 + `UIInteractionAuditTests` 20 场景零 PNG 交互可达性审计） | 涉及视觉/布局调整时跑完整 `scripts/qa/render-ui.sh` 并目检深浅色 PNG |
 | 本地化 / UI 文案 | 检查 `LOCALIZATION.md`，确认 `.xcstrings` 同步 | 长文本、Dark Mode、macOS 10.13 fallback 人工验证 |
 | 准备发布 / appcast 更新 | `release-preparation` skill 内的验证步骤 | GitHub draft 与 appcast URL 对齐 |
 
@@ -145,6 +146,7 @@ LOGI_REAL_DEVICE=1 xcodebuild -scheme Debug -testPlan DebugWithDevice -destinati
 
 - **统一门禁入口（社区零阻拦）**：`scripts/qa/check-hil-bench.sh --auto`（或 `--force` / `--probe` / `--require-hardware`）。检测到在位 ESP32-S3 台架时自动对全部已连接设备运行主机单测与非侵入式真机闭环；未连接硬件（如社区贡献者或 CI）时退出码为 0 并打印降级提示与 agent 汇报要求，不阻拦任何 PR 或本地开发。
 - **双设备同步支持（有屏 + 无屏）**：支持同时插入 Waveshare 1.85C V2（`waveshare_360`，可选 360x360 零 LVGL 进度仪表 UI，支持 `?dump` 截图验收）与 Waveshare ESP32-S3-Zero（`waveshare_zero`，纯无屏，通过 GPIO21 板载 WS2812 RGB LED 展示测试状态：待机绿、未挂载黄、测试中 2 秒呼吸蓝、故障/失败红、异常注入双闪琥珀），两台设备共享固定 `0x046D:0xBEE2` 并通过 USB 出厂 MAC 序列号（`--serial`）精确隔离。
+- **复合 BLE 形态与 `DeviceUsagePairs` 校验**：固件提供 `ble_logi_kbd`（`0x046D:0xBEE4`，顶层集合 `[Keyboard 0x01/0x06, Mouse 0x01/0x02, Vendor 0xFF43/0x0202]`）以覆盖 M720 / MX Master 3 等 Keyboard 主用途 BLE 鼠标；`macos_hid_observer.swift` 输出真实 IOKit `deviceUsagePairs` 与 `hasMouseCollection`，并按与 Mos 相同的规则挂接 BLE 复合鼠标接口。
 - **隔离构建与刷机**：`hardware/hid-bench/scripts/bench-flash.py --target screen|zero|all` 使用独立构建目录（`build-screen` / `build-zero`）防止 GPIO21 冲突（1.85C 为 ST77916 CS，S3-Zero 为 WS2812 LED）。
 - **可选高侵入项**：多 PID 切换（`MOS_HIL_ALLOW_REENUM=1`，建议 macOS 允许配件连接设为“始终”）与桌面光标/滚轮注入（`MOS_HIL_ALLOW_DESKTOP=1`）默认关闭，仅在维护者显式开启时运行。
 

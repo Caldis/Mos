@@ -42,6 +42,7 @@
 ## ESP32-S3 HIL 台架
 
 - 仪表 UI（`hardware/hid-bench/main/status_display.c`）与板载 RGB LED（`status_led.c`）保持严格可选依赖，固件核心完全无屏可运行；有屏设备变更显示布局或进度仪表后必须回读真机 `?dump` PNG（`*_running.png` / `*_pass.png`）并目检确认无重叠无裁切。
+- 固件包含 `ble_logi_kbd`（`0x046D:0xBEE4`，顶层集合顺序 `[Keyboard 0x01/0x06, Mouse 0x01/0x02, Vendor 0xFF43/0x0202]`）以覆盖 M720 / MX Master 3 等 Keyboard 主用途复合 BLE 鼠标；`macos_hid_observer.swift` 同步读取 `kIOHIDDeviceUsagePairsKey` 并校验 `hasMouseCollection`；`scripts/qa/check-hil-bench.sh` 在板卡切至 BLE profile（USB-Serial-JTAG）时也会经 `hardware.local.json` 回退探测在位设备。
 - 涉及 `Mos/Logi/`、`Mos/ButtonCore/`、`Mos/InputEvent/`、`Mos/Integration/`、`Mos/ScrollCore/` 或 `hardware/hid-bench/` 时运行 `scripts/qa/check-hil-bench.sh --auto`；无硬件环境自动零阻拦跳过，agent 须在验证报告中据实标明已跳过硬件 HIL，不可虚报覆盖。
 
 ## UI 与本地化
@@ -50,14 +51,15 @@
 - `Mos/Localizable.xcstrings` 和 `Mos/mul.lproj/Main.xcstrings` 保持分离。
 - 不重命名已被代码、持久化或 Interface Builder 使用的 key。
 - UI 改动检查长文本、Light/Dark Mode、Auto Layout 和 macOS 10.13 fallback。
-- **UI 布局改动(storyboard 或纯代码视图)必须跑 `scripts/qa/render-ui.sh`**
-  (= `MosTests/UILayoutSmokeTests`):全子树无约束歧义、无坍缩文本、高度区间
-  断言,并产出双外观渲染 PNG。仅构建通过不算验证,必须逐张目检 PNG;
-  改动涉及的界面未被该测试覆盖时,先补一个渲染用例再改布局。
-- AppKit 布局已踩坑备忘:NSBox 不要直接替换 `contentView`(高度坍缩、
-  内容叠压),应向默认 contentView 加子视图并用约束撑开;
-  `NSBitmapImageRep.draw(in:)` 默认 copy 语义,垫底色合成必须显式
-  `.sourceOver`;`NSImage.lockFocus` 在无头测试环境丢弃绘制。
+- **双层 UI 可达性与 Storyboard 完整性门禁**：
+  1. 静态检查（~90ms，已接入 `scripts/qa/lint-agents.sh` Linux CI）：`scripts/qa/lint-storyboard.py` 校验全部 `.storyboard`/`.xib` 的 `customClass` 存在性、`@IBAction` selector 与 `@IBOutlet` 声明，并强制要求以 `<customView customClass="X">` 挂载的 `NSControl` 子类显式维护 `isEnabled` 存储并同步 `super.isEnabled`。
+  2. 运行期零 PNG 交互审计（~0.4s，已接入 macOS CI）：`scripts/qa/render-ui.sh --audit-only` 运行 `MosTests/UIInteractionAuditTests`，递归校验 20 个真实场景（全部偏好设置分页、应用程序空态/有数据/选中/删除状态机、按键全局与分应用弹窗、CLI 面板、Donate、Welcome 26.0/27.3+）的约束无歧义、文本无坍缩、可见控件 `isEnabled` 一致性、真实响应链/菜单/手势/回调连线、AppKit `hitTest` 无遮挡以及真实点击派发；迭代期零 PNG 渲染与零多模态 token 开销。
+- **UI 布局改动(storyboard 或纯代码视图)收尾前跑完整 `scripts/qa/render-ui.sh`**
+  （静态检查 + `UIInteractionAuditTests` + `UILayoutSmokeTests`）并逐张目检双外观渲染 PNG；改动涉及的界面未被覆盖时，先补用例再改布局。
+- AppKit 布局与交互已踩坑备忘：
+  - `<customView customClass="X">` 解码 `NSControl` 子类时 `cell == nil`，默认 `NSControl.isEnabled` 恒为 `false`，必须在子类显式覆盖 `isEnabled` 存储并同步 `super.isEnabled`。
+  - 连续回调滑块（`NSSlider.isContinuous = true`）在 `.leftMouseDragged` 期间以 60–120 Hz 触发：UI 数值实时更新，但 `Options` 写入需节流（如 120ms 合并）并在松手、切换目标或 `viewWillDisappear` 时立即刷盘，避免高频 `UserDefaults` / `JSONEncoder` 写入风暴。
+  - `NSBox` 不要直接替换 `contentView`（高度坍缩、内容叠压），应向默认 `contentView` 加子视图并用约束撑开；`NSBitmapImageRep.draw(in:)` 默认 copy 语义，垫底色合成必须显式 `.sourceOver`；`NSImage.lockFocus` 在无头测试环境丢弃绘制。
 
 ## CLI 同构
 

@@ -41,3 +41,5 @@ website/.source
 website/.kb-drafts
 # Mos Debug 本地签名覆盖 (见 Config/MosDebug.xcconfig)
 /Config/MosDebug.local.xcconfig
+# esp-harness 跨 worktree 共享硬件锁目录
+/.harness
