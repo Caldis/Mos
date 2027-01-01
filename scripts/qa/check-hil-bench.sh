@@ -127,10 +127,52 @@ detect_usb_bench_count() {
   echo "0"
 }
 
+detect_macos_restricted_usb_ports() {
+  if [[ "${MOS_HIL_SIMULATE_NO_HARDWARE:-0}" == "1" || "$(uname -s)" != "Darwin" ]]; then
+    return 0
+  fi
+  # Detect macOS USB-C ports that are physically connected (power/CC active) but have USB2/USB3
+  # data transports disabled by "Allow accessories to connect" or left inactive after wake.
+  ioreg -r -c IOPort -l -w 0 2>/dev/null | python3 -c '
+import re, sys
+text = sys.stdin.read()
+blocks = re.split(r"(?=\+-o Port-USB-C@\d+)", text)
+warnings = []
+for blk in blocks:
+    m = re.match(r"\+-o (Port-USB-C@\d+)", blk)
+    if not m:
+        continue
+    port = m.group(1)
+    if "\"ConnectionActive\" = Yes" not in blk:
+        continue
+    if "\"TransportsProvisioned\" = (\"CC\",\"USB3\",\"USB2\")" not in blk and "IOPortTransportStateUSB2" not in blk:
+        continue
+    if "\"TransportsActive\" = (\"CC\")" not in blk:
+        continue
+    auth = "Unauthorized" if "\"AuthorizationStatusDescription\" = \"Unauthorized\"" in blk else "USB2/USB3 Inactive"
+    prof_m = re.search(r"\"TRM_ProfileDescription\" = \"([^\"]+)\"", blk)
+    prof = prof_m.group(1) if prof_m else "unknown"
+    warnings.append(f"{port} ({auth}, policy={prof})")
+if warnings:
+    print("; ".join(warnings))
+' 2>/dev/null || true
+}
+
 print_no_hardware_advisory() {
   local reason="$1"
+  local restricted
+  restricted="$(detect_macos_restricted_usb_ports)"
   cat <<EOF
 [check-hil-bench] SKIP: $reason
+EOF
+  if [[ -n "$restricted" ]]; then
+    cat <<EOF
+[check-hil-bench] WARNING: macOS USB-C port(s) physically connected with USB data inactive: $restricted
+  - Power (CC) is active so ESP32 LEDs/screens stay on, but macOS cut USB2/USB3 data enumeration.
+  - Set System Settings > Privacy & Security > Allow accessories to connect -> Always, then unplug and replug the USB-C cable directly at the Mac port.
+EOF
+  fi
+  cat <<EOF
 [check-hil-bench] Community / no-hardware notice:
   - Physical ESP32-S3 HIL hardware is strictly OPTIONAL and does NOT block builds, tests, or community PRs.
   - Fallback verification without ESP32 hardware:

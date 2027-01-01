@@ -62,6 +62,27 @@ static bool active_transport_mounted(void *ctx)
     return bench_profile_is_usb(p) ? usb_hid_transport_is_mounted() : ble_hid_transport_is_connected();
 }
 
+static bool active_transport_suspended(void)
+{
+    bench_profile_t p = (bench_profile_t)s_cfg.profile;
+    return bench_profile_is_usb(p) ? usb_hid_transport_is_suspended() : false;
+}
+
+static void maybe_finish_boot_phase(bool up, uint64_t now_ms)
+{
+    /* Exit BOOT as soon as host link comes up, or after 1.5s grace so an unmounted /
+     * USB-suspended / macOS-unauthorized board transitions into visible yellow link-down alert. */
+    if (!up && now_ms < 1500ull) {
+        return;
+    }
+    portENTER_CRITICAL(&s_state_lock);
+    if (s_bench_state.phase == BENCH_PHASE_BOOT) {
+        bench_state_set(&s_bench_state, BENCH_PHASE_IDLE, 0, 0, up ? "READY" : "WAITING");
+        s_state_seq++;
+    }
+    portEXIT_CRITICAL(&s_state_lock);
+}
+
 static bool active_transport_send_mouse(
     void *ctx,
     uint8_t buttons,
@@ -164,6 +185,7 @@ static void build_display_model(
     status_display_model_t *model,
     const bench_test_state_t *st,
     bool up,
+    bool suspended,
     uint32_t hid_reports,
     uint32_t hidpp_rx)
 {
@@ -178,7 +200,7 @@ static void build_display_model(
         sizeof(model->header),
         "%s %s",
         bench_profile_short_label(p),
-        up ? "OK" : "WAIT");
+        up ? "OK" : (suspended ? "SUSP" : "WAIT"));
 
     switch (model->phase) {
     case BENCH_PHASE_RUNNING:
@@ -195,7 +217,9 @@ static void build_display_model(
         }
         break;
     case BENCH_PHASE_PASS:
-        if (st->total > 0u) {
+        if (!up) {
+            snprintf(model->status, sizeof(model->status), "%s", suspended ? "USB SUSPENDED" : "WAITING LINK");
+        } else if (st->total > 0u) {
             snprintf(model->status, sizeof(model->status), "PASS %u/%u", (unsigned)st->total, (unsigned)st->total);
         } else {
             snprintf(model->status, sizeof(model->status), "PASS 100%%");
@@ -216,7 +240,7 @@ static void build_display_model(
         break;
     case BENCH_PHASE_IDLE:
     default:
-        snprintf(model->status, sizeof(model->status), "%s", up ? "IDLE READY" : "WAITING");
+        snprintf(model->status, sizeof(model->status), "%s", up ? "IDLE READY" : (suspended ? "USB SUSPENDED" : "WAITING LINK"));
         break;
     }
 
@@ -236,6 +260,7 @@ static void display_task(void *arg)
     (void)arg;
     status_display_model_t model;
     bool prev_up = false;
+    bool prev_susp = false;
     uint32_t prev_reports = 0;
     uint32_t prev_hidpp = 0;
     uint32_t prev_seq = 0xFFFFFFFFu;
@@ -244,22 +269,18 @@ static void display_task(void *arg)
 
     while (1) {
         bool up = active_transport_mounted(NULL);
-        if (up) {
-            portENTER_CRITICAL(&s_state_lock);
-            if (s_bench_state.phase == BENCH_PHASE_BOOT) {
-                bench_state_set(&s_bench_state, BENCH_PHASE_IDLE, 0, 0, "READY");
-                s_state_seq++;
-            }
-            portEXIT_CRITICAL(&s_state_lock);
-        }
+        bool susp = active_transport_suspended();
+        uint64_t now_ms = (uint64_t)(esp_timer_get_time() / 1000LL);
+        maybe_finish_boot_phase(up, now_ms);
         harness_hid_stats_t hst;
         harness_hid_get_stats(&hst);
         bool quirk = has_active_quirk();
         uint32_t seq = s_state_seq;
-        if (s_display_dirty || up != prev_up || hst.reports_sent != prev_reports ||
+        if (s_display_dirty || up != prev_up || susp != prev_susp || hst.reports_sent != prev_reports ||
             s_logi.rx_count != prev_hidpp || seq != prev_seq || quirk != prev_quirk) {
             s_display_dirty = false;
             prev_up = up;
+            prev_susp = susp;
             prev_reports = hst.reports_sent;
             prev_hidpp = s_logi.rx_count;
             prev_seq = seq;
@@ -267,7 +288,7 @@ static void display_task(void *arg)
 
             bench_test_state_t snap;
             bench_state_snapshot(&snap);
-            build_display_model(&model, &snap, up, hst.reports_sent, s_logi.rx_count);
+            build_display_model(&model, &snap, up, susp, hst.reports_sent, s_logi.rx_count);
             status_display_render(&model);
         }
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -280,16 +301,11 @@ static void led_task(void *arg)
     (void)arg;
     while (1) {
         bool up = active_transport_mounted(NULL);
-        bench_test_state_t snap;
-        portENTER_CRITICAL(&s_state_lock);
-        if (up && s_bench_state.phase == BENCH_PHASE_BOOT) {
-            bench_state_set(&s_bench_state, BENCH_PHASE_IDLE, 0, 0, "READY");
-            s_state_seq++;
-        }
-        snap = s_bench_state;
-        portEXIT_CRITICAL(&s_state_lock);
-
         uint64_t now_ms = (uint64_t)(esp_timer_get_time() / 1000LL);
+        maybe_finish_boot_phase(up, now_ms);
+        bench_test_state_t snap;
+        bench_state_snapshot(&snap);
+
         status_led_update(snap.phase, up, has_active_quirk(), now_ms);
         vTaskDelay(pdMS_TO_TICKS(20));
     }
@@ -308,7 +324,7 @@ static int cmd_app_info(const console_args_t *args)
     console_reply_ok(
         "{\"app\":\"mos-hid-bench\",\"version\":\"0.2.0\",\"profile\":\"%s\","
         "\"transport\":\"%s\",\"vid\":\"0x%04X\",\"pid\":\"0x%04X\","
-        "\"mac\":\"%s\",\"mounted\":%s,\"display\":\"%ux%u\",\"ble_salt\":%u,"
+        "\"mac\":\"%s\",\"mounted\":%s,\"suspended\":%s,\"display\":\"%ux%u\",\"ble_salt\":%u,"
         "\"phase\":\"%s\",\"step\":%u,\"total\":%u,\"pct\":%u,\"label\":\"%s\","
         "\"led\":%s,\"led_state\":\"%s\",\"led_rgb\":\"0x%06lX\"}",
         bench_profile_name(p),
@@ -317,6 +333,7 @@ static int cmd_app_info(const console_args_t *args)
         (unsigned)bench_profile_effective_pid(&s_cfg),
         s_mac_str,
         active_transport_mounted(NULL) ? "true" : "false",
+        active_transport_suspended() ? "true" : "false",
         (unsigned)dw,
         (unsigned)dh,
         (unsigned)s_cfg.ble_addr_salt,
@@ -340,7 +357,7 @@ static int cmd_bench(const console_args_t *args)
         bench_state_snapshot(&st);
         console_reply_ok(
             "{\"phase\":\"%s\",\"step\":%u,\"total\":%u,\"pct\":%u,\"label\":\"%s\","
-            "\"mounted\":%s,\"display_available\":%s,\"display\":\"%ux%u\","
+            "\"mounted\":%s,\"suspended\":%s,\"display_available\":%s,\"display\":\"%ux%u\","
             "\"led_available\":%s,\"led_state\":\"%s\",\"led_rgb\":\"0x%06lX\","
             "\"led_transitions\":%lu,\"led_breathe_levels\":%u}",
             bench_phase_name(st.phase),
@@ -349,6 +366,7 @@ static int cmd_bench(const console_args_t *args)
             (unsigned)bench_state_progress_pct(&st),
             st.label,
             active_transport_mounted(NULL) ? "true" : "false",
+            active_transport_suspended() ? "true" : "false",
             status_display_is_available() ? "true" : "false",
             (unsigned)dw,
             (unsigned)dh,

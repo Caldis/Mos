@@ -10,9 +10,9 @@ Headless-first ESP32-S3 hardware-in-the-loop (HIL) mouse and Logitech HID++ 2.0 
 - Unified test progress state machine (`main/bench_state.c`, `bench state <phase> [step total] [label]`) mirrored to serial telemetry (`?app`, `bench status`), optional screen UI, and optional onboard RGB LED.
 - Optional zero-LVGL centered progress dashboard (`main/status_display.c`): auto-scales a 5-band layout (profile/link, phase + step ratio, pixel progress bar, active test step label, live HID/HID++ counters) across any resolution (`360x360`, `466x466`, `240x320`, `128x128`) with DMA-synchronized strip flushes and `?dump` (`esp-harness-fb`) visual verification. Compiles out completely under `CONFIG_HID_BENCH_DISPLAY_NONE=y`.
 - Optional onboard WS2812 RGB status LED (`main/status_led.c`, zero managed components, native ESP-IDF RMT TX 10 MHz bytes encoder): enabled on `Waveshare ESP32-S3-Zero` (GPIO21, RGB byte order per Waveshare FAQ) and disabled (`-1`) on `Waveshare 1.85C` where GPIO21 is ST77916 QSPI CS. Desk-safe brightness (`<= 16/255`) aligned with local `esp32-vehicle-dashboard` `bridge_led` conventions:
-  - `boot`: solid blue `(0, 0, 12)`
-  - `waiting` (unmounted): solid yellow `(10, 10, 0)`
-  - `ready` / `pass`: solid green `(0, 14, 0)`
+  - `boot`: solid blue `(0, 0, 12)` (auto-exits after 1.5s if host link stays down)
+  - `waiting` (unmounted / USB suspended / macOS-unauthorized / BLE disconnected): 1 Hz slow-blinking yellow `(10, 10, 0)` (overrides stale `idle` and `pass`)
+  - `ready` / `pass` (host link active): solid green `(0, 14, 0)`
   - `running`: 2s smoothstep breathing blue `(0, 0, 0..12)`
   - `warn` (quirk / fault-injection): double-flash amber `(16, 6, 0)`
   - `fail`: solid red `(16, 0, 0)`

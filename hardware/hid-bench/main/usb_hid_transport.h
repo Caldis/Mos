@@ -24,6 +24,7 @@ bool usb_hid_transport_init(
     usb_hid_mount_cb_t on_mount_change);
 
 bool usb_hid_transport_is_mounted(void);
+bool usb_hid_transport_is_suspended(void);
 bool usb_hid_transport_send_mouse(uint8_t buttons, int16_t dx, int16_t dy, int16_t wheel, int16_t pan);
 bool usb_hid_transport_send_logi_report(const uint8_t *report, size_t len);
 

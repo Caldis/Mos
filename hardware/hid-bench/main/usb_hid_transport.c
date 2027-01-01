@@ -192,6 +192,7 @@ static bench_profile_t s_profile = BENCH_PROFILE_USB_BOLT;
 static usb_hid_rx_cb_t s_rx_cb = NULL;
 static usb_hid_mount_cb_t s_mount_cb = NULL;
 static volatile bool s_mounted = false;
+static volatile bool s_suspended = false;
 static volatile bool s_usb_installed = false;
 static volatile bool s_shutting_down = false;
 
@@ -402,14 +403,30 @@ static void on_tinyusb_event(tinyusb_event_t *event, void *arg)
     }
     if (event->id == TINYUSB_EVENT_ATTACHED) {
         s_mounted = true;
+        s_suspended = false;
         if (s_mount_cb) {
             s_mount_cb(true);
         }
     } else if (event->id == TINYUSB_EVENT_DETACHED) {
         s_mounted = false;
+        s_suspended = false;
         if (s_mount_cb) {
             s_mount_cb(false);
         }
+#ifdef CONFIG_TINYUSB_SUSPEND_CALLBACK
+    } else if (event->id == TINYUSB_EVENT_SUSPENDED) {
+        s_suspended = true;
+        if (s_mount_cb) {
+            s_mount_cb(false);
+        }
+#endif
+#ifdef CONFIG_TINYUSB_RESUME_CALLBACK
+    } else if (event->id == TINYUSB_EVENT_RESUMED) {
+        s_suspended = false;
+        if (s_mount_cb) {
+            s_mount_cb(s_mounted || tud_mounted());
+        }
+#endif
     }
 }
 
@@ -496,9 +513,20 @@ bool usb_hid_transport_init(
     return true;
 }
 
+bool usb_hid_transport_is_suspended(void)
+{
+    if (s_shutting_down || !s_usb_installed) {
+        return false;
+    }
+    return s_suspended || tud_suspended();
+}
+
 bool usb_hid_transport_is_mounted(void)
 {
     if (s_shutting_down || !s_usb_installed) {
+        return false;
+    }
+    if (s_suspended || tud_suspended()) {
         return false;
     }
     return s_mounted || tud_mounted();

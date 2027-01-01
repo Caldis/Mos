@@ -43,9 +43,6 @@ void status_led_compute_rgb(
     } else if (phase == BENCH_PHASE_RUNNING) {
         r = 0u; g = 0u; b = status_led_breathe_level(elapsed_ms, 2000u, 12u); /* 2s smoothstep blue */
         name = "running";
-    } else if (phase == BENCH_PHASE_PASS) {
-        r = 0u; g = 14u; b = 0u; /* Solid green */
-        name = "pass";
     } else if (phase == BENCH_PHASE_WARN || quirk_active) {
         uint8_t sub = (uint8_t)((elapsed_ms / 250ull) % 4ull);
         if (sub == 0u || sub == 2u) {
@@ -53,11 +50,17 @@ void status_led_compute_rgb(
         }
         name = "warn";
     } else if (phase == BENCH_PHASE_BOOT) {
-        r = 0u; g = 0u; b = 12u; /* Solid blue */
+        r = 0u; g = 0u; b = 12u; /* Solid blue during initial boot grace */
         name = "boot";
     } else if (!link_up) {
-        r = 10u; g = 10u; b = 0u; /* Solid yellow */
+        /* 1 Hz slow-blinking yellow: powered but host link down / USB suspended / unauthorized / BLE disconnected. */
+        if (((elapsed_ms / 500ull) % 2ull) == 0u) {
+            r = 10u; g = 10u; b = 0u;
+        }
         name = "waiting";
+    } else if (phase == BENCH_PHASE_PASS) {
+        r = 0u; g = 14u; b = 0u; /* Solid green */
+        name = "pass";
     } else {
         r = 0u; g = 14u; b = 0u; /* Solid green (mounted & ready) */
         name = "ready";

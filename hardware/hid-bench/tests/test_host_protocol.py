@@ -259,6 +259,13 @@ int main(void) {
 
     status_led_compute_rgb(BENCH_PHASE_IDLE, false, false, 0, rgb, &name);
     if (rgb[0] != 10 || rgb[1] != 10 || rgb[2] != 0 || strcmp(name, "waiting") != 0) return 21;
+    status_led_compute_rgb(BENCH_PHASE_IDLE, false, false, 500, rgb, &name);
+    if (rgb[0] != 0 || rgb[1] != 0 || rgb[2] != 0 || strcmp(name, "waiting") != 0) return 28;
+    /* Link drop / USB suspend overrides stale PASS so the board visibly blinks yellow instead of staying green. */
+    status_led_compute_rgb(BENCH_PHASE_PASS, false, false, 0, rgb, &name);
+    if (rgb[0] != 10 || rgb[1] != 10 || rgb[2] != 0 || strcmp(name, "waiting") != 0) return 29;
+    status_led_compute_rgb(BENCH_PHASE_PASS, false, false, 500, rgb, &name);
+    if (rgb[0] != 0 || rgb[1] != 0 || rgb[2] != 0 || strcmp(name, "waiting") != 0) return 30;
 
     status_led_compute_rgb(BENCH_PHASE_IDLE, true, false, 0, rgb, &name);
     if (rgb[0] != 0 || rgb[1] != 14 || rgb[2] != 0 || strcmp(name, "ready") != 0) return 22;
