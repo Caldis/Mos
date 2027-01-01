@@ -491,8 +491,7 @@ class LogiDeviceSession {
     }
 
     deinit {
-        if deviceOpened, let hidDevice { IOHIDDeviceClose(hidDevice, IOOptionBits(kIOHIDOptionsTypeNone)) }
-        reportBufferPtr?.deallocate()
+        releaseHIDResources()
     }
 
     #if DEBUG
@@ -1250,12 +1249,33 @@ class LogiDeviceSession {
 
     private func setupInputReportCallback() {
         guard let hidDevice else { return }
-        reportBufferPtr = .allocate(capacity: Self.reportBufferSize)
-        reportBufferPtr!.initialize(repeating: 0, count: Self.reportBufferSize)
+        releaseInputReportCallbackAndBuffer()
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: Self.reportBufferSize)
+        buffer.initialize(repeating: 0, count: Self.reportBufferSize)
+        reportBufferPtr = buffer
         let context = Unmanaged.passUnretained(self).toOpaque()
         IOHIDDeviceRegisterInputReportCallback(
-            hidDevice, reportBufferPtr!, Self.reportBufferSize, Self.inputReportCallback, context
+            hidDevice, buffer, Self.reportBufferSize, Self.inputReportCallback, context
         )
+    }
+
+    /// 先向 IOKit 注销输入报告回调再释放原始缓冲区，避免释放后回调悬垂与重复注册泄漏
+    private func releaseInputReportCallbackAndBuffer() {
+        guard let buffer = reportBufferPtr else { return }
+        if let hidDevice {
+            IOHIDDeviceRegisterInputReportCallback(hidDevice, buffer, Self.reportBufferSize, nil, nil)
+        }
+        buffer.deallocate()
+        reportBufferPtr = nil
+    }
+
+    /// 幂等释放底层 HID 回调、缓冲区与设备句柄 (teardown 与 deinit 复用)
+    private func releaseHIDResources() {
+        releaseInputReportCallbackAndBuffer()
+        if deviceOpened, let hidDevice {
+            IOHIDDeviceClose(hidDevice, IOOptionBits(kIOHIDOptionsTypeNone))
+            deviceOpened = false
+        }
     }
 
     func teardown() {
@@ -1302,6 +1322,8 @@ class LogiDeviceSession {
         // timer 已清零, 此时 isActivityInProgress 只剩 discoveryInFlight 一个分量;
         // 走 setter 让 Manager 重算聚合 busy, 防止 session 销毁后 UI spinner 卡住.
         setDiscoveryInFlight(false)
+        // 所有 undivert 报告已发送完毕，立即注销 HID 回调并关闭设备，不依赖 deinit 延迟释放
+        releaseHIDResources()
     }
 
     // MARK: - Input Report Callback

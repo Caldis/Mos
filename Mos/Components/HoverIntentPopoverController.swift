@@ -119,6 +119,10 @@ final class HoverIntentPopoverController: NSObject, NSPopoverDelegate {
         super.init()
     }
 
+    deinit {
+        cleanup(notify: false)
+    }
+
     func show(
         _ popover: NSPopover,
         relativeTo rect: NSRect,
@@ -280,6 +284,14 @@ final class HoverIntentPopoverController: NSObject, NSPopoverDelegate {
 extension HoverIntentPopoverController {
     var testingHasPopover: Bool {
         return popover != nil
+    }
+
+    var testingHasActiveMonitorsOrTimer: Bool {
+        return localMonitor != nil || globalMonitor != nil || evaluationTimer != nil
+    }
+
+    var testingEvaluationTimer: Timer? {
+        return evaluationTimer
     }
 
     func testingInstallPopover(_ popover: NSPopover) {

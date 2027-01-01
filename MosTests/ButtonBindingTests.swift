@@ -79,6 +79,23 @@ final class ButtonBindingTests: XCTestCase {
         XCTAssertFalse(controller.testingHasPopover)
     }
 
+    func testHoverIntentPopoverControllerDeinit_invalidatesTimerAndCleansUpMonitors() {
+        var capturedTimer: Timer?
+
+        autoreleasepool {
+            let controller = HoverIntentPopoverController()
+            let popover = NSPopover()
+            controller.testingInstallPopover(popover)
+            controller.sourceMouseExited()
+
+            XCTAssertTrue(controller.testingHasActiveMonitorsOrTimer)
+            capturedTimer = controller.testingEvaluationTimer
+            XCTAssertEqual(capturedTimer?.isValid, true)
+        }
+
+        XCTAssertEqual(capturedTimer?.isValid, false, "Deallocating HoverIntentPopoverController without close() must invalidate its repeating timer")
+    }
+
     func testHoverIntentGeometryKeepsPointerInsideVerticalCorridor() {
         let source = NSRect(x: 100, y: 100, width: 28, height: 28)
         let popover = NSRect(x: 60, y: 170, width: 140, height: 90)

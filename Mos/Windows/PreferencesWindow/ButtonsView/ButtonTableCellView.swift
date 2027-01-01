@@ -26,7 +26,9 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
     private var conflictIconView: NSImageView?
     private var conflictTrackingArea: NSTrackingArea?
     private var conflictPopover: NSPopover?
+    private var didCreateConflictPopoverController = false
     private lazy var conflictPopoverController: HoverIntentPopoverController = {
+        didCreateConflictPopoverController = true
         let controller = HoverIntentPopoverController()
         controller.onDidClose = { [weak self] in
             self?.conflictPopover = nil
@@ -156,6 +158,9 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
     deinit {
         DistributedNotificationCenter.default().removeObserver(self, name: Self.appearanceChangedNotification, object: nil)
         unregisterConflictObservers()
+        if didCreateConflictPopoverController {
+            conflictPopoverController.close()
+        }
     }
 
     private func registerAppearanceObserver() {

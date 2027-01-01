@@ -30,6 +30,10 @@ internal class LogiSessionManager {
     private var sessions: [IOHIDDevice: LogiDeviceSession] = [:]
     private(set) var isActive = false
     private let deliveryModes = LogiButtonDeliveryModeStore()
+    #if DEBUG
+    internal var testingOpenHIDManager: ((IOHIDManager) -> IOReturn)?
+    internal var hasHIDManagerForTests: Bool { hidManager != nil }
+    #endif
 
     // MARK: - Lifecycle
 
@@ -57,9 +61,19 @@ internal class LogiSessionManager {
         // Schedule 到 main RunLoop (HID++ 事件低频, 避免线程同步)
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
 
-        let result = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        let result: IOReturn
+        #if DEBUG
+        if let testingOpenHIDManager {
+            result = testingOpenHIDManager(manager)
+        } else {
+            result = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        }
+        #else
+        result = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        #endif
         if result != kIOReturnSuccess {
             LogiDebugPanel.log("[LogitechHID] Failed to open IOHIDManager: \(String(format: "0x%08x", result))")
+            releaseHIDManager(manager, shouldClose: false)
             return
         }
 
@@ -78,14 +92,23 @@ internal class LogiSessionManager {
         sessions.removeAll()
 
         if let manager = hidManager {
-            IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-            IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+            releaseHIDManager(manager, shouldClose: true)
         }
-        hidManager = nil
         isActive = false
         // sessions 被清空后重算一次, 把 lastKnownBusy 归位并让 UI 同步关闭 spinner.
         recomputeAndNotifyActivityState()
         LogiDebugPanel.log("[LogitechHID] Stopped")
+    }
+
+    /// 统一清理 IOHIDManager 的回调注册、RunLoop 调度与句柄引用，避免打开失败或停止时残留 RunLoop source
+    private func releaseHIDManager(_ manager: IOHIDManager, shouldClose: Bool) {
+        IOHIDManagerRegisterDeviceMatchingCallback(manager, nil, nil)
+        IOHIDManagerRegisterDeviceRemovalCallback(manager, nil, nil)
+        if shouldClose {
+            IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        }
+        IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+        hidManager = nil
     }
 
     // MARK: - Device Callbacks (C function pointers)

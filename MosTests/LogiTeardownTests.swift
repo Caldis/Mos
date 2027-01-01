@@ -1,3 +1,4 @@
+import IOKit
 import XCTest
 @testable import Mos_Debug
 
@@ -263,5 +264,67 @@ final class LogiTeardownTests: XCTestCase {
         // Generic Desktop Pointer (0x0001) must still attach.
         XCTAssertTrue(LogiSessionManager.shouldAttachSession(usagePage: 0x0001, usage: 0x0001),
                       "Pointer (Generic Desktop) must still attach")
+    }
+
+    // MARK: - Resource & memory lifecycle regression tests (Ref #1114)
+
+    func testSessionManagerStartFailure_cleansUpHIDManagerAndAllowsRetry() {
+        let manager = LogiSessionManager()
+        var openAttempts = 0
+        manager.testingOpenHIDManager = { _ in
+            openAttempts += 1
+            return kIOReturnNotPermitted
+        }
+
+        manager.start()
+        XCTAssertEqual(openAttempts, 1)
+        XCTAssertFalse(manager.isActive)
+        XCTAssertFalse(manager.hasHIDManagerForTests, "Failed IOHIDManagerOpen must unschedule and clear hidManager")
+
+        manager.start()
+        XCTAssertEqual(openAttempts, 2)
+        XCTAssertFalse(manager.isActive)
+        XCTAssertFalse(manager.hasHIDManagerForTests, "Retrying after open failure must not leave a leaked hidManager")
+    }
+
+    func testLogiDebugPanelClose_releasesRetainedDeviceSessions() {
+        let panel = LogiDebugPanel()
+        weak var weakSession: LogiDeviceSession?
+
+        autoreleasepool {
+            let device = InputDevice(vendorId: 0x046D, productId: 0xB034, name: "MX Master 3S")
+            let session = LogiDeviceSession(
+                testingDeviceInfo: device,
+                connectionMode: .bleDirect
+            )
+            weakSession = session
+            panel.testingInstallDeviceSessions([session])
+            XCTAssertEqual(panel.testingRetainedSessionCount, 1)
+            panel.testingHandleWindowWillClose()
+        }
+
+        XCTAssertEqual(panel.testingRetainedSessionCount, 0)
+        XCTAssertNil(weakSession, "Closing LogiDebugPanel must release retained LogiDeviceSession instances")
+    }
+
+    func testBrailleSpinner_startsAndStopsOnDemandWithRefCounting() {
+        let spinner = BrailleSpinner.shared
+        XCTAssertFalse(spinner.isRunning, "BrailleSpinner must not keep an idle repeating timer before start()")
+
+        spinner.start()
+        XCTAssertTrue(spinner.isRunning)
+
+        spinner.start()
+        XCTAssertTrue(spinner.isRunning)
+
+        spinner.stop()
+        XCTAssertTrue(spinner.isRunning, "Nested start() calls must keep timer active until all clients stop()")
+
+        spinner.stop()
+        XCTAssertFalse(spinner.isRunning, "Last stop() must invalidate the repeating timer immediately")
+
+        // Extra stop() must remain a safe no-op.
+        spinner.stop()
+        XCTAssertFalse(spinner.isRunning)
     }
 }

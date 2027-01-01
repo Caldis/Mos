@@ -402,6 +402,8 @@ class LogiDebugPanel: NSObject {
     private var forceSensingStateObserver: NSObjectProtocol?
     private var auxiliaryFeaturesObserver: NSObjectProtocol?
     private var windowCloseObserver: NSObjectProtocol?
+    private var isObserving: Bool = false
+    private var isSpinnerActive: Bool = false
 
     // Header 文本基座 (不含 spinner 后缀); spinner tick 时与当前帧拼接.
     private var featuresHeaderBase: String = "FEATURES (0)"
@@ -659,7 +661,7 @@ class LogiDebugPanel: NSObject {
 
         windowCloseObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: panel, queue: .main
-        ) { [weak self] _ in self?.stopObserving() }
+        ) { [weak self] _ in self?.handleWindowWillClose() }
 
         return panel
     }
@@ -1975,6 +1977,7 @@ class LogiDebugPanel: NSObject {
         deviceNodes = sessions
             .filter { $0.connectionMode != .unsupported }
             .map { DeviceNode(session: $0) }
+        syncBrailleSpinnerState()
         outlineView?.reloadData()
         for node in deviceNodes where node.isReceiver {
             let sessionID = ObjectIdentifier(node.session)
@@ -2210,16 +2213,23 @@ class LogiDebugPanel: NSObject {
             object: nil, queue: .main
         ) { [weak self] _ in
             // Discovery 进/出 flight: 刷 header (spinner 显隐) + sidebar (slot 行 spinner).
+            self?.syncBrailleSpinnerState()
             self?.renderRightPanelHeaders()
             self?.refreshSidebar()
         }
         spinnerObserver = NotificationCenter.default.addObserver(
             forName: BrailleSpinner.didTickNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            // Spinner tick: 只在仍在 flight 时更新, 否则空跑浪费.
-            guard self?.currentSession?.debugDiscoveryInFlight == true else { return }
-            self?.renderRightPanelHeaders()
-            self?.refreshSpinningSlotRow()
+            // Spinner tick: 只在仍有会话处于 discovery flight 时刷新, 否则立即停表避免空转.
+            guard let self = self else { return }
+            guard self.deviceNodes.contains(where: { $0.session.debugDiscoveryInFlight }) else {
+                self.syncBrailleSpinnerState()
+                return
+            }
+            if self.currentSession?.debugDiscoveryInFlight == true {
+                self.renderRightPanelHeaders()
+            }
+            self.refreshSpinningSlotRow()
         }
         hapticStateObserver = NotificationCenter.default.addObserver(
             forName: LogiDeviceSession.hapticStateDidChangeNotification, object: nil, queue: .main
@@ -2295,9 +2305,59 @@ class LogiDebugPanel: NSObject {
                 self.featureTableView?.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             }
         }
+        isObserving = true
+        syncBrailleSpinnerState()
     }
 
+    private func handleWindowWillClose() {
+        stopObserving()
+        clearRetainedSessions()
+    }
+
+    /// 面板关闭时释放对 LogiDeviceSession 的强引用与未决写任务，避免已断开或 teardown 的会话滞留内存与 HID 句柄
+    private func clearRetainedSessions() {
+        scrollForceSendWork?.cancel()
+        scrollForceSendWork = nil
+        forceSensingSendWork?.cancel()
+        forceSensingSendWork = nil
+        deviceNodes.removeAll()
+        featureRows.removeAll()
+        controlRows.removeAll()
+        selectedFeatureId = nil
+        selectedControlCID = nil
+        outlineView?.reloadData()
+        featureTableView?.reloadData()
+        controlsTableView?.reloadData()
+    }
+
+    private func syncBrailleSpinnerState() {
+        let shouldSpin = isObserving && deviceNodes.contains { $0.session.debugDiscoveryInFlight }
+        guard shouldSpin != isSpinnerActive else { return }
+        isSpinnerActive = shouldSpin
+        if shouldSpin {
+            BrailleSpinner.shared.start()
+        } else {
+            BrailleSpinner.shared.stop()
+        }
+    }
+
+    #if DEBUG
+    internal func testingInstallDeviceSessions(_ sessions: [LogiDeviceSession]) {
+        deviceNodes = sessions.map { DeviceNode(session: $0) }
+    }
+
+    internal var testingRetainedSessionCount: Int {
+        return deviceNodes.count
+    }
+
+    internal func testingHandleWindowWillClose() {
+        handleWindowWillClose()
+    }
+    #endif
+
     private func stopObserving() {
+        isObserving = false
+        syncBrailleSpinnerState()
         if let o = logObserver { NotificationCenter.default.removeObserver(o); logObserver = nil }
         if let o = sessionObserver { NotificationCenter.default.removeObserver(o); sessionObserver = nil }
         if let o = reportingCompleteObserver {
