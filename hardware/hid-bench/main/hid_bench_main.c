@@ -324,7 +324,7 @@ static int cmd_app_info(const console_args_t *args)
     console_reply_ok(
         "{\"app\":\"mos-hid-bench\",\"version\":\"0.2.0\",\"profile\":\"%s\","
         "\"transport\":\"%s\",\"vid\":\"0x%04X\",\"pid\":\"0x%04X\","
-        "\"mac\":\"%s\",\"mounted\":%s,\"suspended\":%s,\"display\":\"%ux%u\",\"ble_salt\":%u,"
+        "\"mac\":\"%s\",\"ble_addr\":\"%s\",\"mounted\":%s,\"suspended\":%s,\"display\":\"%ux%u\",\"ble_salt\":%u,"
         "\"phase\":\"%s\",\"step\":%u,\"total\":%u,\"pct\":%u,\"label\":\"%s\","
         "\"led\":%s,\"led_state\":\"%s\",\"led_rgb\":\"0x%06lX\"}",
         bench_profile_name(p),
@@ -332,6 +332,7 @@ static int cmd_app_info(const console_args_t *args)
         (unsigned)bench_profile_vendor_id(p),
         (unsigned)bench_profile_effective_pid(&s_cfg),
         s_mac_str,
+        bench_profile_is_ble(p) ? ble_hid_transport_get_addr_str() : "",
         active_transport_mounted(NULL) ? "true" : "false",
         active_transport_suspended() ? "true" : "false",
         (unsigned)dw,

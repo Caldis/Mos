@@ -103,6 +103,24 @@ int main(void) {
     if (bench_profile_vendor_id(p) != 0x046Du || bench_profile_default_pid(p) != 0xBEE4u) return 6;
     if (!bench_profile_parse("m720", &p) || p != BENCH_PROFILE_BLE_LOGI_KBD) return 7;
 
+    /* 1b. Deterministic chip-unique per-profile BLE Static Random Address derivation */
+    const uint8_t mac_a[6] = {0xD4, 0x05, 0x92, 0x40, 0xA5, 0x70};
+    const uint8_t mac_b[6] = {0xB8, 0x1F, 0x3F, 0xCF, 0x86, 0xF4};
+    uint8_t addr_logi[6], addr_kbd[6], addr_kbd2[6], addr_salt1[6], addr_board_b[6];
+    bench_ble_derive_static_addr(mac_a, BENCH_PROFILE_BLE_LOGI, 0, addr_logi);
+    bench_ble_derive_static_addr(mac_a, BENCH_PROFILE_BLE_LOGI_KBD, 0, addr_kbd);
+    bench_ble_derive_static_addr(mac_a, BENCH_PROFILE_BLE_LOGI_KBD, 0, addr_kbd2);
+    bench_ble_derive_static_addr(mac_a, BENCH_PROFILE_BLE_LOGI_KBD, 1, addr_salt1);
+    bench_ble_derive_static_addr(mac_b, BENCH_PROFILE_BLE_LOGI_KBD, 0, addr_board_b);
+    if ((addr_logi[5] & 0xC0u) != 0xC0u || (addr_kbd[5] & 0xC0u) != 0xC0u) return 41;
+    if (memcmp(addr_kbd, addr_kbd2, 6) != 0) return 42;
+    if (memcmp(addr_logi, addr_kbd, 6) == 0) return 43;
+    if (memcmp(addr_kbd, addr_salt1, 6) == 0) return 44;
+    if (memcmp(addr_kbd, addr_board_b, 6) == 0) return 45;
+    char addr_str[20];
+    bench_ble_format_addr_le(addr_kbd, addr_str, sizeof(addr_str));
+    if (strlen(addr_str) != 17 || addr_str[2] != ':' || addr_str[14] != ':') return 46;
+
     /* 2. Receiver mode handshake + 0xB5 + IRoot + REPROG + DPI + SmartShift */
     logi_hidpp_state_t st;
     logi_hidpp_init(&st, LOGI_MODE_RECEIVER);

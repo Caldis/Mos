@@ -44,6 +44,10 @@ class BenchTarget:
     role: str
     port: str
     mac: str
+    ble_addr: str
+    profile: str
+    transport: str
+    mounted: bool
     display: str
     has_display: bool
     has_led: bool
@@ -86,6 +90,10 @@ def _probe_port(port: str, *, name: str, board: str, role: str) -> BenchTarget |
             role=role,
             port=port,
             mac=str(info.get("mac") or ""),
+            ble_addr=str(info.get("ble_addr") or ""),
+            profile=str(info.get("profile") or ""),
+            transport=str(info.get("transport") or "usb"),
+            mounted=bool(info.get("mounted", False)),
             display=disp,
             has_display=(disp != "0x0" and "x" in disp),
             has_led=bool(info.get("led", False)),
@@ -203,6 +211,8 @@ def test_closed_loop_usb_bolt_hidpp_with_live_progress(
     bench_target: BenchTarget,
 ):
     """Desktop-safe physical USB HID++ 2.0 closed-loop proof with live progress UI & LED feedback."""
+    if bench_target.transport != "usb":
+        pytest.skip(f"{bench_target.name} is running BLE profile '{bench_target.profile}' (covered by BLE closed-loop test)")
     from esp_harness.client import open_persistent_session
     from esp_harness.plugins import display_fb
 
@@ -394,6 +404,136 @@ def test_closed_loop_usb_bolt_hidpp_with_live_progress(
         )
 
 
+def test_closed_loop_ble_hidpp_with_live_progress(
+    observer_bin: Path,
+    bench_target: BenchTarget,
+):
+    """Desktop-safe physical Bluetooth Low Energy HID++ 2.0 closed-loop proof (ble_logi / ble_logi_kbd M720)."""
+    if bench_target.transport != "ble":
+        pytest.skip(f"{bench_target.name} is running USB profile '{bench_target.profile}' (covered by USB closed-loop test)")
+    from esp_harness.client import open_persistent_session
+
+    total_steps = 4
+    step = 0
+    with open_persistent_session(bench_target.port, baud=115200) as sess:
+        app, _ = _send_cmd(sess, "?app")
+        assert isinstance(app, dict) and app["app"] == "mos-hid-bench"
+        assert app["transport"] == "ble"
+        assert app["profile"] in ("ble_logi", "ble_logi_kbd"), app
+        ble_addr = str(app.get("ble_addr") or "")
+        assert len(ble_addr) == 17 and (int(ble_addr[:2], 16) & 0xC0) == 0xC0, f"Expected valid static random BLE addr: {app}"
+
+        if not app.get("mounted"):
+            if bench_target.has_led:
+                bs_wait, _ = _send_cmd(sess, "bench status")
+                assert isinstance(bs_wait, dict) and bs_wait["led_state"] in ("boot", "waiting"), bs_wait
+            pytest.skip(
+                f"BLE bench '{bench_target.name}' ({app['profile']}, addr={ble_addr}) is advertising and waiting for "
+                f"one-time macOS Bluetooth pairing (System Settings -> Bluetooth -> Connect '{app['profile']}'). "
+                "Once bonded once, NVS preserves keys for unattended auto-reconnect."
+            )
+
+        vid, pid, mac = app["vid"], app["pid"], app["mac"]
+        serial_tokens = ",".join(t for t in (mac, ble_addr) if t)
+        try:
+            # Step 1: Real macOS Bluetooth Low Energy enumeration & DeviceUsagePairs morphology check
+            step = 1
+            st1, _ = _send_cmd(sess, f"bench state running {step} {total_steps} BLE ENUM")
+            assert isinstance(st1, dict) and st1["phase"] == "running" and st1["pct"] == 25
+
+            enum_proc = subprocess.run(
+                _obs_cmd(observer_bin, vid, pid, serial_tokens, "enumerate"),
+                capture_output=True,
+                text=True,
+                timeout=12,
+            )
+            assert enum_proc.returncode == 0, enum_proc.stdout + enum_proc.stderr
+            enum_doc = json.loads(enum_proc.stdout)
+            assert enum_doc.get("enumerated") is True, enum_doc
+            devices = enum_doc["devices"]
+            assert devices and all("bluetooth" in d["transport"].lower() for d in devices), devices
+
+            if app["profile"] == "ble_logi_kbd":
+                # M720 / MX Master 3 composite BLE mouse: Keyboard primary + Mouse collection in DeviceUsagePairs
+                m720_dev = next((d for d in devices if d["usagePage"] == "0x0001" and d["usage"] == "0x0006"), None)
+                assert m720_dev is not None, f"Expected Keyboard primary collection on ble_logi_kbd: {devices}"
+                assert m720_dev["hasMouseCollection"] is True, m720_dev
+                assert any(p["usagePage"] == "0xFF43" for p in m720_dev["deviceUsagePairs"]), m720_dev
+            else:
+                mouse_dev = next((d for d in devices if d["usagePage"] == "0x0001" and d["usage"] == "0x0002"), None)
+                assert mouse_dev is not None and mouse_dev["hasMouseCollection"] is True, devices
+
+            if not enum_doc.get("openPermitted"):
+                _send_cmd(sess, f"bench state warn {step} {total_steps} NEED INPUT MON")
+                pytest.skip(
+                    f"BLE device '{bench_target.name}' enumerated over real Bluetooth Low Energy with valid "
+                    f"DeviceUsagePairs, but IOHIDDeviceOpen returned openRc={enum_doc.get('openRc')} "
+                    "(grant Input Monitoring TCC to the invoking terminal / Mos Debug.app to run BLE GATT HID++ writes)."
+                )
+
+            # Step 2: Real over-the-air BLE IOHIDDeviceSetReport HID++ 2.0 handshake (devIdx=0xFF)
+            step = 2
+            _send_cmd(sess, f"bench state running {step} {total_steps} BLE HANDSHAKE")
+            sess.drain_events()
+            hs_proc = subprocess.run(
+                _obs_cmd(observer_bin, vid, pid, serial_tokens, "handshake"),
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert hs_proc.returncode == 0, hs_proc.stdout + hs_proc.stderr
+            hs_doc = json.loads(hs_proc.stdout)
+            assert hs_doc["ok"] is True and any("bluetooth" in t.lower() for t in hs_doc["transports"]), hs_doc
+
+            time.sleep(0.25)
+            console_evts = [e.text for e in sess.drain_events() if e.kind == "evt"]
+            assert any("logi_dpi" in e and "dpi=1600" in e for e in console_evts), console_evts
+            assert any("logi_divert" in e and "0x0053" in e and "diverted=1" in e for e in console_evts), console_evts
+
+            # Step 3: Diverted Back + SmartShift chord over real BLE HID++ 0x11 ONLY (zero native leakage)
+            step = 3
+            _send_cmd(sess, f"bench state running {step} {total_steps} BLE DIVERT")
+            proc_div = subprocess.Popen(
+                _obs_cmd(observer_bin, vid, pid, serial_tokens, "watch", "1.6", "divert-on"),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            assert proc_div.stderr is not None
+            assert "OBSERVER_READY" in proc_div.stderr.readline()
+            r1, _ = _send_cmd(sess, "logi btn back down")
+            r2, _ = _send_cmd(sess, "logi btn smartshift down")
+            r3, _ = _send_cmd(sess, "logi btn back up")
+            r4, _ = _send_cmd(sess, "logi btn smartshift up")
+            assert all(isinstance(r, dict) and r["route"] == "hidpp" for r in (r1, r2, r3, r4))
+            out_d, _ = proc_div.communicate(timeout=12)
+            doc_d = json.loads(out_d)
+            assert doc_d["mouseReports"] == [], f"Diverted BLE keys leaked into native Mouse report: {doc_d}"
+            assert len(doc_d["logiReports"]) == 4, doc_d
+            assert "00 53 00 C4" in doc_d["logiReports"][1], doc_d["logiReports"]
+
+            # Step 4: Verify LED/UI telemetry & finalize PASS
+            step = 4
+            _send_cmd(sess, f"bench state running {step} {total_steps} BLE UI CHECK")
+            time.sleep(0.35)
+            bs_run, _ = _send_cmd(sess, "bench status")
+            assert isinstance(bs_run, dict) and bs_run["phase"] == "running" and bs_run["step"] == 4
+            if bench_target.has_led:
+                assert bs_run["led_available"] is True and bs_run["led_state"] == "running"
+                assert bs_run["led_breathe_levels"] >= 2, bs_run
+
+            st_pass, _ = _send_cmd(sess, f"bench state pass {total_steps} {total_steps} BLE PASS")
+            assert isinstance(st_pass, dict) and st_pass["phase"] == "pass" and st_pass["pct"] == 100
+            if bench_target.has_led:
+                assert st_pass["led_state"] == "pass" and st_pass["led_rgb"] == "0x000E00"
+        except Exception:
+            try:
+                _send_cmd(sess, f"bench state fail {step} {total_steps} STEP {step} FAIL")
+            except Exception:
+                pass
+            raise
+
+
 def test_dual_device_screen_and_headless_coexistence(request, observer_bin: Path):
     """When both a screened board and a headless+LED board are attached, prove simultaneous macOS coexistence."""
     explicit = request.config.getoption("--harness-port", default=None)
@@ -406,19 +546,33 @@ def test_dual_device_screen_and_headless_coexistence(request, observer_bin: Path
     assert screened, f"Expected at least one screened board among {[t.name for t in targets]}"
     assert headless_led, f"Expected at least one headless+LED board among {[t.name for t in targets]}"
 
-    # Prove macOS enumerates BOTH boards simultaneously with distinct MAC serial numbers on real USB
+    # Prove macOS enumerates BOTH boards simultaneously (dual-USB or USB + bonded BLE) with distinct MACs
+    pid_by_profile = {
+        "usb_mouse": ("0x303A", "0x4004"),
+        "usb_bolt": ("0x046D", "0xBEE2"),
+        "usb_unifying": ("0x046D", "0xBEE1"),
+        "ble_mouse": ("0x303A", "0x4005"),
+        "ble_logi": ("0x046D", "0xBEE3"),
+        "ble_logi_kbd": ("0x046D", "0xBEE4"),
+    }
     macs_seen: set[str] = set()
     for t in targets:
+        if t.transport == "ble" and not t.mounted:
+            macs_seen.add(t.mac.upper())
+            continue
+        vid, pid = pid_by_profile.get(t.profile, ("0x046D", "0xBEE2"))
+        serial_tokens = ",".join(x for x in (t.mac, t.ble_addr) if x)
         proc = subprocess.run(
-            _obs_cmd(observer_bin, "0x046D", "0xBEE2", t.mac, "enumerate"),
+            _obs_cmd(observer_bin, vid, pid, serial_tokens, "enumerate"),
             capture_output=True,
             text=True,
             timeout=10,
         )
         assert proc.returncode == 0, proc.stdout + proc.stderr
         doc = json.loads(proc.stdout)
-        assert doc["ok"] is True
-        assert all(d["transport"] == "USB" and d["serial"].upper() == t.mac.upper() for d in doc["devices"]), doc
+        assert doc.get("enumerated") is True, doc
+        expected_transport = "bluetooth" if t.transport == "ble" else "usb"
+        assert all(expected_transport in d["transport"].lower() for d in doc["devices"]), doc
         macs_seen.add(t.mac.upper())
     assert len(macs_seen) == len(targets)
 

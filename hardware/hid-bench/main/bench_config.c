@@ -1,5 +1,6 @@
 #include "bench_config.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #ifdef ESP_PLATFORM
@@ -138,6 +139,53 @@ const char *bench_profile_product_name(bench_profile_t p)
     case BENCH_PROFILE_BLE_LOGI_KBD: return "Mos Bench M720 BLE";
     default:                         return "Mos HID Bench";
     }
+}
+
+void bench_ble_derive_static_addr(
+    const uint8_t base_mac[6],
+    bench_profile_t profile,
+    uint8_t salt,
+    uint8_t out_addr_le[6])
+{
+    if (!base_mac || !out_addr_le) {
+        return;
+    }
+    uint8_t p = (uint8_t)profile;
+    /* NimBLE static random address is little-endian; MSB byte[5] top 2 bits MUST be 11 (0xC0). */
+    out_addr_le[0] = (uint8_t)(base_mac[5] ^ (uint8_t)(0x10u + p * 0x17u + salt * 0x29u));
+    out_addr_le[1] = base_mac[4];
+    out_addr_le[2] = base_mac[3];
+    out_addr_le[3] = base_mac[2];
+    out_addr_le[4] = (uint8_t)(base_mac[1] ^ (uint8_t)(0x05u + p * 0x0Du));
+    out_addr_le[5] = (uint8_t)(0xC0u | ((base_mac[0] ^ p ^ salt) & 0x3Fu));
+    /* Spec guard: random 46 bits must not be all 0 or all 1. */
+    if ((out_addr_le[0] == 0u && out_addr_le[1] == 0u && out_addr_le[2] == 0u &&
+         out_addr_le[3] == 0u && out_addr_le[4] == 0u && (out_addr_le[5] & 0x3Fu) == 0u) ||
+        (out_addr_le[0] == 0xFFu && out_addr_le[1] == 0xFFu && out_addr_le[2] == 0xFFu &&
+         out_addr_le[3] == 0xFFu && out_addr_le[4] == 0xFFu && (out_addr_le[5] & 0x3Fu) == 0x3Fu)) {
+        out_addr_le[0] ^= 0x5Au;
+    }
+}
+
+void bench_ble_format_addr_le(const uint8_t addr_le[6], char *buf, size_t len)
+{
+    if (!buf || len == 0u) {
+        return;
+    }
+    if (!addr_le) {
+        buf[0] = '\0';
+        return;
+    }
+    snprintf(
+        buf,
+        len,
+        "%02X:%02X:%02X:%02X:%02X:%02X",
+        (unsigned)addr_le[5],
+        (unsigned)addr_le[4],
+        (unsigned)addr_le[3],
+        (unsigned)addr_le[2],
+        (unsigned)addr_le[1],
+        (unsigned)addr_le[0]);
 }
 
 void bench_config_defaults(bench_nvs_cfg_t *out)

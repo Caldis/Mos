@@ -1,10 +1,12 @@
 #include "ble_hid_transport.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_bt.h"
 #include "esp_hidd.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -227,7 +229,9 @@ static struct ble_hs_adv_fields s_adv_fields;
 
 static bench_profile_t s_profile = BENCH_PROFILE_BLE_LOGI;
 static uint8_t s_addr_salt = 0;
-static uint8_t s_own_addr_type = BLE_OWN_ADDR_PUBLIC;
+static uint8_t s_own_addr_type = BLE_OWN_ADDR_RANDOM;
+static uint8_t s_static_addr_le[6] = {0};
+static char s_ble_addr_str[20] = "";
 static uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 static volatile bool s_connected = false;
 static ble_hid_rx_cb_t s_rx_cb = NULL;
@@ -275,6 +279,14 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
         }
         return 0;
 
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        ESP_LOGI(
+            TAG,
+            "BLE encryption change (handle=%u status=%d)",
+            (unsigned)event->enc_change.conn_handle,
+            event->enc_change.status);
+        return 0;
+
     case BLE_GAP_EVENT_REPEAT_PAIRING:
         if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) == 0) {
             ble_store_util_delete_peer(&desc.peer_id_addr);
@@ -288,18 +300,10 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
 
 static void start_advertising(void)
 {
-    if (s_addr_salt != 0) {
-        /* Static random address derived from salt so macOS flushes stale GATT caches cleanly. */
-        ble_addr_t rnd = { .type = BLE_ADDR_RANDOM };
-        rnd.val[0] = (uint8_t)(0x40u + s_addr_salt);
-        rnd.val[1] = 0x5Au;
-        rnd.val[2] = 0xA5u;
-        rnd.val[3] = 0x3Cu;
-        rnd.val[4] = (uint8_t)(0x10u + (uint8_t)s_profile);
-        rnd.val[5] = 0xC0u | (s_addr_salt & 0x3Fu); /* top 2 bits = 11 -> static random */
-        if (ble_hs_id_set_rnd(rnd.val) == 0) {
-            s_own_addr_type = BLE_OWN_ADDR_RANDOM;
-        }
+    /* Use chip-unique deterministic per-profile static random address so each BLE profile
+     * (ble_mouse / ble_logi / ble_logi_kbd) keeps its own macOS GATT cache and NVS bond. */
+    if (ble_hs_id_set_rnd(s_static_addr_le) == 0) {
+        s_own_addr_type = BLE_OWN_ADDR_RANDOM;
     } else {
         s_own_addr_type = BLE_OWN_ADDR_PUBLIC;
     }
@@ -419,6 +423,11 @@ bool ble_hid_transport_init(
         s_serial_buf[sizeof(s_serial_buf) - 1] = '\0';
     }
 
+    uint8_t base_mac[6] = {0};
+    (void)esp_read_mac(base_mac, ESP_MAC_BT);
+    bench_ble_derive_static_addr(base_mac, s_profile, s_addr_salt, s_static_addr_le);
+    bench_ble_format_addr_le(s_static_addr_le, s_ble_addr_str, sizeof(s_ble_addr_str));
+
     s_tx_queue = xQueueCreate(24, sizeof(ble_tx_msg_t));
     if (!s_tx_queue) {
         return false;
@@ -503,10 +512,11 @@ bool ble_hid_transport_init(
 
     ESP_LOGI(
         TAG,
-        "BLE HID ready: profile=%s vid=0x%04X pid=0x%04X salt=%u",
+        "BLE HID ready: profile=%s vid=0x%04X pid=0x%04X addr=%s salt=%u",
         bench_profile_name(s_profile),
         (unsigned)s_hid_cfg.vendor_id,
         (unsigned)s_hid_cfg.product_id,
+        s_ble_addr_str,
         (unsigned)s_addr_salt);
     return true;
 }
@@ -514,6 +524,11 @@ bool ble_hid_transport_init(
 bool ble_hid_transport_is_connected(void)
 {
     return s_connected && s_ble_dev != NULL;
+}
+
+const char *ble_hid_transport_get_addr_str(void)
+{
+    return s_ble_addr_str;
 }
 
 bool ble_hid_transport_send_mouse(uint8_t buttons, int16_t dx, int16_t dy, int16_t wheel, int16_t pan)

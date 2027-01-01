@@ -29,7 +29,7 @@ struct DeviceSnapshot: Encodable {
 final class Observer {
     let targetVID: Int
     let targetPID: Int
-    let targetSerial: String
+    let targetSerialTokens: [String]
     var mouseDevice: IOHIDDevice?
     var logiDevice: IOHIDDevice?
     var devices: [DeviceSnapshot] = []
@@ -37,10 +37,17 @@ final class Observer {
     var logiReports: [[UInt8]] = []
     var buffers: [UnsafeMutablePointer<UInt8>] = []
 
+    static func normalizeId(_ raw: String) -> String {
+        return raw.uppercased().filter { $0.isHexDigit }
+    }
+
     init(vid: Int, pid: Int, serial: String = "") {
         self.targetVID = vid
         self.targetPID = pid
-        self.targetSerial = serial
+        self.targetSerialTokens = serial
+            .split(separator: ",")
+            .map { Self.normalizeId(String($0)) }
+            .filter { !$0.isEmpty }
     }
 
     deinit {
@@ -56,8 +63,16 @@ final class Observer {
         let up = IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsagePageKey as CFString) as? Int ?? 0
         let u = IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsageKey as CFString) as? Int ?? 0
         let serial = IOHIDDeviceGetProperty(device, kIOHIDSerialNumberKey as CFString) as? String ?? ""
-        if !targetSerial.isEmpty && serial.caseInsensitiveCompare(targetSerial) != .orderedSame {
-            return
+        let physUnique = IOHIDDeviceGetProperty(device, kIOHIDPhysicalDeviceUniqueIDKey as CFString) as? String ?? ""
+        if !targetSerialTokens.isEmpty {
+            let normSerial = Self.normalizeId(serial)
+            let normUnique = Self.normalizeId(physUnique)
+            let matched = targetSerialTokens.contains { tok in
+                (!normSerial.isEmpty && normSerial == tok) || (!normUnique.isEmpty && normUnique == tok)
+            }
+            if !matched {
+                return
+            }
         }
 
         let rawPairs = IOHIDDeviceGetProperty(device, kIOHIDDeviceUsagePairsKey as CFString) as? [[String: Any]] ?? []
@@ -207,8 +222,11 @@ if mode == "enumerate" {
     }
     // Note: IOHIDManagerOpen can return kIOReturnNotPermitted for the Mouse collection if the
     // invoking terminal lacks Input Monitoring TCC, while Vendor Page 0xFF43/0xFF00 still opens cleanly.
+    let openPermitted = (vendorOpenRc == kIOReturnSuccess || openRc == kIOReturnSuccess)
     emitJSON([
-        "ok": !devs.isEmpty && (vendorOpenRc == kIOReturnSuccess || openRc == kIOReturnSuccess),
+        "ok": !devs.isEmpty && openPermitted,
+        "enumerated": !devs.isEmpty,
+        "openPermitted": openPermitted,
         "openRc": Int(openRc),
         "vendorOpenRc": Int(vendorOpenRc),
         "devices": devs,
@@ -223,37 +241,38 @@ if mode == "handshake" {
     }
     let isBLE = obs.devices.contains { $0.transport.lowercased().contains("bluetooth") }
     let devIdx: UInt8 = isBLE ? 0xFF : 0x01
+    let stepWait = isBLE ? 0.25 : 0.15
 
     // 1. Ping (IRoot fn=1)
     let ping: [UInt8] = [0x11, devIdx, 0x00, 0x11, 0x00, 0x00, 0x5A] + Array(repeating: 0, count: 13)
     let rcPing = obs.sendLogi(ping)
-    obs.pump(0.15)
+    obs.pump(stepWait)
 
     // 2. GetFeature REPROG_V4 (0x1B04)
     let gfReprog: [UInt8] = [0x11, devIdx, 0x00, 0x01, 0x1B, 0x04] + Array(repeating: 0, count: 14)
     _ = obs.sendLogi(gfReprog)
-    obs.pump(0.15)
+    obs.pump(stepWait)
 
     // 3. GetControlCount (idx 0x0A, fn=0)
     let gcc: [UInt8] = [0x11, devIdx, 0x0A, 0x01] + Array(repeating: 0, count: 16)
     _ = obs.sendLogi(gcc)
-    obs.pump(0.15)
+    obs.pump(stepWait)
 
     // 4. Set DPI = 1600 (idx 0x0B, fn=3) then restore 1000
     let setDpi1600: [UInt8] = [0x11, devIdx, 0x0B, 0x31, 0x00, 0x06, 0x40] + Array(repeating: 0, count: 13)
     _ = obs.sendLogi(setDpi1600)
-    obs.pump(0.15)
+    obs.pump(stepWait)
     let setDpi1000: [UInt8] = [0x11, devIdx, 0x0B, 0x31, 0x00, 0x03, 0xE8] + Array(repeating: 0, count: 13)
     _ = obs.sendLogi(setDpi1000)
-    obs.pump(0.15)
+    obs.pump(stepWait)
 
     // 5. Divert Back (0x0053) + SmartShift (0x00C4) ON -> then OFF if mode == handshake
     let divOnBack: [UInt8] = [0x11, devIdx, 0x0A, 0x31, 0x00, 0x53, 0x03] + Array(repeating: 0, count: 13)
     let divOnSS: [UInt8]   = [0x11, devIdx, 0x0A, 0x31, 0x00, 0xC4, 0x03] + Array(repeating: 0, count: 13)
     _ = obs.sendLogi(divOnBack)
-    obs.pump(0.15)
+    obs.pump(stepWait)
     _ = obs.sendLogi(divOnSS)
-    obs.pump(0.15)
+    obs.pump(stepWait)
 
     let hexReplies = obs.logiReports.map { $0.map { String(format: "%02X", $0) }.joined(separator: " ") }
     let transports = Array(Set(obs.devices.map(\.transport))).sorted()

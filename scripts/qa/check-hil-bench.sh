@@ -108,23 +108,21 @@ detect_usb_bench_count() {
     echo "0"
     return 0
   fi
-  # Fast path: match Mos Bench USB HID profiles ("Mos Bench ...").
-  local count
-  count="$(ioreg -p IOUSB -l -w 0 2>/dev/null | grep -Ec '"USB Product Name" = "Mos Bench' || true)"
-  if [[ "${count:-0}" -gt 0 ]]; then
-    echo "$count"
-    return 0
-  fi
-  # Fallback: boards switched into BLE profiles (ble_mouse / ble_logi / ble_logi_kbd) expose
-  # Espressif USB-Serial-JTAG instead of TinyUSB HID. Probe bound devices if esp-harness is available.
+  # When esp-harness + hardware.local.json exist, query live bound + auto-discovered boards
+  # so mixed USB (TinyUSB) + BLE (USB-Serial-JTAG) bench topologies are counted accurately.
   local py="${1:-}"
   if [[ -n "$py" && -f "$BENCH_DIR/hardware.local.json" ]]; then
-    local ble_count
-    ble_count="$(cd "$BENCH_DIR" && "$py" -m esp_harness mos-bench devices --json 2>/dev/null | "$py" -c 'import json,sys; d=json.load(sys.stdin); print(d.get("count", 0))' 2>/dev/null || echo "0")"
-    echo "${ble_count:-0}"
-    return 0
+    local total_count
+    total_count="$(cd "$BENCH_DIR" && "$py" -m esp_harness mos-bench devices --json 2>/dev/null | "$py" -c 'import json,sys; d=json.load(sys.stdin); print(d.get("count", 0))' 2>/dev/null || echo "0")"
+    if [[ "${total_count:-0}" -gt 0 ]]; then
+      echo "$total_count"
+      return 0
+    fi
   fi
-  echo "0"
+  # Fast fallback without hardware.local.json: match Mos Bench USB HID profiles ("Mos Bench ...").
+  local count
+  count="$(ioreg -p IOUSB -l -w 0 2>/dev/null | grep -Ec '"USB Product Name" = "Mos Bench' || true)"
+  echo "${count:-0}"
 }
 
 detect_macos_restricted_usb_ports() {

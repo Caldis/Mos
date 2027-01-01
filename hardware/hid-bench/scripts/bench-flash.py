@@ -28,6 +28,12 @@ PRESETS: dict[str, dict[str, str]] = {
         "overlay": "sdkconfig.defaults.s3_zero",
         "build_dir": "build-zero",
     },
+    "headless": {
+        "device": "",
+        "board": "",
+        "overlay": "",
+        "build_dir": "build-headless",
+    },
     "dual_usb": {
         "device": "devkitc_dual_usb",
         "board": "esp32_s3_devkitc_dual_usb",
@@ -38,14 +44,23 @@ PRESETS: dict[str, dict[str, str]] = {
 
 
 def _resolve_device_port(device_name: str, board_name: str, explicit_port: str | None) -> str | None:
-    from esp_harness.core.ports import resolve_port
+    from esp_harness.core import hardware_registry
+    from esp_harness.core.ports import list_all_ports, resolve_port
 
     if explicit_port:
         return explicit_port
+    # Strict multi-board safety: if device_name is registered in hardware.local.json, ONLY match
+    # that exact board by MAC/serial — never fall back to detect_one_esp_port() and risk flashing
+    # an unrelated development ESP32 connected to the same Mac.
+    if device_name:
+        bindings = hardware_registry.list_bindings(BENCH_ROOT)
+        registered = next((b for b in bindings if b.name == device_name), None)
+        if registered is not None:
+            return hardware_registry.match_live_port(registered, list_all_ports(), endpoint="flash")
     port, _ = resolve_port(
         None,
-        board=board_name,
-        device=device_name,
+        board=board_name or None,
+        device=device_name or None,
         endpoint="flash",
         project_dir=BENCH_ROOT,
         emit_failure=False,
@@ -59,7 +74,7 @@ def build_preset(name: str, *, quiet: bool = False) -> tuple[bool, Path]:
     spec = PRESETS[name]
     bdir = BENCH_ROOT / spec["build_dir"]
     sdkcfg = bdir / "sdkconfig"
-    defaults = f"sdkconfig.defaults;{spec['overlay']}"
+    defaults = f"sdkconfig.defaults;{spec['overlay']}" if spec["overlay"] else "sdkconfig.defaults"
     cmd = [
         "-B", str(bdir),
         f"-DSDKCONFIG={sdkcfg}",
@@ -100,7 +115,7 @@ def flash_preset(name: str, *, port_override: str | None = None, baud: int = 460
     out = Output(json_mode=False)
     rom_port = _prepare_tinyusb_bootloader_if_needed(port, output=out, wait_timeout=7.0)
     sdkcfg = bdir / "sdkconfig"
-    defaults = f"sdkconfig.defaults;{spec['overlay']}"
+    defaults = f"sdkconfig.defaults;{spec['overlay']}" if spec["overlay"] else "sdkconfig.defaults"
     cmd = [
         "-B", str(bdir),
         f"-DSDKCONFIG={sdkcfg}",
@@ -126,7 +141,7 @@ def flash_preset(name: str, *, port_override: str | None = None, baud: int = 460
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build & flash Mos HID Bench board presets in isolation.")
-    ap.add_argument("--target", choices=["screen", "zero", "dual_usb", "all"], default="all")
+    ap.add_argument("--target", choices=["screen", "zero", "headless", "dual_usb", "all"], default="all")
     ap.add_argument("--port", default=None, help="Explicit serial port (single target only).")
     ap.add_argument("--baud", type=int, default=460800)
     ap.add_argument("--build-only", action="store_true")

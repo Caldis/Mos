@@ -22,6 +22,7 @@ bool ble_hid_transport_init(
     ble_hid_conn_cb_t on_conn_change);
 
 bool ble_hid_transport_is_connected(void);
+const char *ble_hid_transport_get_addr_str(void);
 bool ble_hid_transport_send_mouse(uint8_t buttons, int16_t dx, int16_t dy, int16_t wheel, int16_t pan);
 bool ble_hid_transport_send_logi_report(const uint8_t *report, size_t len);
 
