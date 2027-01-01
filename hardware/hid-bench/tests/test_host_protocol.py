@@ -35,6 +35,12 @@ def test_local_mos_hidpp_plugin_command_formatting():
     import plugin as mos_plugin
 
     assert mos_plugin.build_bench_command(argparse.Namespace(bench_sub="status")) == "?app"
+    assert mos_plugin.build_bench_command(argparse.Namespace(bench_sub="bench-status")) == "bench status"
+    assert (
+        mos_plugin.build_bench_command(argparse.Namespace(bench_sub="state", phase="running", rest=["3", "5", "DIVERT"]))
+        == "bench state running 3 5 DIVERT"
+    )
+    assert mos_plugin.build_bench_command(argparse.Namespace(bench_sub="reset")) == "bench reset"
     assert (
         mos_plugin.build_bench_command(argparse.Namespace(bench_sub="profile", name="ble_logi", no_reboot=False))
         == "profile set ble_logi"
@@ -182,8 +188,101 @@ int main(void) {
     assert run.returncode == 0 and "LOGI_HIDPP_HOST_OK" in run.stdout, run.stdout + run.stderr
 
 
+def test_bench_state_and_status_led_policy_on_host(tmp_path: Path):
+    """Compile and run `bench_state.c` + `status_led.c` natively on host with -Wall -Wextra."""
+    cc = shutil.which("clang") or shutil.which("gcc") or shutil.which("cc")
+    if cc is None:
+        pytest.skip("No host C compiler available")
+
+    driver = tmp_path / "test_state_led.c"
+    driver.write_text(
+        r'''
+#include <stdio.h>
+#include <string.h>
+#include "bench_state.h"
+#include "status_led.h"
+
+int main(void) {
+    bench_test_state_t st;
+    bench_state_init(&st);
+    if (st.phase != BENCH_PHASE_BOOT || bench_state_progress_pct(&st) != 0) return 1;
+
+    bench_test_phase_t p;
+    if (!bench_phase_parse("running", &p) || p != BENCH_PHASE_RUNNING) return 2;
+    if (!bench_phase_parse("PASS", &p) || p != BENCH_PHASE_PASS) return 3;
+    if (!bench_phase_parse("fail", &p) || p != BENCH_PHASE_FAIL) return 4;
+    if (bench_phase_parse("bogus", &p)) return 5;
+
+    bench_state_set(&st, BENCH_PHASE_RUNNING, 3, 5, "divert chord");
+    if (bench_state_progress_pct(&st) != 60) return 6;
+    if (strcmp(st.label, "DIVERT CHORD") != 0) return 7;
+
+    bench_state_set(&st, BENCH_PHASE_PASS, 5, 5, NULL);
+    if (bench_state_progress_pct(&st) != 100 || strcmp(st.label, "ALL PASS") != 0) return 8;
+
+    /* Smoothstep breathing symmetry & 13-level sweep (0..12) */
+    if (status_led_breathe_level(0, 2000, 12) != 0) return 10;
+    if (status_led_breathe_level(1000, 2000, 12) != 12) return 11;
+    if (status_led_breathe_level(2000, 2000, 12) != 0) return 12;
+    if (status_led_breathe_level(400, 2000, 12) != status_led_breathe_level(1600, 2000, 12)) return 13;
+    unsigned mask = 0;
+    for (uint64_t t = 0; t <= 2000; t += 20) {
+        mask |= (1u << status_led_breathe_level(t, 2000, 12));
+    }
+    if (mask != 0x1FFFu) return 14; /* All 13 discrete levels 0..12 hit */
+
+    /* Color palette parity with local esp32-vehicle-dashboard bridge_led convention */
+    uint8_t rgb[3];
+    const char *name = NULL;
+    status_led_compute_rgb(BENCH_PHASE_BOOT, false, false, 0, rgb, &name);
+    if (rgb[0] != 0 || rgb[1] != 0 || rgb[2] != 12 || strcmp(name, "boot") != 0) return 20;
+
+    status_led_compute_rgb(BENCH_PHASE_IDLE, false, false, 0, rgb, &name);
+    if (rgb[0] != 10 || rgb[1] != 10 || rgb[2] != 0 || strcmp(name, "waiting") != 0) return 21;
+
+    status_led_compute_rgb(BENCH_PHASE_IDLE, true, false, 0, rgb, &name);
+    if (rgb[0] != 0 || rgb[1] != 14 || rgb[2] != 0 || strcmp(name, "ready") != 0) return 22;
+
+    status_led_compute_rgb(BENCH_PHASE_RUNNING, true, false, 1000, rgb, &name);
+    if (rgb[0] != 0 || rgb[1] != 0 || rgb[2] != 12 || strcmp(name, "running") != 0) return 23;
+
+    status_led_compute_rgb(BENCH_PHASE_PASS, true, false, 0, rgb, &name);
+    if (rgb[0] != 0 || rgb[1] != 14 || rgb[2] != 0 || strcmp(name, "pass") != 0) return 24;
+
+    status_led_compute_rgb(BENCH_PHASE_FAIL, true, false, 0, rgb, &name);
+    if (rgb[0] != 16 || rgb[1] != 0 || rgb[2] != 0 || strcmp(name, "fail") != 0) return 25;
+
+    status_led_compute_rgb(BENCH_PHASE_WARN, true, false, 0, rgb, &name);
+    if (rgb[0] != 16 || rgb[1] != 6 || rgb[2] != 0 || strcmp(name, "warn") != 0) return 26;
+    status_led_compute_rgb(BENCH_PHASE_WARN, true, false, 250, rgb, &name);
+    if (rgb[0] != 0 || rgb[1] != 0 || rgb[2] != 0 || strcmp(name, "warn") != 0) return 27;
+
+    puts("STATE_AND_LED_OK");
+    return 0;
+}
+''',
+        encoding="utf-8",
+    )
+    exe = tmp_path / "test_state_led"
+    comp = subprocess.run(
+        [
+            cc, "-std=c11", "-Wall", "-Wextra",
+            f"-I{MAIN_DIR}",
+            str(driver),
+            str(MAIN_DIR / "bench_state.c"),
+            str(MAIN_DIR / "status_led.c"),
+            "-o", str(exe),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert comp.returncode == 0, comp.stderr
+    run = subprocess.run([str(exe)], capture_output=True, text=True)
+    assert run.returncode == 0 and "STATE_AND_LED_OK" in run.stdout, run.stdout + run.stderr
+
+
 def test_status_display_renders_5_distinct_non_overlapping_bands_across_resolutions(tmp_path: Path):
-    """Host visual proof: compile `status_display.c` and render 360x360, 466x466, 128x128 PNGs."""
+    """Host visual proof: compile `status_display.c` and render progress UI across resolutions & phases."""
     from esp_harness.plugins import display_fb
 
     cc = shutil.which("clang") or shutil.which("gcc") or shutil.which("cc")
@@ -202,14 +301,29 @@ int main(int argc, char **argv) {
     int w = argc > 1 ? atoi(argv[1]) : 360;
     int h = argc > 2 ? atoi(argv[2]) : 360;
     const char *out_path = argc > 3 ? argv[3] : "out.rgb565";
+    const char *mode = argc > 4 ? argv[4] : "running";
 
     status_display_model_t m;
     memset(&m, 0, sizeof(m));
-    strncpy(m.title,   "MOS HID BENCH", sizeof(m.title) - 1);
-    strncpy(m.profile, "USB BOLT",      sizeof(m.profile) - 1);
-    strncpy(m.link,    "USB MOUNTED",   sizeof(m.link) - 1);
-    strncpy(m.detail,  "DIV 0053 ON",   sizeof(m.detail) - 1);
-    strncpy(m.stats,   "HID 42 HPP 18", sizeof(m.stats) - 1);
+    m.link_up = true;
+    strncpy(m.header, "USB BOLT OK", sizeof(m.header) - 1);
+    strncpy(m.stats,  "HID 42 HPP 18", sizeof(m.stats) - 1);
+    if (strcmp(mode, "pass") == 0) {
+        m.phase = BENCH_PHASE_PASS;
+        m.progress_pct = 100;
+        strncpy(m.status, "PASS 5/5", sizeof(m.status) - 1);
+        strncpy(m.detail, "ALL TESTS PASS", sizeof(m.detail) - 1);
+    } else if (strcmp(mode, "fail") == 0) {
+        m.phase = BENCH_PHASE_FAIL;
+        m.progress_pct = 40;
+        strncpy(m.status, "FAIL 2/5", sizeof(m.status) - 1);
+        strncpy(m.detail, "DIVERT LEAK", sizeof(m.detail) - 1);
+    } else {
+        m.phase = BENCH_PHASE_RUNNING;
+        m.progress_pct = 60;
+        strncpy(m.status, "RUN 3/5 60%", sizeof(m.status) - 1);
+        strncpy(m.detail, "DIVERT CHORD", sizeof(m.detail) - 1);
+    }
 
     uint16_t *row = (uint16_t *)malloc((size_t)w * sizeof(uint16_t));
     FILE *f = fopen(out_path, "wb");
@@ -237,12 +351,25 @@ int main(int argc, char **argv) {
     preview_dir.mkdir(exist_ok=True)
     for w, h in ((360, 360), (466, 466), (128, 128)):
         raw_path = tmp_path / f"screen_{w}x{h}.rgb565"
-        res = subprocess.run([str(exe), str(w), str(h), str(raw_path)], capture_output=True, text=True)
+        res = subprocess.run([str(exe), str(w), str(h), str(raw_path), "running"], capture_output=True, text=True)
         assert res.returncode == 0, res.stderr
         rgb = display_fb.rgb565le_to_rgb888(raw_path.read_bytes(), w, h)
         diag = display_fb.analyze_rgb888(rgb, w, h)
-        assert diag["horizontal_band_count"] == 5, f"Overlapping or missing lines at {w}x{h}: {diag}"
+        assert diag["horizontal_band_count"] == 5, f"Overlapping or missing bands at {w}x{h}: {diag}"
         assert diag["content_bbox"] is not None
         x0, y0, x1, y1 = diag["content_bbox"]
         assert x0 > 0 and x1 < w - 1 and y0 > 0 and y1 < h - 1, f"Clipped at {w}x{h}: {diag}"
         display_fb.write_png_rgb888(preview_dir / f"host_preview_{w}x{h}.png", w, h, rgb)
+
+    # Also render PASS and FAIL variants at 360x360 and verify non-empty band parity + pixel difference
+    rgb_by_mode: dict[str, bytes] = {}
+    for mode in ("running", "pass", "fail"):
+        raw_path = tmp_path / f"screen_360_{mode}.rgb565"
+        res = subprocess.run([str(exe), "360", "360", str(raw_path), mode], capture_output=True, text=True)
+        assert res.returncode == 0, res.stderr
+        rgb = display_fb.rgb565le_to_rgb888(raw_path.read_bytes(), 360, 360)
+        diag = display_fb.analyze_rgb888(rgb, 360, 360)
+        assert diag["horizontal_band_count"] == 5, f"Band failure in {mode}: {diag}"
+        display_fb.write_png_rgb888(preview_dir / f"host_preview_360_{mode}.png", 360, 360, rgb)
+        rgb_by_mode[mode] = rgb
+    assert rgb_by_mode["running"] != rgb_by_mode["pass"] != rgb_by_mode["fail"]

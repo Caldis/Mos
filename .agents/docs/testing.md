@@ -22,7 +22,8 @@ xcodebuild -scheme Debug -destination 'platform=macOS' test -only-testing:MosTes
 | 新增 / 移动 Swift 文件 | Debug build | 相关测试类 |
 | ScrollCore 热路径 | `scripts/qa/check-scroll-pipeline.sh --tier1-only`（含 `ScrollPipelineRegressionTests`） | 收尾提交前跑 `scripts/qa/check-scroll-pipeline.sh --auto`（触发 Tier 2 7 维门禁与可视化报告），必要时人工滚动验证 |
 | ButtonCore / Shortcut / InputEvent / 分应用策略 | `scripts/qa/check-hotkey-pipeline.sh --tier1-only`（含 `HotkeyPipelineRegressionTests` 21 场景矩阵）与 `scripts/qa/lint-hotkey-boundary.sh` | 收尾提交前跑 `scripts/qa/check-hotkey-pipeline.sh --auto`（触发 Tier 2 真实切片 `-O` 预算与可视化报告），必要时人工验证 |
-| Logi / HID | `scripts/qa/check-hotkey-pipeline.sh --auto`，`scripts/qa/lint-logi-boundary.sh`，相关 `MosTests/Logi*` 测试 | 真实设备测试 |
+| Logi / HID | `scripts/qa/check-hotkey-pipeline.sh --auto`，`scripts/qa/lint-logi-boundary.sh`，相关 `MosTests/Logi*` 测试 | `scripts/qa/check-hil-bench.sh --auto`（已接 ESP32 自动闭环，无硬件自动跳过不阻拦），真实设备测试 |
+| ESP32-S3 HIL 台架 (`hardware/hid-bench/`) | `scripts/qa/check-hil-bench.sh --force`（主机协议/显示/LED 单测 + 在位 ESP32 闭环） | 有屏设备回读目检 `.harness/*_running.png` / `*_pass.png`，无屏 Zero 核对 LED 状态跃迁 |
 | 本地化 / UI 文案 | 检查 `LOCALIZATION.md`，确认 `.xcstrings` 同步 | 长文本、Dark Mode、macOS 10.13 fallback 人工验证 |
 | 准备发布 / appcast 更新 | `release-preparation` skill 内的验证步骤 | GitHub draft 与 appcast URL 对齐 |
 
@@ -137,6 +138,15 @@ LOGI_REAL_DEVICE=1 xcodebuild -scheme Debug -testPlan DebugWithDevice -destinati
 ```
 
 不要把真实设备失败和普通单测失败混为一谈。先确认环境、设备连接、输入监听权限，再判断代码行为。
+
+## ESP32-S3 HIL 台架（可选实体 USB/BLE 硬件闭环）
+
+`hardware/hid-bench/` 基于 `esp-harness` v4 提供可控的 ESP32-S3 实体鼠标与罗技 HID++ 2.0 模拟器，补齐 Quartz 与 CoreHID VHID 之外的真实 `kIOHIDTransportKey == "USB"` / BLE 物理链路验证：
+
+- **统一门禁入口（社区零阻拦）**：`scripts/qa/check-hil-bench.sh --auto`（或 `--force` / `--probe` / `--require-hardware`）。检测到在位 ESP32-S3 台架时自动对全部已连接设备运行主机单测与非侵入式真机闭环；未连接硬件（如社区贡献者或 CI）时退出码为 0 并打印降级提示与 agent 汇报要求，不阻拦任何 PR 或本地开发。
+- **双设备同步支持（有屏 + 无屏）**：支持同时插入 Waveshare 1.85C V2（`waveshare_360`，可选 360x360 零 LVGL 进度仪表 UI，支持 `?dump` 截图验收）与 Waveshare ESP32-S3-Zero（`waveshare_zero`，纯无屏，通过 GPIO21 板载 WS2812 RGB LED 展示测试状态：待机绿、未挂载黄、测试中 2 秒呼吸蓝、故障/失败红、异常注入双闪琥珀），两台设备共享固定 `0x046D:0xBEE2` 并通过 USB 出厂 MAC 序列号（`--serial`）精确隔离。
+- **隔离构建与刷机**：`hardware/hid-bench/scripts/bench-flash.py --target screen|zero|all` 使用独立构建目录（`build-screen` / `build-zero`）防止 GPIO21 冲突（1.85C 为 ST77916 CS，S3-Zero 为 WS2812 LED）。
+- **可选高侵入项**：多 PID 切换（`MOS_HIL_ALLOW_REENUM=1`，建议 macOS 允许配件连接设为“始终”）与桌面光标/滚轮注入（`MOS_HIL_ALLOW_DESKTOP=1`）默认关闭，仅在维护者显式开启时运行。
 
 ## 回归测试规则
 

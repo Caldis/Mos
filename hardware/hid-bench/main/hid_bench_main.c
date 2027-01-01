@@ -16,18 +16,35 @@
 #include "harness/probe.h"
 
 #include "bench_config.h"
+#include "bench_state.h"
 #include "ble_hid_transport.h"
 #include "logi_hidpp.h"
 #include "status_display.h"
+#include "status_led.h"
 #include "usb_hid_transport.h"
 
 static const char *TAG = "hid_bench";
 
 static bench_nvs_cfg_t s_cfg;
 static logi_hidpp_state_t s_logi;
+static bench_test_state_t s_bench_state;
+static portMUX_TYPE s_state_lock = portMUX_INITIALIZER_UNLOCKED;
 static char s_mac_str[20] = "00:00:00:00:00:00";
 static char s_last_detail[28] = "READY";
 static volatile bool s_display_dirty = false;
+static volatile uint32_t s_state_seq = 0;
+
+static void bench_state_snapshot(bench_test_state_t *out)
+{
+    portENTER_CRITICAL(&s_state_lock);
+    *out = s_bench_state;
+    portEXIT_CRITICAL(&s_state_lock);
+}
+
+static bool has_active_quirk(void)
+{
+    return s_logi.quirk_b5_fail || s_logi.quirk_drop_acks > 0u;
+}
 
 static void schedule_display_refresh(const char *detail)
 {
@@ -128,11 +145,89 @@ static void on_host_hidpp_rx(const uint8_t *report, size_t len)
 
 static void on_link_change(bool up)
 {
+    if (up) {
+        portENTER_CRITICAL(&s_state_lock);
+        if (s_bench_state.phase == BENCH_PHASE_BOOT) {
+            bench_state_set(&s_bench_state, BENCH_PHASE_IDLE, 0, 0, "READY");
+            s_state_seq++;
+        }
+        portEXIT_CRITICAL(&s_state_lock);
+    }
     console_send_evt(
         "link_state profile=%s connected=%s",
         bench_profile_name((bench_profile_t)s_cfg.profile),
         up ? "true" : "false");
     schedule_display_refresh(up ? "LINK UP" : "WAITING");
+}
+
+static void build_display_model(
+    status_display_model_t *model,
+    const bench_test_state_t *st,
+    bool up,
+    uint32_t hid_reports,
+    uint32_t hidpp_rx)
+{
+    bench_profile_t p = (bench_profile_t)s_cfg.profile;
+    memset(model, 0, sizeof(*model));
+    model->link_up = up;
+    model->phase = (st->phase == BENCH_PHASE_IDLE && has_active_quirk()) ? BENCH_PHASE_WARN : st->phase;
+    model->progress_pct = bench_state_progress_pct(st);
+
+    snprintf(
+        model->header,
+        sizeof(model->header),
+        "%s %s",
+        bench_profile_short_label(p),
+        up ? "OK" : "WAIT");
+
+    switch (model->phase) {
+    case BENCH_PHASE_RUNNING:
+        if (st->total > 0u) {
+            snprintf(
+                model->status,
+                sizeof(model->status),
+                "RUN %u/%u %u%%",
+                (unsigned)st->step,
+                (unsigned)st->total,
+                (unsigned)model->progress_pct);
+        } else {
+            snprintf(model->status, sizeof(model->status), "RUNNING");
+        }
+        break;
+    case BENCH_PHASE_PASS:
+        if (st->total > 0u) {
+            snprintf(model->status, sizeof(model->status), "PASS %u/%u", (unsigned)st->total, (unsigned)st->total);
+        } else {
+            snprintf(model->status, sizeof(model->status), "PASS 100%%");
+        }
+        break;
+    case BENCH_PHASE_FAIL:
+        if (st->total > 0u) {
+            snprintf(model->status, sizeof(model->status), "FAIL %u/%u", (unsigned)st->step, (unsigned)st->total);
+        } else {
+            snprintf(model->status, sizeof(model->status), "FAILED");
+        }
+        break;
+    case BENCH_PHASE_WARN:
+        snprintf(model->status, sizeof(model->status), "WARN QUIRK");
+        break;
+    case BENCH_PHASE_BOOT:
+        snprintf(model->status, sizeof(model->status), "BOOTING");
+        break;
+    case BENCH_PHASE_IDLE:
+    default:
+        snprintf(model->status, sizeof(model->status), "%s", up ? "IDLE READY" : "WAITING");
+        break;
+    }
+
+    const char *detail_src = (st->phase == BENCH_PHASE_IDLE) ? s_last_detail : st->label;
+    strncpy(model->detail, detail_src, sizeof(model->detail) - 1);
+    snprintf(
+        model->stats,
+        sizeof(model->stats),
+        "HID %lu HPP %lu",
+        (unsigned long)hid_reports,
+        (unsigned long)hidpp_rx);
 }
 
 /* Optional background display refresh task (runs only when a display initialized cleanly). */
@@ -143,33 +238,60 @@ static void display_task(void *arg)
     bool prev_up = false;
     uint32_t prev_reports = 0;
     uint32_t prev_hidpp = 0;
+    uint32_t prev_seq = 0xFFFFFFFFu;
+    bool prev_quirk = false;
     s_display_dirty = true;
 
     while (1) {
         bool up = active_transport_mounted(NULL);
+        if (up) {
+            portENTER_CRITICAL(&s_state_lock);
+            if (s_bench_state.phase == BENCH_PHASE_BOOT) {
+                bench_state_set(&s_bench_state, BENCH_PHASE_IDLE, 0, 0, "READY");
+                s_state_seq++;
+            }
+            portEXIT_CRITICAL(&s_state_lock);
+        }
         harness_hid_stats_t hst;
         harness_hid_get_stats(&hst);
-        if (s_display_dirty || up != prev_up || hst.reports_sent != prev_reports || s_logi.rx_count != prev_hidpp) {
+        bool quirk = has_active_quirk();
+        uint32_t seq = s_state_seq;
+        if (s_display_dirty || up != prev_up || hst.reports_sent != prev_reports ||
+            s_logi.rx_count != prev_hidpp || seq != prev_seq || quirk != prev_quirk) {
             s_display_dirty = false;
             prev_up = up;
             prev_reports = hst.reports_sent;
             prev_hidpp = s_logi.rx_count;
+            prev_seq = seq;
+            prev_quirk = quirk;
 
-            bench_profile_t p = (bench_profile_t)s_cfg.profile;
-            memset(&model, 0, sizeof(model));
-            strncpy(model.title, "MOS HID BENCH", sizeof(model.title) - 1);
-            strncpy(model.profile, bench_profile_short_label(p), sizeof(model.profile) - 1);
-            strncpy(model.link, up ? (bench_profile_is_usb(p) ? "USB MOUNTED" : "BLE LINKED") : "WAITING", sizeof(model.link) - 1);
-            strncpy(model.detail, s_last_detail, sizeof(model.detail) - 1);
-            snprintf(
-                model.stats,
-                sizeof(model.stats),
-                "HID %lu HPP %lu",
-                (unsigned long)hst.reports_sent,
-                (unsigned long)s_logi.rx_count);
+            bench_test_state_t snap;
+            bench_state_snapshot(&snap);
+            build_display_model(&model, &snap, up, hst.reports_sent, s_logi.rx_count);
             status_display_render(&model);
         }
-        vTaskDelay(pdMS_TO_TICKS(150));
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
+/* Optional onboard RGB LED animation task (runs only when GPIO >= 0 initialized cleanly, e.g. S3-Zero). */
+static void led_task(void *arg)
+{
+    (void)arg;
+    while (1) {
+        bool up = active_transport_mounted(NULL);
+        bench_test_state_t snap;
+        portENTER_CRITICAL(&s_state_lock);
+        if (up && s_bench_state.phase == BENCH_PHASE_BOOT) {
+            bench_state_set(&s_bench_state, BENCH_PHASE_IDLE, 0, 0, "READY");
+            s_state_seq++;
+        }
+        snap = s_bench_state;
+        portEXIT_CRITICAL(&s_state_lock);
+
+        uint64_t now_ms = (uint64_t)(esp_timer_get_time() / 1000LL);
+        status_led_update(snap.phase, up, has_active_quirk(), now_ms);
+        vTaskDelay(pdMS_TO_TICKS(20));
     }
 }
 
@@ -181,10 +303,14 @@ static int cmd_app_info(const console_args_t *args)
     bench_profile_t p = (bench_profile_t)s_cfg.profile;
     uint16_t dw = 0, dh = 0;
     status_display_dimensions(&dw, &dh);
+    bench_test_state_t st;
+    bench_state_snapshot(&st);
     console_reply_ok(
-        "{\"app\":\"mos-hid-bench\",\"version\":\"0.1.0\",\"profile\":\"%s\","
+        "{\"app\":\"mos-hid-bench\",\"version\":\"0.2.0\",\"profile\":\"%s\","
         "\"transport\":\"%s\",\"vid\":\"0x%04X\",\"pid\":\"0x%04X\","
-        "\"mac\":\"%s\",\"mounted\":%s,\"display\":\"%ux%u\",\"ble_salt\":%u}",
+        "\"mac\":\"%s\",\"mounted\":%s,\"display\":\"%ux%u\",\"ble_salt\":%u,"
+        "\"phase\":\"%s\",\"step\":%u,\"total\":%u,\"pct\":%u,\"label\":\"%s\","
+        "\"led\":%s,\"led_state\":\"%s\",\"led_rgb\":\"0x%06lX\"}",
         bench_profile_name(p),
         bench_profile_is_usb(p) ? "usb" : "ble",
         (unsigned)bench_profile_vendor_id(p),
@@ -193,8 +319,136 @@ static int cmd_app_info(const console_args_t *args)
         active_transport_mounted(NULL) ? "true" : "false",
         (unsigned)dw,
         (unsigned)dh,
-        (unsigned)s_cfg.ble_addr_salt);
+        (unsigned)s_cfg.ble_addr_salt,
+        bench_phase_name(st.phase),
+        (unsigned)st.step,
+        (unsigned)st.total,
+        (unsigned)bench_state_progress_pct(&st),
+        st.label,
+        status_led_is_available() ? "true" : "false",
+        status_led_state_name(),
+        (unsigned long)status_led_rgb());
     return 0;
+}
+
+static int cmd_bench(const console_args_t *args)
+{
+    if (!args || args->argc < 2 || strcmp(args->argv[1], "status") == 0 || strcmp(args->argv[1], "?status") == 0) {
+        uint16_t dw = 0, dh = 0;
+        status_display_dimensions(&dw, &dh);
+        bench_test_state_t st;
+        bench_state_snapshot(&st);
+        console_reply_ok(
+            "{\"phase\":\"%s\",\"step\":%u,\"total\":%u,\"pct\":%u,\"label\":\"%s\","
+            "\"mounted\":%s,\"display_available\":%s,\"display\":\"%ux%u\","
+            "\"led_available\":%s,\"led_state\":\"%s\",\"led_rgb\":\"0x%06lX\","
+            "\"led_transitions\":%lu,\"led_breathe_levels\":%u}",
+            bench_phase_name(st.phase),
+            (unsigned)st.step,
+            (unsigned)st.total,
+            (unsigned)bench_state_progress_pct(&st),
+            st.label,
+            active_transport_mounted(NULL) ? "true" : "false",
+            status_display_is_available() ? "true" : "false",
+            (unsigned)dw,
+            (unsigned)dh,
+            status_led_is_available() ? "true" : "false",
+            status_led_state_name(),
+            (unsigned long)status_led_rgb(),
+            (unsigned long)status_led_transitions(),
+            status_led_breathe_levels_seen());
+        return 0;
+    }
+
+    const char *sub = args->argv[1];
+    if (strcmp(sub, "reset") == 0) {
+        s_logi.quirk_b5_fail = false;
+        s_logi.quirk_drop_acks = 0;
+        portENTER_CRITICAL(&s_state_lock);
+        bench_state_set(&s_bench_state, BENCH_PHASE_IDLE, 0, 0, "READY");
+        s_state_seq++;
+        portEXIT_CRITICAL(&s_state_lock);
+        schedule_display_refresh("READY");
+        if (status_led_is_available()) {
+            uint64_t now_ms = (uint64_t)(esp_timer_get_time() / 1000LL);
+            status_led_update(BENCH_PHASE_IDLE, active_transport_mounted(NULL), false, now_ms);
+        }
+        console_send_evt("bench_state phase=idle step=0 total=0 pct=0");
+        console_reply_ok(
+            "{\"phase\":\"idle\",\"step\":0,\"total\":0,\"pct\":0,\"label\":\"READY\","
+            "\"led_state\":\"%s\",\"led_rgb\":\"0x%06lX\"}",
+            status_led_state_name(),
+            (unsigned long)status_led_rgb());
+        return 0;
+    }
+
+    if (strcmp(sub, "state") == 0 && args->argc >= 3) {
+        bench_test_phase_t next_phase;
+        if (!bench_phase_parse(args->argv[2], &next_phase)) {
+            console_reply_err("unknown phase: %s (expected boot|idle|running|pass|fail|warn)", args->argv[2]);
+            return -1;
+        }
+        uint16_t step = 0;
+        uint16_t total = 0;
+        int label_idx = 3;
+        if (args->argc >= 5) {
+            char *e1 = NULL;
+            char *e2 = NULL;
+            long v1 = strtol(args->argv[3], &e1, 10);
+            long v2 = strtol(args->argv[4], &e2, 10);
+            if (e1 != args->argv[3] && *e1 == '\0' && e2 != args->argv[4] && *e2 == '\0' &&
+                v1 >= 0 && v1 <= 65535 && v2 >= 0 && v2 <= 65535) {
+                step = (uint16_t)v1;
+                total = (uint16_t)v2;
+                label_idx = 5;
+            }
+        }
+        char label_buf[28] = {0};
+        size_t pos = 0;
+        for (int i = label_idx; i < args->argc && pos + 1u < sizeof(label_buf); ++i) {
+            if (pos > 0u) {
+                label_buf[pos++] = ' ';
+            }
+            for (const char *p = args->argv[i]; *p && pos + 1u < sizeof(label_buf); ++p) {
+                label_buf[pos++] = *p;
+            }
+        }
+        label_buf[pos] = '\0';
+
+        bench_test_state_t snap;
+        portENTER_CRITICAL(&s_state_lock);
+        bench_state_set(&s_bench_state, next_phase, step, total, pos > 0u ? label_buf : NULL);
+        s_state_seq++;
+        snap = s_bench_state;
+        portEXIT_CRITICAL(&s_state_lock);
+
+        schedule_display_refresh(NULL);
+        if (status_led_is_available()) {
+            uint64_t now_ms = (uint64_t)(esp_timer_get_time() / 1000LL);
+            status_led_update(snap.phase, active_transport_mounted(NULL), has_active_quirk(), now_ms);
+        }
+        uint8_t pct = bench_state_progress_pct(&snap);
+        console_send_evt(
+            "bench_state phase=%s step=%u total=%u pct=%u",
+            bench_phase_name(snap.phase),
+            (unsigned)snap.step,
+            (unsigned)snap.total,
+            (unsigned)pct);
+        console_reply_ok(
+            "{\"phase\":\"%s\",\"step\":%u,\"total\":%u,\"pct\":%u,\"label\":\"%s\","
+            "\"led_state\":\"%s\",\"led_rgb\":\"0x%06lX\"}",
+            bench_phase_name(snap.phase),
+            (unsigned)snap.step,
+            (unsigned)snap.total,
+            (unsigned)pct,
+            snap.label,
+            status_led_state_name(),
+            (unsigned long)status_led_rgb());
+        return 0;
+    }
+
+    console_reply_err("usage: bench status | state <boot|idle|running|pass|fail|warn> [step total] [label...] | reset");
+    return -1;
 }
 
 static void reboot_soon_task(void *arg)
@@ -447,6 +701,16 @@ void app_main(void)
         "%02X:%02X:%02X:%02X:%02X:%02X",
         mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
+    bench_state_init(&s_bench_state);
+
+    /* Optional onboard RGB LED (GPIO21 on Waveshare ESP32-S3-Zero; -1 disabled on 1.85C). */
+#if defined(CONFIG_HID_BENCH_STATUS_LED_ORDER_RGB)
+    const bool led_rgb_order = true;
+#else
+    const bool led_rgb_order = false;
+#endif
+    bool led_ok = status_led_init(CONFIG_HID_BENCH_STATUS_LED_GPIO, led_rgb_order);
+
     bench_config_load(&s_cfg);
     bench_profile_t p = (bench_profile_t)s_cfg.profile;
 
@@ -478,12 +742,14 @@ void app_main(void)
     hid_backend.transport_name = bench_profile_name(p);
     harness_hid_set_backend(&hid_backend);
 
-    static const console_cmd_t c_app  = { "?app",        cmd_app_info,   "Report active profile, VID/PID, MAC, display, and link status" };
-    static const console_cmd_t c_boot = { "?bootloader", cmd_bootloader, "Reboot ESP32-S3 directly into ROM USB download mode" };
-    static const console_cmd_t c_prof = { "profile",     cmd_profile,    "Inspect or switch HID profile / PID / BLE salt / replug" };
-    static const console_cmd_t c_logi = { "logi",        cmd_logi,       "Logitech HID++ status, dual-channel btn, slot hotplug, quirks" };
+    static const console_cmd_t c_app   = { "?app",        cmd_app_info,   "Report active profile, VID/PID, MAC, display, LED, and test phase" };
+    static const console_cmd_t c_bench = { "bench",       cmd_bench,      "Inspect or update test progress phase/step/label (drives UI and LED)" };
+    static const console_cmd_t c_boot  = { "?bootloader", cmd_bootloader, "Reboot ESP32-S3 directly into ROM USB download mode" };
+    static const console_cmd_t c_prof  = { "profile",     cmd_profile,    "Inspect or switch HID profile / PID / BLE salt / replug" };
+    static const console_cmd_t c_logi  = { "logi",        cmd_logi,       "Logitech HID++ status, dual-channel btn, slot hotplug, quirks" };
 
     console_protocol_register(&c_app);
+    console_protocol_register(&c_bench);
     console_protocol_register(&c_boot);
     console_protocol_register(&c_prof);
     console_protocol_register(&c_logi);
@@ -492,16 +758,21 @@ void app_main(void)
     harness_probe_register_console();
     console_protocol_init();
 
+    if (led_ok) {
+        xTaskCreate(led_task, "status_led", 2560, NULL, 3, NULL);
+    }
+
     if (status_display_init()) {
         xTaskCreate(display_task, "status_disp", 3072, NULL, 2, NULL);
     }
 
     ESP_LOGI(
         TAG,
-        "Mos HID Bench booted: profile=%s vid=0x%04X pid=0x%04X mac=%s display=%s",
+        "Mos HID Bench booted: profile=%s vid=0x%04X pid=0x%04X mac=%s display=%s led=%s",
         bench_profile_name(p),
         (unsigned)bench_profile_vendor_id(p),
         (unsigned)bench_profile_effective_pid(&s_cfg),
         s_mac_str,
-        status_display_is_available() ? "on" : "headless");
+        status_display_is_available() ? "on" : "headless",
+        status_led_is_available() ? "on" : "off");
 }

@@ -14,16 +14,20 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "bench_state.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 typedef struct {
-    char title[24];
-    char profile[24];
-    char link[24];
-    char detail[28];
-    char stats[28];
+    char header[24];       /* Band 0: profile & link state (e.g. "USB BOLT  OK") */
+    char status[24];       /* Band 1: phase & step progress (e.g. "RUN 3/5 60%") */
+    char detail[28];       /* Band 3: active test step or event label */
+    char stats[28];        /* Band 4: live packet counters (e.g. "HID 12 HPP 48") */
+    bench_test_phase_t phase;
+    uint8_t progress_pct;  /* Band 2: 0..100 graphical progress bar fill */
+    bool link_up;
 } status_display_model_t;
 
 /* Host-portable pure row renderer (little-endian RGB565, shared by panel DMA & ?dump). */

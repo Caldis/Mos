@@ -70,6 +70,7 @@ require_file .agents/docs/hotkey-pipeline-gate.md
 require_file .agents/docs/app-policy.md
 require_file scripts/qa/check-scroll-pipeline.sh
 require_file scripts/qa/check-hotkey-pipeline.sh
+require_file scripts/qa/check-hil-bench.sh
 require_file scripts/qa/lint-scroll-boundary.sh
 require_file scripts/qa/lint-hotkey-boundary.sh
 require_file scripts/qa/lint-pr-hygiene.sh
@@ -124,6 +125,7 @@ require_contains AGENTS.md 'scripts/qa/lint-hotkey-boundary\.sh'
 require_contains AGENTS.md 'scripts/qa/lint-agents\.sh'
 require_contains AGENTS.md 'scripts/qa/check-scroll-pipeline\.sh'
 require_contains AGENTS.md 'scripts/qa/check-hotkey-pipeline\.sh'
+require_contains AGENTS.md 'scripts/qa/check-hil-bench\.sh'
 require_contains AGENTS.md 'NSLocalizedString'
 require_contains AGENTS.md 'macOS 10\.13'
 require_contains AGENTS.md '人类确认'

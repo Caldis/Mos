@@ -39,6 +39,11 @@
 - 涉及 `Mos/Logi/` 或 `Mos/Integration/` 边界时运行 `scripts/qa/lint-logi-boundary.sh`。
 - 真实设备逻辑必须由 `LOGI_REAL_DEVICE=1` gate 隔离。
 
+## ESP32-S3 HIL 台架
+
+- 仪表 UI（`hardware/hid-bench/main/status_display.c`）与板载 RGB LED（`status_led.c`）保持严格可选依赖，固件核心完全无屏可运行；有屏设备变更显示布局或进度仪表后必须回读真机 `?dump` PNG（`*_running.png` / `*_pass.png`）并目检确认无重叠无裁切。
+- 涉及 `Mos/Logi/`、`Mos/ButtonCore/`、`Mos/InputEvent/`、`Mos/Integration/`、`Mos/ScrollCore/` 或 `hardware/hid-bench/` 时运行 `scripts/qa/check-hil-bench.sh --auto`；无硬件环境自动零阻拦跳过，agent 须在验证报告中据实标明已跳过硬件 HIL，不可虚报覆盖。
+
 ## UI 与本地化
 
 - Swift 文案使用 `NSLocalizedString(_:comment:)`；因为 Mos 最低支持 macOS 10.13，不要使用 `String(localized:)`。

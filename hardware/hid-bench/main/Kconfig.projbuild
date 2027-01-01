@@ -81,4 +81,21 @@ menu "Mos HID Bench Configuration"
         depends on HID_BENCH_DISPLAY_GENERIC_SPI
         default -1
 
+    config HID_BENCH_STATUS_LED_GPIO
+        int "Optional onboard WS2812 RGB status LED GPIO (-1 to disable)"
+        default -1
+        range -1 48
+        help
+            GPIO connected to an onboard WS2812 RGB status LED (e.g. GPIO21 on
+            Waveshare ESP32-S3-Zero). Must be -1 on boards where GPIO21 is used
+            by another peripheral (such as ST77916 QSPI CS on Waveshare 1.85C).
+
+    config HID_BENCH_STATUS_LED_ORDER_RGB
+        bool "WS2812 LED uses RGB byte order (Waveshare ESP32-S3-Zero)"
+        depends on HID_BENCH_STATUS_LED_GPIO != -1
+        default y
+        help
+            Waveshare ESP32-S3-Zero onboard WS2812 uses RGB byte order per
+            https://docs.waveshare.com/ESP32-S3-Zero/FAQ. Disable for standard GRB WS2812B.
+
 endmenu

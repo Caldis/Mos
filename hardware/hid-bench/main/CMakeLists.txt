@@ -8,6 +8,7 @@ set(reqs
     esp_driver_spi
     esp_driver_i2c
     esp_driver_ledc
+    esp_driver_rmt
     esp_lcd
     panel_st77916
     esp-harness-console
@@ -22,10 +23,12 @@ idf_component_register(
     SRCS
         "hid_bench_main.c"
         "bench_config.c"
+        "bench_state.c"
         "logi_hidpp.c"
         "usb_hid_transport.c"
         "ble_hid_transport.c"
         "status_display.c"
+        "status_led.c"
     INCLUDE_DIRS
         "."
     REQUIRES

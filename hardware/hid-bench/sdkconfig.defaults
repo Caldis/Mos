@@ -25,6 +25,8 @@ CONFIG_BT_NIMBLE_NVS_PERSIST=y
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
 
-# Default to Waveshare 1.85C 360x360 optional status display (silently degrades to headless if absent)
-CONFIG_HID_BENCH_DISPLAY_ST77916_360=y
+# Strictly headless-first base defaults (enable display or LED via board overlay)
+CONFIG_HID_BENCH_DISPLAY_NONE=y
+CONFIG_HID_BENCH_DISPLAY_ST77916_360=n
+CONFIG_HID_BENCH_STATUS_LED_GPIO=-1
 CONFIG_HID_BENCH_DEFAULT_PROFILE_USB_BOLT=y

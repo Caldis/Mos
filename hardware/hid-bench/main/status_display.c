@@ -43,6 +43,7 @@ static const glyph_5x7_t k_font[] = {
     {'/', {0x01,0x02,0x02,0x04,0x08,0x08,0x10}},
     {'_', {0x00,0x00,0x00,0x00,0x00,0x00,0x1F}},
     {'=', {0x00,0x00,0x1F,0x00,0x1F,0x00,0x00}},
+    {'%', {0x18,0x19,0x02,0x04,0x08,0x13,0x03}},
     {'0', {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}},
     {'1', {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}},
     {'2', {0x0E,0x11,0x01,0x06,0x08,0x10,0x1F}},
@@ -102,6 +103,110 @@ static inline uint16_t bswap16(uint16_t v)
     return (uint16_t)((v >> 8) | (v << 8));
 }
 
+static uint16_t phase_accent_color(bench_test_phase_t phase, bool link_up)
+{
+    switch (phase) {
+    case BENCH_PHASE_RUNNING: return rgb565_le(65,  195, 255); /* bright cyan-blue */
+    case BENCH_PHASE_PASS:    return rgb565_le(70,  225, 130); /* vibrant emerald */
+    case BENCH_PHASE_FAIL:    return rgb565_le(245,  75,  85); /* crisp red */
+    case BENCH_PHASE_WARN:    return rgb565_le(250, 175,  60); /* warm amber */
+    case BENCH_PHASE_BOOT:    return rgb565_le(110, 165, 235); /* boot blue */
+    case BENCH_PHASE_IDLE:
+    default:
+        return link_up ? rgb565_le(80, 225, 135) : rgb565_le(235, 210, 75);
+    }
+}
+
+static void render_centered_text_row(
+    const char *text,
+    uint16_t fg,
+    int width,
+    int scale,
+    int line_y,
+    uint16_t *out_rgb565_le)
+{
+    if (!text || !text[0]) {
+        return;
+    }
+    int len = (int)strlen(text);
+    int char_adv = 6 * scale;
+    /* Keep text inside the 70% central safe width so round screens never clip characters. */
+    int max_chars = (width * 7 / 10) / (char_adv > 0 ? char_adv : 1);
+    if (max_chars < 1) max_chars = 1;
+    if (len > max_chars) len = max_chars;
+    if (len <= 0) {
+        return;
+    }
+
+    int text_w = len * char_adv - scale;
+    int x0 = (width - text_w) / 2;
+    if (x0 < 0) x0 = 0;
+    int gy = line_y / scale;
+    if (gy < 0 || gy >= 7) {
+        return;
+    }
+
+    for (int ci = 0; ci < len; ++ci) {
+        const uint8_t *rows = find_glyph(text[ci]);
+        uint8_t bits = rows[gy];
+        int cx = x0 + ci * char_adv;
+        for (int gx = 0; gx < 5; ++gx) {
+            if ((bits & (1u << (4 - gx))) == 0) {
+                continue;
+            }
+            for (int sx = 0; sx < scale; ++sx) {
+                int px = cx + gx * scale + sx;
+                if (px >= 0 && px < width) {
+                    out_rgb565_le[px] = fg;
+                }
+            }
+        }
+    }
+}
+
+static void render_progress_bar_row(
+    const status_display_model_t *model,
+    int width,
+    int scale,
+    int bar_y,
+    int bar_h,
+    uint16_t *out_rgb565_le)
+{
+    int bar_w = (width * 62) / 100;
+    if (bar_w < 16 * scale) {
+        bar_w = width - 4 * scale;
+    }
+    if (bar_w <= 2 * scale) {
+        return;
+    }
+    int bx0 = (width - bar_w) / 2;
+    int bx1 = bx0 + bar_w;
+    int border = scale;
+    uint16_t accent = phase_accent_color(model->phase, model->link_up);
+    uint16_t frame_col = (model->phase == BENCH_PHASE_FAIL || model->phase == BENCH_PHASE_PASS)
+        ? accent
+        : rgb565_le(95, 115, 135);
+    uint16_t track_col = rgb565_le(24, 32, 42);
+
+    uint8_t pct = model->progress_pct > 100u ? 100u : model->progress_pct;
+    int inner_w = bar_w - 2 * border;
+    int fill_w = (inner_w > 0) ? ((inner_w * (int)pct) / 100) : 0;
+
+    bool is_border_row = (bar_y < border) || (bar_y >= bar_h - border);
+    for (int px = bx0; px < bx1; ++px) {
+        if (px < 0 || px >= width) {
+            continue;
+        }
+        bool is_border_col = (px < bx0 + border) || (px >= bx1 - border);
+        if (is_border_row || is_border_col) {
+            out_rgb565_le[px] = frame_col;
+        } else {
+            int ix = px - (bx0 + border);
+            out_rgb565_le[px] = (ix < fill_w) ? accent : track_col;
+        }
+    }
+}
+
 bool status_display_render_row_le(
     const status_display_model_t *model,
     uint16_t width,
@@ -120,10 +225,11 @@ bool status_display_render_row_le(
     if (scale < 1) scale = 1;
     if (scale > 3) scale = 3;
 
-    const int line_h = 7 * scale;
-    const int gap = 8 * scale; /* Generous vertical breathing room across round and rect panels */
-    const int pitch = line_h + gap;
-    const int total_h = 5 * line_h + 4 * gap;
+    const int text_h = 7 * scale;
+    const int bar_h = 6 * scale;
+    const int gap = 8 * scale;
+    const int band_h[5] = { text_h, text_h, bar_h, text_h, text_h };
+    const int total_h = 4 * text_h + bar_h + 4 * gap;
     int y0 = ((int)height - total_h) / 2;
     if (y0 < 0) y0 = 0;
 
@@ -131,59 +237,40 @@ bool status_display_render_row_le(
     if (rel_y < 0 || rel_y >= total_h) {
         return true;
     }
-    int line_idx = rel_y / pitch;
-    int line_y = rel_y % pitch;
-    if (line_idx < 0 || line_idx >= 5 || line_y >= line_h) {
-        return true; /* Pure black gap row */
-    }
 
-    const char *texts[5] = {
-        model->title,
-        model->profile,
-        model->link,
-        model->detail,
-        model->stats,
-    };
-    const uint16_t colors[5] = {
-        rgb565_le(135, 160, 185), /* title: slate */
-        rgb565_le(255, 255, 255), /* profile: crisp white */
-        rgb565_le(80,  225, 135), /* link: emerald */
-        rgb565_le(255, 200,  85), /* detail: amber */
-        rgb565_le(165, 180, 195), /* stats: cool gray */
-    };
-
-    const char *text = texts[line_idx];
-    const uint16_t fg = colors[line_idx];
-    int len = (int)strlen(text);
-    int char_adv = 6 * scale;
-    /* Keep text inside the 70% central safe width so round screens never clip characters. */
-    int max_chars = ((int)width * 7 / 10) / (char_adv > 0 ? char_adv : 1);
-    if (max_chars < 1) max_chars = 1;
-    if (len > max_chars) len = max_chars;
-    if (len <= 0) {
-        return true;
-    }
-
-    int text_w = len * char_adv - scale;
-    int x0 = ((int)width - text_w) / 2;
-    if (x0 < 0) x0 = 0;
-    int gy = line_y / scale;
-
-    for (int ci = 0; ci < len; ++ci) {
-        const uint8_t *rows = find_glyph(text[ci]);
-        uint8_t bits = rows[gy];
-        int cx = x0 + ci * char_adv;
-        for (int gx = 0; gx < 5; ++gx) {
-            if ((bits & (1u << (4 - gx))) == 0) {
-                continue;
+    int cursor = 0;
+    for (int bi = 0; bi < 5; ++bi) {
+        if (rel_y >= cursor && rel_y < cursor + band_h[bi]) {
+            int local_y = rel_y - cursor;
+            uint16_t accent = phase_accent_color(model->phase, model->link_up);
+            switch (bi) {
+            case 0:
+                render_centered_text_row(
+                    model->header,
+                    model->link_up ? rgb565_le(240, 245, 250) : rgb565_le(235, 210, 75),
+                    (int)width, scale, local_y, out_rgb565_le);
+                break;
+            case 1:
+                render_centered_text_row(model->status, accent, (int)width, scale, local_y, out_rgb565_le);
+                break;
+            case 2:
+                render_progress_bar_row(model, (int)width, scale, local_y, bar_h, out_rgb565_le);
+                break;
+            case 3:
+                render_centered_text_row(
+                    model->detail,
+                    model->phase == BENCH_PHASE_RUNNING ? rgb565_le(230, 240, 250) : rgb565_le(255, 200, 85),
+                    (int)width, scale, local_y, out_rgb565_le);
+                break;
+            case 4:
+                render_centered_text_row(model->stats, rgb565_le(155, 175, 195), (int)width, scale, local_y, out_rgb565_le);
+                break;
+            default:
+                break;
             }
-            for (int sx = 0; sx < scale; ++sx) {
-                int px = cx + gx * scale + sx;
-                if (px >= 0 && px < (int)width) {
-                    out_rgb565_le[px] = fg;
-                }
-            }
+            return true;
         }
+        cursor += band_h[bi] + gap;
     }
     return true;
 }

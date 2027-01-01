@@ -22,6 +22,7 @@ struct DeviceSnapshot: Encodable {
 final class Observer {
     let targetVID: Int
     let targetPID: Int
+    let targetSerial: String
     var mouseDevice: IOHIDDevice?
     var logiDevice: IOHIDDevice?
     var devices: [DeviceSnapshot] = []
@@ -29,9 +30,10 @@ final class Observer {
     var logiReports: [[UInt8]] = []
     var buffers: [UnsafeMutablePointer<UInt8>] = []
 
-    init(vid: Int, pid: Int) {
+    init(vid: Int, pid: Int, serial: String = "") {
         self.targetVID = vid
         self.targetPID = pid
+        self.targetSerial = serial
     }
 
     deinit {
@@ -47,6 +49,9 @@ final class Observer {
         let up = IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsagePageKey as CFString) as? Int ?? 0
         let u = IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsageKey as CFString) as? Int ?? 0
         let serial = IOHIDDeviceGetProperty(device, kIOHIDSerialNumberKey as CFString) as? String ?? ""
+        if !targetSerial.isEmpty && serial.caseInsensitiveCompare(targetSerial) != .orderedSame {
+            return
+        }
 
         devices.append(DeviceSnapshot(
             vendorId: vid, productId: pid, product: product,
@@ -115,12 +120,25 @@ func parseHexOrDec(_ s: String) -> Int {
     return Int(s) ?? 0
 }
 
-let args = CommandLine.arguments
+var rawArgs = Array(CommandLine.arguments.dropFirst())
+var filterSerial = ""
+var positional: [String] = []
+var idx = 0
+while idx < rawArgs.count {
+    if rawArgs[idx] == "--serial", idx + 1 < rawArgs.count {
+        filterSerial = rawArgs[idx + 1]
+        idx += 2
+        continue
+    }
+    positional.append(rawArgs[idx])
+    idx += 1
+}
+let args = [CommandLine.arguments[0]] + positional
 let vid = args.count > 1 ? parseHexOrDec(args[1]) : 0x046D
 let pid = args.count > 2 ? parseHexOrDec(args[2]) : 0xBEE2
 let mode = args.count > 3 ? args[3] : "handshake"
 
-let obs = Observer(vid: vid, pid: pid)
+let obs = Observer(vid: vid, pid: pid, serial: filterSerial)
 let mgr = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
 let match: [String: Any] = [
     kIOHIDVendorIDKey as String: vid,

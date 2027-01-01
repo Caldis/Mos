@@ -19,17 +19,32 @@ PROFILES = ["usb_mouse", "usb_bolt", "usb_unifying", "ble_mouse", "ble_logi"]
 def _register_cli(sub: Any, add_common_flags: Any) -> None:
     p = sub.add_parser(
         "mos-bench",
-        help="Control Mos ESP32-S3 HID bench (profile, PID, replug, ROM bootloader, Logitech HID++).",
+        help="Control Mos ESP32-S3 HID bench (devices, test state, profile, PID, replug, ROM bootloader, Logitech HID++).",
     )
     p.add_argument("--port", default=None, help="Control serial port (default: hardware.local.json / auto).")
+    p.add_argument("--device", default=None, help="Named device from hardware.local.json (e.g. waveshare_360, waveshare_zero).")
     p.add_argument("--baud", type=int, default=115200)
     p.add_argument("--timeout", type=float, default=5.0)
     p.add_argument("--claim-token", default=None)
     msub = p.add_subparsers(dest="bench_sub", metavar="<action>")
     msub.required = True
 
-    st = msub.add_parser("status", help="Query active profile, VID/PID, MAC, display, and mount status.")
+    dv = msub.add_parser("devices", help="List all connected Mos HID Bench ESP32-S3 boards (screened + headless).")
+    add_common_flags(dv)
+
+    st = msub.add_parser("status", help="Query active profile, VID/PID, MAC, display, LED, and test phase.")
     add_common_flags(st)
+
+    bs = msub.add_parser("bench-status", help="Query detailed test progress, display, and RGB LED telemetry.")
+    add_common_flags(bs)
+
+    sc = msub.add_parser("state", help="Set live test progress phase/step/total/label (drives optional UI and RGB LED).")
+    sc.add_argument("phase", choices=["boot", "idle", "running", "pass", "fail", "warn"])
+    sc.add_argument("rest", nargs=argparse.REMAINDER, help="[step total] [label...]")
+    add_common_flags(sc)
+
+    zr = msub.add_parser("reset", help="Reset test phase to idle and clear fault-injection quirks.")
+    add_common_flags(zr)
 
     pr = msub.add_parser("profile", help="Switch active HID profile in NVS and reboot.")
     pr.add_argument("name", choices=PROFILES)
@@ -62,6 +77,14 @@ def build_bench_command(args: argparse.Namespace) -> str:
     act = getattr(args, "bench_sub", "")
     if act == "status":
         return "?app"
+    if act == "bench-status":
+        return "bench status"
+    if act == "state":
+        rest = list(getattr(args, "rest", []) or [])
+        tail = (" " + " ".join(rest)) if rest else ""
+        return f"bench state {args.phase}{tail}"
+    if act == "reset":
+        return "bench reset"
     if act == "profile":
         suffix = " no-reboot" if getattr(args, "no_reboot", False) else ""
         return f"profile set {args.name}{suffix}"
@@ -80,12 +103,64 @@ def build_bench_command(args: argparse.Namespace) -> str:
     raise ValueError(f"Unknown mos-bench subcommand: {act!r}")
 
 
+def _list_live_bench_devices(cfg: HarnessConfig | None) -> list[dict[str, Any]]:
+    from esp_harness.core import hardware_registry, ports as ports_mod
+
+    live_ports = ports_mod.list_all_ports()
+    bindings = hardware_registry.list_bindings(cfg.config_path if cfg else None)
+    seen_ports: set[str] = set()
+    candidates: list[tuple[str, str, str, str]] = []  # (name, board, role, port)
+
+    for b in bindings:
+        p = hardware_registry.match_live_port(b, live_ports, endpoint="console")
+        if p and p not in seen_ports:
+            seen_ports.add(p)
+            candidates.append((b.name, b.board, b.role, p))
+
+    for pi in live_ports:
+        if pi.port in seen_ports:
+            continue
+        is_mos_usb = (pi.vid == 0x046D and pi.pid in (0xBEE0, 0xBEE1, 0xBEE2, 0xBEE3, 0xBEE4)) or (
+            pi.product and "Mos Bench" in pi.product
+        )
+        if is_mos_usb:
+            seen_ports.add(pi.port)
+            candidates.append((pi.serial_number or pi.port, "auto", "discovered", pi.port))
+
+    discovered: list[dict[str, Any]] = []
+    for name, board, role, port in candidates:
+        entry: dict[str, Any] = {"name": name, "board": board, "role": role, "port": port, "online": False}
+        try:
+            with ConsoleSession(port, baud=115200) as session:
+                resp = session.send("?app", timeout=1.5)
+            if resp.ok:
+                info = json.loads(resp.text)
+                if isinstance(info, dict) and info.get("app") == "mos-hid-bench":
+                    entry["online"] = True
+                    entry["app"] = info
+        except Exception as exc:
+            entry["error"] = str(exc)
+        discovered.append(entry)
+    return discovered
+
+
 def _run(args: argparse.Namespace, output: Output) -> int:
     cfg = load_config()
+    if getattr(args, "bench_sub", "") == "devices":
+        devs = _list_live_bench_devices(cfg)
+        online = [d for d in devs if d.get("online")]
+        output.success(
+            {"count": len(online), "devices": devs},
+            human=f"{len(online)} Mos HID Bench device(s) online",
+        )
+        return OK
+
+    device_name = getattr(args, "device", None)
     port, pcode = resolve_port(
         getattr(args, "port", None),
-        config_port=cfg.port if cfg and cfg.port else None,
-        board=cfg.board if cfg and cfg.board else None,
+        config_port=None if device_name else (cfg.port if cfg and cfg.port else None),
+        board=None if device_name else (cfg.board if cfg and cfg.board else None),
+        device=device_name,
         endpoint="console",
         project_dir=cfg.config_path if cfg else None,
         output=output,

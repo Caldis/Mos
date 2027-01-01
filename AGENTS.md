@@ -60,6 +60,7 @@ scripts/qa/lint-hotkey-boundary.sh
 scripts/qa/lint-agents.sh
 scripts/qa/check-scroll-pipeline.sh --auto
 scripts/qa/check-hotkey-pipeline.sh --auto
+scripts/qa/check-hil-bench.sh --auto
 ```
 
 真实设备测试前必须确认 Logi 设备已连接。`scripts/qa/lint-logi-boundary.sh` 用于守住 `Mos/Logi` 和 `Mos/Integration` 的边界。
@@ -77,6 +78,7 @@ scripts/qa/check-hotkey-pipeline.sh --auto
 - Xcode 工程、target membership 或跨模块改动跑 Debug build。
 - UI 布局改动(storyboard 或纯代码视图)跑 `scripts/qa/render-ui.sh` 并逐张目检渲染 PNG;细则见 `.agents/docs/quality-gates.md` 的「UI 与本地化」。
 - Logi/HID 改动跑相关单测，并在涉及边界时跑 `scripts/qa/lint-logi-boundary.sh`。
+- ESP32-S3 硬件在环（HIL）验证：涉及 `Mos/Logi/`、`Mos/ButtonCore/`、`Mos/InputEvent/`、`Mos/Integration/`、`Mos/ScrollCore/` 或 `hardware/hid-bench/` 改动时，执行 `scripts/qa/check-hil-bench.sh --auto`。当本机已接入 ESP32-S3 测试台架（有屏 `waveshare_360` 和/或无屏带灯 `waveshare_zero`）时，自动对全部在位设备跑完非侵入式真实 USB 闭环套件并同步刷新屏幕进度仪表 / Zero RGB LED 状态（改动显示 UI 时须回读并目检 `hardware/hid-bench/.harness/*_running.png` 与 `*_pass.png`）；当本机未连接 ESP32 硬件（如社区贡献者或 CI 环境）时脚本自动返回 0 并打印降级提示，不产生任何阻拦，agent 须在最终汇报中明确注明“ESP32 HIL：未连接硬件已跳过”并回退至 `MosTests` / `check-hotkey-pipeline.sh` / `mouse-input-qa.py`，禁止宣称已完成物理 HIL 覆盖。
 - 新增或修改交互设置时，必须同步 `OptionsSchema`/`CLIOptionRegistry`（registry 生成 help/schema），并跑 `MosTests/CLIRegistryCoverageTests` 守门测试；细则见 `.agents/docs/quality-gates.md` 的「CLI 同构」。
 - 用户可见的行为变更、CLI registry 变更与发版，必须按 `knowledge-sync` skill（`.agents/skills/knowledge-sync/SKILL.md`）同步官网知识库（en+zh）；`MosTests/CLIKnowledgeSyncTests` 与 `website` 的 `npm run check:kb` 是守门。
 - 准备发布、更新 appcast、签名/notarization 或创建 GitHub release draft 时，必须使用 `release-preparation` skill，不要自行拼接发布流程。正式发布流程（Team `N7Z52F27XK`、Developer ID 云端签名、`com.apple.developer.hid.virtual.device`、Sparkle appcast 签名及 `Caldis/Mos` GitHub Release）仅限项目维护者（`@Caldis`）；外部贡献者或普通 clone 用户仅需默认 `Debug` 构建，无需也不可执行发布流程，受限能力缺失时按 `Config/MosDebug.xcconfig` 自动降级。
@@ -94,6 +96,7 @@ scripts/qa/check-hotkey-pipeline.sh --auto
 
 - **角色判定（Agent 执行）**：Agent 仅通过 `git remote -v` 判断角色，不探测 `gh` 登录态、仓库权限或本机凭据：当 `origin` 未指向 `Caldis/Mos`（例如指向个人 fork）、存在指向 `Caldis/Mos` 的 `upstream` 或无有效 remote 时，按本节社区贡献者规范执行；当 `origin` 直接指向 `Caldis/Mos` 且用户未说明在准备社区 PR 时，按核心维护者环境处理（核心维护者仍可按需选择性遵循或跳过本节）。
 - **改动范围克制**：提交 PR 时尽量保持改动小而聚焦，避免修改整体架构、主要滚动插值与事件管线，以及现有界面布局与交互设计；确需涉及较大范围改动时先在 Discussions 或 Issue 中对齐方案。
+- **ESP32 HIL 套件为可选能力**：`hardware/hid-bench/` 仅供有硬件的维护者/测试者做实体 USB/BLE 闭环复验；没有 ESP32 硬件的社区贡献者无需采购或配置该套件，`scripts/qa/check-hil-bench.sh --auto` 会无阻拦自动跳过并提示常规 `MosTests` 与真机验证路径。
 - **真机实际测试**：任何功能或缺陷改动完成后，必须在本机真机实际运行并验证效果（不仅限于静态构建或单元测试），引导用户完成真机复现与复验。
 - **附带相关测试设备信息**：在 PR 描述中附带与本次改动直接相关的基础环境与设备信息以增强可信度并便于审核。无需过度详尽，按改动相关性选取即可（例如 macOS 版本、鼠标型号与连接方式、显示器/刷新率、键盘型号等）。
 - **收集前先征得同意**：Agent 在收集本机设备/环境信息或将其写入 PR 描述前，必须先明确询问用户是否同意收集并公开附带；未经用户同意不得擅自探测或写入。
