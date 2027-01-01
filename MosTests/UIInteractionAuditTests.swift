@@ -564,6 +564,11 @@ final class UIInteractionAuditTests: XCTestCase {
                 let s1 = auditInteractiveTree(in: welcomeVC.view, window: win, scene: "\(tag)-unauth")
                 XCTAssertEqual(s1.enabledInteractiveChecked, 1)
 
+                welcomeVC.enterWaitingStateForTests()
+                welcomeVC.view.layoutSubtreeIfNeeded()
+                let sWait = auditInteractiveTree(in: welcomeVC.view, window: win, scene: "\(tag)-waiting")
+                XCTAssertEqual(sWait.enabledInteractiveChecked, 2, "Waiting state must expose both Grant Access and Reset permission record")
+
                 welcomeVC.updateAuthorization(true)
                 welcomeVC.view.layoutSubtreeIfNeeded()
                 let s2 = auditInteractiveTree(in: welcomeVC.view, window: win, scene: "\(tag)-auth")

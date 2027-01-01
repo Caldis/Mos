@@ -1115,13 +1115,15 @@ final class UILayoutSmokeTests: XCTestCase {
     }
 
     func testWelcomeWindowMacOS273OverrideLayout() throws {
-        let scenarios: [(String, WelcomeCapabilities, Bool)] = [
-            ("welcome-legacy-26-unauth", .simulated(macOS: 26, 0, reduceMotion: true), false),
-            ("welcome-27-3-unauth", .simulated(macOS: 27, 3, reduceMotion: true), false),
-            ("welcome-27-3-auth", .simulated(macOS: 27, 3, reduceMotion: true), true),
+        let scenarios: [(String, WelcomeCapabilities, Bool, Bool)] = [
+            ("welcome-legacy-26-unauth", .simulated(macOS: 26, 0, reduceMotion: true), false, false),
+            ("welcome-legacy-26-waiting", .simulated(macOS: 26, 0, reduceMotion: true), false, true),
+            ("welcome-27-3-unauth", .simulated(macOS: 27, 3, reduceMotion: true), false, false),
+            ("welcome-27-3-waiting", .simulated(macOS: 27, 3, reduceMotion: true), false, true),
+            ("welcome-27-3-auth", .simulated(macOS: 27, 3, reduceMotion: true), true, false),
         ]
 
-        for (name, capabilities, authorized) in scenarios {
+        for (name, capabilities, authorized, waiting) in scenarios {
             try WelcomeCapabilities.withCurrent(capabilities) {
                 let controller = WelcomeViewController(initialAuthorized: authorized)
                 let window = NSWindow(
@@ -1138,6 +1140,9 @@ final class UILayoutSmokeTests: XCTestCase {
                     window.close()
                 }
 
+                if waiting {
+                    controller.enterWaitingStateForTests()
+                }
                 controller.view.layoutSubtreeIfNeeded()
                 assertNoAmbiguity(in: controller.view)
                 assertNoCollapsedText(in: controller.view)

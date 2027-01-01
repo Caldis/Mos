@@ -30,11 +30,24 @@ final class WelcomeViewController: NSViewController {
 
     private var state: WelcomeAuthorizationState
     private var hasRequestedAuthorization = false
+    private var isResettingStaleGrant = false
     private var hasPlayedEntrance = false
     private var observers: [NSObjectProtocol] = []
     private var motionObserver: NSObjectProtocol?
     private var extras: NSObject?
     private var previewTimer: Timer?
+    #if DEBUG
+    var resetPermissionButtonForTests: NSButton { footerStatus.resetButtonForTests }
+    var staleGrantResetHandlerForTests: ((@escaping (Bool) -> Void) -> Void)?
+    var authorizationGuideLauncherForTests: (() -> Void)?
+    func enterWaitingStateForTests() {
+        hasRequestedAuthorization = true
+        renderState(animated: false)
+    }
+    func triggerPrimaryActionForTests() {
+        primaryAction()
+    }
+    #endif
 
     init(initialAuthorized: Bool = InputPermissionMonitor.shared.isAuthorized) {
         self.state = WelcomeAuthorizationState(authorized: initialAuthorized)
@@ -100,9 +113,9 @@ final class WelcomeViewController: NSViewController {
         contentStage.addSubview(artwork)
 
         let compactForOverrideHint = WelcomeCapabilities.current.usesSystemProtectionOverride
-        let featuresTopSpacing: CGFloat = compactForOverrideHint ? 18 : 24
-        let dockTopSpacing: CGFloat = compactForOverrideHint ? 14 : 20
-        let dockBottomInset: CGFloat = compactForOverrideHint ? -18 : -24
+        let featuresTopSpacing: CGFloat = compactForOverrideHint ? 16 : 20
+        let dockTopSpacing: CGFloat = compactForOverrideHint ? 12 : 16
+        let dockBottomInset: CGFloat = compactForOverrideHint ? -16 : -20
 
         NSLayoutConstraint.activate([
             artwork.topAnchor.constraint(equalTo: contentStage.topAnchor, constant: 20),
@@ -149,6 +162,7 @@ final class WelcomeViewController: NSViewController {
         let celebrate = state.update(authorized: authorized)
         if authorized {
             hasRequestedAuthorization = false
+            isResettingStaleGrant = false
             extras?.perform(NSSelectorFromString("closeGuide"))
         }
         renderState(animated: true)
@@ -240,7 +254,7 @@ final class WelcomeViewController: NSViewController {
     private func configureFeatures() {
         featuresStack.orientation = .vertical
         featuresStack.alignment = .leading
-        featuresStack.spacing = WelcomeCapabilities.current.usesSystemProtectionOverride ? 17 : 22
+        featuresStack.spacing = WelcomeCapabilities.current.usesSystemProtectionOverride ? 15 : 19
         featuresStack.translatesAutoresizingMaskIntoConstraints = false
 
         for row in featureRows {
@@ -252,6 +266,9 @@ final class WelcomeViewController: NSViewController {
     private func configureActionDock() {
         actionButton.target = self
         actionButton.action = #selector(primaryAction)
+        footerStatus.onResetPermission = { [weak self] in
+            self?.resetStalePermissionRecord()
+        }
 
         actionDock.orientation = .vertical
         actionDock.alignment = .centerX
@@ -339,6 +356,8 @@ final class WelcomeViewController: NSViewController {
 
         if authorized {
             footerStatus.applyState(.authorized, animated: animated)
+        } else if isResettingStaleGrant {
+            footerStatus.applyState(.resetting, animated: animated)
         } else if waiting {
             footerStatus.applyState(.waiting, animated: animated)
         } else {
@@ -359,8 +378,16 @@ final class WelcomeViewController: NSViewController {
             updateAuthorization(true)
             return
         }
-        // Clear a stale record that would keep a fresh grant from matching this build (#1107).
-        StaleAccessibilityGrant.resetIfUntrusted()
+        openAuthorizationGuide()
+    }
+
+    private func openAuthorizationGuide() {
+        #if DEBUG
+        if let launcher = authorizationGuideLauncherForTests {
+            launcher()
+            return
+        }
+        #endif
         if let extras = loadExtras(), let window = actionButton.window {
             let frame = window.convertToScreen(actionButton.convert(actionButton.bounds, to: nil))
             extras.perform(NSSelectorFromString("authorize:"), with: NSValue(rect: frame))
@@ -370,6 +397,32 @@ final class WelcomeViewController: NSViewController {
                 NSWorkspace.shared.open(url)
             }
         }
+    }
+
+    private func resetStalePermissionRecord() {
+        guard !state.authorized, !isResettingStaleGrant else { return }
+        isResettingStaleGrant = true
+        renderState(animated: true)
+
+        let finish: (Bool) -> Void = { [weak self] didReset in
+            guard let self else { return }
+            self.isResettingStaleGrant = false
+            self.renderState(animated: true)
+            guard !self.state.authorized else { return }
+            InputPermissionMonitor.shared.requestCheck()
+            if didReset {
+                self.openAuthorizationGuide()
+            }
+        }
+
+        #if DEBUG
+        if let handler = staleGrantResetHandlerForTests {
+            handler(finish)
+            return
+        }
+        #endif
+
+        StaleAccessibilityGrant.resetIfUntrustedAsync(completion: finish)
     }
 
     private func installObserversIfNeeded() {
