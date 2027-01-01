@@ -12,6 +12,9 @@ class PrimaryButton: NSControl {
 
     private let cornerRadius: CGFloat = 12.0
     private var isHovered: Bool = false
+    // Storyboard <customView> archives lack NSControl's NSEnabled key / NSCell,
+    // so NSControl.init(coder:) decodes super.isEnabled as false by default.
+    private var _isEnabled: Bool = true
     public var onMouseDown: ((PrimaryButton) -> Void)?
 
     override init(frame frameRect: NSRect) {
@@ -25,6 +28,7 @@ class PrimaryButton: NSControl {
     }
 
     private func setupView() {
+        super.isEnabled = _isEnabled
         self.wantsLayer = true
         self.addTrackingArea(NSTrackingArea(
             rect: self.bounds,
@@ -70,11 +74,14 @@ class PrimaryButton: NSControl {
     }
 
     override var isEnabled: Bool {
-        didSet {
-            if !isEnabled {
+        get { _isEnabled }
+        set {
+            _isEnabled = newValue
+            super.isEnabled = newValue
+            if !newValue {
                 isHovered = false
             }
-            alphaValue = isEnabled ? 1.0 : 0.45
+            alphaValue = newValue ? 1.0 : 0.45
             needsDisplay = true
         }
     }

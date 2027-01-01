@@ -281,6 +281,78 @@ final class ApplicationButtonsUITests: XCTestCase {
         }
     }
 
+    func testPrimaryButtonDecodedFromCustomViewArchiveDefaultsToEnabled() throws {
+        let data = try NSKeyedArchiver.archivedData(
+            withRootObject: NSView(frame: NSRect(x: 0, y: 0, width: 370, height: 60)),
+            requiringSecureCoding: false
+        )
+        let unarchiver = try NSKeyedUnarchiver(forReadingFrom: data)
+        unarchiver.requiresSecureCoding = false
+        unarchiver.setClass(PrimaryButton.self, forClassName: "NSView")
+        let button = try XCTUnwrap(unarchiver.decodeObject(forKey: NSKeyedArchiveRootObjectKey) as? PrimaryButton)
+        unarchiver.finishDecoding()
+
+        XCTAssertTrue(button.isEnabled, "Storyboard <customView> PrimaryButton must default to enabled")
+        XCTAssertEqual(button.alphaValue, 1.0, accuracy: 0.01)
+
+        var clicks = 0
+        button.onMouseDown = { _ in clicks += 1 }
+        let fakeEvent = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: NSPoint(x: 10, y: 10),
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1.0
+        ))
+        button.mouseDown(with: fakeEvent)
+        XCTAssertEqual(clicks, 1, "Decoded PrimaryButton must fire onMouseDown without explicit isEnabled assignment")
+
+        button.isEnabled = false
+        XCTAssertEqual(button.alphaValue, 0.45, accuracy: 0.01)
+        button.mouseDown(with: fakeEvent)
+        XCTAssertEqual(clicks, 1, "Disabled decoded PrimaryButton must ignore clicks")
+    }
+
+    func testStoryboardApplicationCreateButtonIsEnabledAndFiresCallback() throws {
+        Options.shared.withReadingLockForTests {
+            Options.shared.application.applications = EnhanceArray<Application>(
+                withArray: [],
+                matchKey: "path",
+                keyExtractor: { $0.path },
+                uniqueKey: true,
+                forObserver: { Options.shared.markChanged(.application) }
+            )
+        }
+        let appVC = try instantiateApplicationVC()
+        _ = appVC.view
+        appVC.viewWillAppear()
+
+        let createButton = try XCTUnwrap(appVC.createButton)
+        XCTAssertFalse(createButton.isHidden, "Empty Application tab should display createButton")
+        XCTAssertTrue(createButton.isEnabled, "Application tab createButton must be enabled on load")
+        XCTAssertNotNil(createButton.onMouseDown, "viewWillAppear must wire createButton.onMouseDown")
+
+        var clicked = false
+        createButton.onMouseDown = { _ in clicked = true }
+        let fakeEvent = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: NSPoint(x: 20, y: 20),
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1.0
+        ))
+        createButton.mouseDown(with: fakeEvent)
+        XCTAssertTrue(clicked, "Clicking Application tab createButton must invoke onMouseDown")
+    }
+
     // MARK: - 5. Codex P4 Review Regression Tests
 
     func testExternalOptionsReplacementRebindsPopoversToFreshApplicationInstance() throws {
