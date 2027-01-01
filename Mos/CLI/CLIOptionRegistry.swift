@@ -98,6 +98,7 @@ enum CLIOptionRegistry {
         "scroll.smoothSimTrackpad": Meta(scope: .both, help: "Emit trackpad-like phase events while smooth scrolling"),
         "scroll.smoothVertical": Meta(scope: .both, help: "Apply smooth scrolling to the vertical axis"),
         "scroll.smoothHorizontal": Meta(scope: .both, help: "Apply smooth scrolling to the horizontal axis"),
+        "buttons.debounceMs": Meta(range: OPTIONS_BUTTONS_DEFAULT.debounceRange, help: "Ignore repeated side-button triggers within this many milliseconds of release (0 disables filtering)"),
         "buttons.binding": Meta(scope: .both, help: "Mouse button bindings array (per-app: stored draft used when buttonMode=custom)"),
         "application.allowlist": Meta(help: "Allowlist mode: only listed applications get processed"),
     ]

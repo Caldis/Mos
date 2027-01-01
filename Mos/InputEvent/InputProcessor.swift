@@ -29,7 +29,9 @@ class InputProcessor: ModifierFlagsProviding {
     // MARK: - Active Bindings Table
     /// 跟踪当前按下中的 stateful 动作, 按 (runtimeDeviceID, type, code) 隔离多设备与接收器多槽位
     private var activeBindings: [PressSessionKey: ActiveBindingSession] = [:]
-    private var consumedTriggerClicks: Set<NativeMouseClick> = []
+    private var consumedTriggerClicks: [NativeMouseClick: UUID] = [:]
+    // 只保留两个原生侧键各自最近的释放。切换修饰键或应用后，另一条绑定仍立即生效。
+    private var sideReleases: [UInt16: (bindingID: UUID, timestamp: CGEventTimestamp)] = [:]
     /// 跟踪当前按住且已消费的 keyboard trigger 按键, 确保 autorepeat 延续首次仲裁并在 keyUp 正确配对
     private var consumedTriggerKeyDowns: Set<PressSessionKey> = []
 
@@ -50,6 +52,8 @@ class InputProcessor: ModifierFlagsProviding {
     private struct NativeMouseClick: Hashable {
         let button: UInt16
         let number: Int64
+
+        var isSideButton: Bool { button == 3 || button == 4 }
 
         init?(_ event: InputEvent) {
             guard event.type == .mouse, case let .cgEvent(mouseEvent) = event.source else { return nil }
@@ -94,6 +98,7 @@ class InputProcessor: ModifierFlagsProviding {
         let sessions = Array(activeBindings.values)
         activeBindings.removeAll()
         consumedTriggerClicks.removeAll(keepingCapacity: true)
+        sideReleases.removeAll(keepingCapacity: true)
         consumedTriggerKeyDowns.removeAll(keepingCapacity: true)
 
         var lastModifierCode: UInt16?
@@ -213,8 +218,11 @@ class InputProcessor: ModifierFlagsProviding {
         let pendingClick = consumedTriggerClicks.isEmpty ? nil : NativeMouseClick(event)
         if let pendingClick {
             // A new down supersedes a lost up when a producer reuses an event number.
-            let matched = consumedTriggerClicks.remove(pendingClick) != nil
-            if matched && event.phase == .up {
+            if let bindingID = consumedTriggerClicks.removeValue(forKey: pendingClick), event.phase == .up {
+                if pendingClick.isSideButton, case .cgEvent(let up) = event.source {
+                    sideReleases[pendingClick.button] = Options.shared.buttons.debounceMs > 0
+                        ? (bindingID, up.timestamp) : nil
+                }
                 notifyIfDrained(hadPending: hadPending)
                 return .consumed
             }
@@ -285,7 +293,14 @@ class InputProcessor: ModifierFlagsProviding {
                 if consumedTriggerClicks.count >= Self.pendingTriggerClickLimit {
                     consumedTriggerClicks.removeAll(keepingCapacity: true)
                 }
-                consumedTriggerClicks.insert(click)
+                // 先登记按下，回弹的松开也需要消费，并从最后一次松开重新计时。
+                consumedTriggerClicks[click] = binding.id
+                if click.isSideButton, let last = sideReleases[click.button],
+                   last.bindingID == binding.id, case .cgEvent(let down) = event.source,
+                   down.timestamp >= last.timestamp,
+                   Double(down.timestamp - last.timestamp) < Options.shared.buttons.debounceMs * 1_000_000 {
+                    return .consumed
+                }
             } else if event.type == .keyboard {
                 if consumedTriggerKeyDowns.count >= Self.pendingTriggerClickLimit {
                     consumedTriggerKeyDowns.removeAll(keepingCapacity: true)

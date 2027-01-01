@@ -21,7 +21,7 @@ final class CLIRegistryRoundTripTests: XCTestCase {
         OptionItem.Scroll.Step, OptionItem.Scroll.Speed, OptionItem.Scroll.Duration,
         OptionItem.Scroll.DeadZone, OptionItem.Scroll.SmoothSimTrackpad,
         OptionItem.Scroll.SmoothVertical, OptionItem.Scroll.SmoothHorizontal,
-        OptionItem.Button.Bindings,
+        OptionItem.Button.Bindings, OptionItem.Button.DebounceMs,
         OptionItem.Application.Allowlist, OptionItem.Application.Applications,
         OptionItem.Application.LegacyV1Backup,
     ]
@@ -127,6 +127,19 @@ final class CLIRegistryRoundTripTests: XCTestCase {
         XCTAssertNil(store.writeValue(3.3, for: setting("scroll.speed")))
         XCTAssertTrue(store.isSeeded)
         XCTAssertEqual(store.readValue(for: setting("scroll.speed")) as? Double, 3.3)
+    }
+
+    func testSideButtonDebounceDefaultsOffAndRoundTrips() {
+        let entry = setting("buttons.debounceMs")
+        UserDefaults.standard.removeObject(forKey: OptionItem.Button.DebounceMs)
+        XCTAssertEqual(store.readValue(for: entry) as? Double, 0)
+        XCTAssertNil(store.writeValue(20.0, for: entry))
+        XCTAssertEqual(store.readValue(for: entry) as? Double, 20)
+        for invalid in ["-1", "101"] {
+            if case .success = CLIOptionRegistry.validate(CLIValue.parse(invalid), for: entry) {
+                XCTFail("Expected out-of-range duration to be rejected")
+            }
+        }
     }
 
     /// 校验拒绝: 类型/范围/null/坏 JSON

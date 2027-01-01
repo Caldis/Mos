@@ -3,8 +3,12 @@ import XCTest
 
 final class InputProcessorTests: XCTestCase {
 
+    private var savedDebounceMs = 0.0
+
     override func setUp() {
         super.setUp()
+        savedDebounceMs = Options.shared.buttons.debounceMs
+        Options.shared.buttons.debounceMs = 0
         Options.shared.buttons.binding = []
         ButtonUtils.shared.invalidateCache()
         MouseInteractionSessionController.shared.setTestingMotionTapHooks()
@@ -24,6 +28,7 @@ final class InputProcessorTests: XCTestCase {
     }
 
     override func tearDown() {
+        Options.shared.buttons.debounceMs = savedDebounceMs
         InputProcessor.shared.clearActiveBindings()
         ScrollCore.shared.dashScroll = false
         ScrollCore.shared.dashAmplification = 1.0
@@ -283,6 +288,70 @@ final class InputProcessorTests: XCTestCase {
         XCTAssertFalse(passesThroughButtonTap(down))
         XCTAssertTrue(passesThroughButtonTap(try nativeSideButton(.down, code: 3, number: 0)))
         XCTAssertTrue(passesThroughButtonTap(up))
+    }
+
+    private func sendClick(_ number: Int64, button: UInt16 = 4,
+                           downUS: UInt64, upUS: UInt64) throws {
+        let down = try nativeSideButton(.down, code: button, number: number)
+        let up = try nativeSideButton(.up, code: button, number: number)
+        down.timestamp = downUS * 1_000
+        up.timestamp = upUS * 1_000
+        XCTAssertFalse(passesThroughButtonTap(down))
+        XCTAssertFalse(passesThroughButtonTap(up))
+    }
+
+    func testButtonCore_sideButtonDebounceUsesLastPairedRelease() throws {
+        Options.shared.buttons.binding = [sideButtonBinding(code: 4, shortcut: "closeWindow")]
+        ButtonUtils.shared.invalidateCache()
+        var generated: [CGEvent] = []
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { generated.append($0) }
+
+        // Disabled by default. Replay two measured release-to-press gaps with and without filtering.
+        let pair: [CGEventType] = [.keyDown, .keyUp]
+        for (interval, expectedCount) in [(0.0, 4), (5.0, 3), (20.0, 2)] {
+            InputProcessor.shared.clearActiveBindings()
+            Options.shared.buttons.debounceMs = interval
+            generated.removeAll()
+            try sendClick(1, downUS: 0, upUS: 87_260)
+            try sendClick(2, downUS: 93_040, upUS: 137_900)
+            try sendClick(3, downUS: 500_000, upUS: 611_180)
+            try sendClick(4, downUS: 613_590, upUS: 658_950)
+            XCTAssertEqual(generated.map(\.type), Array(repeating: pair, count: expectedCount).flatMap { $0 })
+            XCTAssertTrue(generated.allSatisfy { $0.keyCode == SystemShortcut.closeWindow.code })
+        }
+    }
+
+    func testButtonCore_sideButtonDebounceIsImmediateAndIndependent() throws {
+        Options.shared.buttons.debounceMs = 20
+        Options.shared.buttons.binding = [
+            sideButtonBinding(code: 4, shortcut: "closeWindow"),
+            sideButtonBinding(code: 3, shortcut: "navigateBack")
+        ]
+        ButtonUtils.shared.invalidateCache()
+        var keys: [CGKeyCode] = []
+        ShortcutExecutor.shared.testingKeyboardEventObserver = { if $0.type == .keyDown { keys.append($0.keyCode) } }
+        let down = try nativeSideButton(.down, code: 4, number: 10)
+        down.timestamp = 0
+        XCTAssertFalse(passesThroughButtonTap(down))
+        XCTAssertEqual(keys, [SystemShortcut.closeWindow.code])
+        let up = try nativeSideButton(.up, code: 4, number: 10)
+        up.timestamp = 1_000_000_000
+        XCTAssertFalse(passesThroughButtonTap(up))
+        try sendClick(11, button: 3, downUS: 1_001_000, upUS: 1_010_000)
+        try sendClick(12, downUS: 1_019_999, upUS: 1_050_000)
+        try sendClick(13, downUS: 1_055_000, upUS: 1_080_000)
+        XCTAssertEqual(keys, [SystemShortcut.closeWindow.code, SystemShortcut.navigateBack.code])
+        try sendClick(14, downUS: 1_100_000, upUS: 1_180_000) // exactly 20 ms
+        XCTAssertEqual(keys.count, 3)
+        InputProcessor.shared.clearActiveBindings()
+        try sendClick(15, downUS: 1_181_000, upUS: 1_240_000)
+        XCTAssertEqual(keys.count, 4)
+
+        Options.shared.buttons.binding = [sideButtonBinding(code: 4, shortcut: "navigateBack")]
+        ButtonUtils.shared.invalidateCache()
+        try sendClick(16, downUS: 1_241_000, upUS: 1_270_000)
+        XCTAssertEqual(keys.count, 5)
+        XCTAssertEqual(keys.last, SystemShortcut.navigateBack.code)
     }
 
     private func sideButtonBinding(code: UInt16, modifiers: CGEventFlags = [],

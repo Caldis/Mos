@@ -20,6 +20,19 @@ When a side button is assigned to switch Spaces, Mos handles both the press
 and release. This prevents accidental Back or Forward navigation in a
 browser when you are already at the first or last Space.
 
+## Side button debounce
+
+If one press sometimes closes two tabs, open **Preferences → Buttons** and
+try **20 ms** for **Side button debounce**. The first press takes effect
+immediately. After release, Mos ignores another press of the same binding
+within the selected interval. The two side buttons have separate timers.
+
+This global setting accepts 0–100 ms and defaults to **0** (off). It applies
+to one-shot actions on standard Back and Forward mouse buttons, including
+per-app bindings. It leaves held actions, custom key combinations, keyboard
+input and Logitech HID++ events unchanged. Reduce the interval if quick
+intentional clicks are missed.
+
 ## Recording
 
 Click the record button, then press the mouse button (plus optional

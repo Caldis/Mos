@@ -42,6 +42,10 @@ class PreferencesButtonsViewController: NSViewController, ButtonOptionsContextPr
     }()
 
     // MARK: - UI Elements
+    private let debounceRow = NSStackView()
+    private let debounceField = NSTextField()
+    private let debounceStepper = NSStepper()
+
     // 表格
     @IBOutlet weak var tableHead: NSVisualEffectView!
     @IBOutlet weak var tableView: NSTableView!
@@ -89,6 +93,7 @@ class PreferencesButtonsViewController: NSViewController, ButtonOptionsContextPr
         tableView.menu = rowContextMenu
         tableView.intercellSpacing = .zero
         syncColumnWidthToViewport()
+        setupDebounceControl()
         // 读取设置
         loadOptionsToView()
         // 指示器: tooltip + 订阅 Manager 活动状态变化通知
@@ -215,8 +220,63 @@ class PreferencesButtonsViewController: NSViewController, ButtonOptionsContextPr
  * 数据持久化
  **/
 extension PreferencesButtonsViewController {
+    private func setupDebounceControl() {
+        let title = NSLocalizedString("Side button debounce", comment: "Time in milliseconds to ignore side button bounce after release")
+        let label = NSTextField(labelWithString: title)
+        let unit = NSTextField(labelWithString: "ms")
+        let range = OPTIONS_BUTTONS_DEFAULT.debounceRange
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.minimum = NSNumber(value: range.lowerBound)
+        formatter.maximum = NSNumber(value: range.upperBound)
+        debounceField.formatter = formatter
+        debounceField.alignment = .right
+        debounceField.cell?.sendsActionOnEndEditing = true
+        debounceStepper.minValue = range.lowerBound
+        debounceStepper.maxValue = range.upperBound
+        debounceStepper.valueWraps = false
+        for control in [label, debounceField, unit] {
+            control.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        }
+        for control: NSControl in [debounceField, debounceStepper] {
+            control.controlSize = .small
+            control.target = self
+            control.action = #selector(changeDebounce(_:))
+            control.setAccessibilityLabel(title)
+        }
+        debounceRow.orientation = .horizontal
+        debounceRow.alignment = .centerY
+        debounceRow.spacing = 5
+        debounceRow.toolTip = NSLocalizedString("Ignore repeated side button actions after release. Set to 0 to turn off.", comment: "Side button debounce tooltip")
+        [label, debounceField, debounceStepper, unit].forEach { debounceRow.addArrangedSubview($0) }
+        debounceRow.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(debounceRow)
+        NSLayoutConstraint.activate([
+            debounceField.widthAnchor.constraint(equalToConstant: 50),
+            debounceRow.centerYAnchor.constraint(equalTo: tableFoot.centerYAnchor),
+            debounceRow.leadingAnchor.constraint(greaterThanOrEqualTo: delButton.trailingAnchor, constant: 8),
+            debounceRow.trailingAnchor.constraint(equalTo: activityIndicator.leadingAnchor, constant: -16)
+        ])
+    }
+
+    @objc private func changeDebounce(_ sender: NSControl) {
+        guard currentTargetApplication == nil else { return }
+        let value = sender.doubleValue
+        if OPTIONS_BUTTONS_DEFAULT.debounceRange.contains(value) {
+            Options.shared.buttons.debounceMs = value
+        }
+        refreshDebounceControl()
+    }
+
+    private func refreshDebounceControl() {
+        debounceRow.isHidden = currentTargetApplication != nil
+        debounceField.doubleValue = Options.shared.buttons.debounceMs
+        debounceStepper.doubleValue = Options.shared.buttons.debounceMs
+    }
+
     // 从 Options (全局或目标应用) 加载到界面
     func loadOptionsToView() {
+        refreshDebounceControl()
         if !canEditButtonBindings() {
             stopActiveInteractions()
         }

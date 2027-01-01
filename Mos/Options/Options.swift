@@ -48,6 +48,7 @@ struct OptionItem {
     }
 
     struct Button {
+        static let DebounceMs = "buttonDebounceMs"
         static let Bindings = "buttonBindings"
     }
 
