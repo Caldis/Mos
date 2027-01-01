@@ -481,7 +481,7 @@ static int cmd_profile(const console_args_t *args)
     if (strcmp(sub, "set") == 0 && args->argc >= 3) {
         bench_profile_t next;
         if (!bench_profile_parse(args->argv[2], &next)) {
-            console_reply_err("unknown profile: %s (expected usb_mouse|usb_bolt|usb_unifying|ble_mouse|ble_logi)", args->argv[2]);
+            console_reply_err("unknown profile: %s (expected usb_mouse|usb_bolt|usb_unifying|ble_mouse|ble_logi|ble_logi_kbd)", args->argv[2]);
             return -1;
         }
         s_cfg.profile = (uint8_t)next;

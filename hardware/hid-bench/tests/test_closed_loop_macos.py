@@ -238,6 +238,12 @@ def test_closed_loop_usb_bolt_hidpp_with_live_progress(
             assert all(d["serial"].upper() == mac.upper() for d in devices), devices
             usage_pages = {d["usagePage"] for d in devices}
             assert "0x0001" in usage_pages and "0xFF43" in usage_pages, devices
+            mouse_dev = next((d for d in devices if d["usagePage"] == "0x0001" and d["usage"] == "0x0002"), None)
+            logi_dev = next((d for d in devices if d["usagePage"] == "0xFF43"), None)
+            assert mouse_dev is not None and mouse_dev["hasMouseCollection"] is True, devices
+            assert any(p["usagePage"] == "0x0001" and p["usage"] == "0x0002" for p in mouse_dev["deviceUsagePairs"]), mouse_dev
+            assert logi_dev is not None and logi_dev["hasMouseCollection"] is False, devices
+            assert any(p["usagePage"] == "0xFF43" for p in logi_dev["deviceUsagePairs"]), logi_dev
 
             # Step 2: Real USB IOHIDDeviceSetReport HID++ 2.0 handshake (Ping, GetFeature, ControlCount, DPI, Divert)
             step = 2
@@ -450,6 +456,14 @@ def test_closed_loop_profile_switching_unifying_and_ble_logi(observer_bin: Path,
     sess, app, _ = _wait_device_ready(target_mac=bench_target.mac, timeout=10.0)
     try:
         assert app["profile"] == "ble_logi" and app["transport"] == "ble" and app["vid"] == "0x046D"
+        _send_cmd(sess, "profile set ble_logi_kbd")
+    finally:
+        sess.close()
+
+    time.sleep(1.5)
+    sess, app, _ = _wait_device_ready(target_mac=bench_target.mac, timeout=10.0)
+    try:
+        assert app["profile"] == "ble_logi_kbd" and app["transport"] == "ble" and app["vid"] == "0x046D" and app["pid"] == "0xBEE4"
         _send_cmd(sess, "profile set usb_bolt")
     finally:
         sess.close()

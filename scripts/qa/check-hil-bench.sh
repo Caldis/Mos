@@ -108,10 +108,23 @@ detect_usb_bench_count() {
     echo "0"
     return 0
   fi
-  # Match Mos Bench USB devices (VID=0x046D=1133, PID=0xBEE0..0xBEE4=48864..48868 or "Mos Bench")
+  # Fast path: match Mos Bench USB HID profiles ("Mos Bench ...").
   local count
   count="$(ioreg -p IOUSB -l -w 0 2>/dev/null | grep -Ec '"USB Product Name" = "Mos Bench' || true)"
-  echo "${count:-0}"
+  if [[ "${count:-0}" -gt 0 ]]; then
+    echo "$count"
+    return 0
+  fi
+  # Fallback: boards switched into BLE profiles (ble_mouse / ble_logi / ble_logi_kbd) expose
+  # Espressif USB-Serial-JTAG instead of TinyUSB HID. Probe bound devices if esp-harness is available.
+  local py="${1:-}"
+  if [[ -n "$py" && -f "$BENCH_DIR/hardware.local.json" ]]; then
+    local ble_count
+    ble_count="$(cd "$BENCH_DIR" && "$py" -m esp_harness mos-bench devices --json 2>/dev/null | "$py" -c 'import json,sys; d=json.load(sys.stdin); print(d.get("count", 0))' 2>/dev/null || echo "0")"
+    echo "${ble_count:-0}"
+    return 0
+  fi
+  echo "0"
 }
 
 print_no_hardware_advisory() {
@@ -138,7 +151,7 @@ if [[ "$MODE" == "auto" ]]; then
 fi
 
 HARNESS_PY="$(resolve_harness_python || true)"
-USB_COUNT="$(detect_usb_bench_count)"
+USB_COUNT="$(detect_usb_bench_count "$HARNESS_PY")"
 
 if [[ "$MODE" == "probe" ]]; then
   echo "[check-hil-bench] platform=$(uname -s) usb_bench_devices=$USB_COUNT harness_python=${HARNESS_PY:-missing}"

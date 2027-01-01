@@ -46,6 +46,11 @@ def test_local_mos_hidpp_plugin_command_formatting():
         == "profile set ble_logi"
     )
     assert (
+        mos_plugin.build_bench_command(argparse.Namespace(bench_sub="profile", name="ble_logi_kbd", no_reboot=False))
+        == "profile set ble_logi_kbd"
+    )
+    assert "ble_logi_kbd" in mos_plugin.PROFILES
+    assert (
         mos_plugin.build_bench_command(argparse.Namespace(bench_sub="pid", value="0xC548", no_reboot=True))
         == "profile pid 0xC548 no-reboot"
     )
@@ -93,6 +98,10 @@ int main(void) {
     if (!bench_profile_parse("usb_bolt", &p) || p != BENCH_PROFILE_USB_BOLT) return 1;
     if (bench_profile_vendor_id(p) != 0x046Du) return 2;
     if (bench_profile_default_pid(p) != 0xBEE2u) return 3;
+    if (!bench_profile_parse("ble_logi_kbd", &p) || p != BENCH_PROFILE_BLE_LOGI_KBD) return 4;
+    if (!bench_profile_is_ble(p) || !bench_profile_is_logi(p)) return 5;
+    if (bench_profile_vendor_id(p) != 0x046Du || bench_profile_default_pid(p) != 0xBEE4u) return 6;
+    if (!bench_profile_parse("m720", &p) || p != BENCH_PROFILE_BLE_LOGI_KBD) return 7;
 
     /* 2. Receiver mode handshake + 0xB5 + IRoot + REPROG + DPI + SmartShift */
     logi_hidpp_state_t st;
@@ -163,6 +172,17 @@ int main(void) {
     /* Fault injection: quirk_b5_fail */
     st.quirk_b5_fail = true;
     if (!logi_hidpp_handle_rx(&st, req_b5, sizeof(req_b5), reply, &rlen) || reply[2] != 0x8F || reply[5] != 0x02) return 30;
+
+    /* 3. BLE Direct mode (ble_logi / ble_logi_kbd M720) handshake + divert + chord on devIdx=0xFF */
+    logi_hidpp_state_t ble;
+    logi_hidpp_init(&ble, LOGI_MODE_BLE_DIRECT);
+    uint8_t ble_ping[20] = {0x11, 0xFF, 0x00, 0x11, 0x00, 0x00, 0xA5};
+    if (!logi_hidpp_handle_rx(&ble, ble_ping, sizeof(ble_ping), reply, &rlen) || reply[1] != 0xFF || reply[4] != 4 || reply[6] != 0xA5) return 36;
+    uint8_t ble_div_gest[20] = {0x11, 0xFF, LOGI_FEAT_IDX_REPROG_V4, 0x31, 0x00, 0xD7, 0x03};
+    if (!logi_hidpp_handle_rx(&ble, ble_div_gest, sizeof(ble_div_gest), reply, &rlen)) return 37;
+    if (!logi_hidpp_is_diverted(&ble, 0xFF, 0x00D7u)) return 38;
+    if (!logi_hidpp_set_button(&ble, 0xFF, 0x00D7u, true, &act) || act.route != LOGI_BTN_ROUTE_HIDPP || act.hidpp_report[1] != 0xFF) return 39;
+    if (act.hidpp_report[4] != 0x00 || act.hidpp_report[5] != 0xD7) return 40;
 
     puts("LOGI_HIDPP_HOST_OK");
     return 0;
@@ -373,3 +393,48 @@ int main(int argc, char **argv) {
         display_fb.write_png_rgb888(preview_dir / f"host_preview_360_{mode}.png", 360, 360, rgb)
         rgb_by_mode[mode] = rgb
     assert rgb_by_mode["running"] != rgb_by_mode["pass"] != rgb_by_mode["fail"]
+
+
+def test_ble_logi_kbd_report_descriptor_top_level_collections():
+    """Parse k_ble_logi_kbd_map HID descriptor bytes to prove M720-style collection order."""
+    import re
+
+    src = (MAIN_DIR / "ble_hid_transport.c").read_text(encoding="utf-8")
+    m = re.search(r"k_ble_logi_kbd_map\[\]\s*=\s*\{(.*?)\};", src, re.S)
+    assert m is not None, "k_ble_logi_kbd_map not found in ble_hid_transport.c"
+    body = re.sub(r"/\*.*?\*/", "", m.group(1), flags=re.S)
+    tokens = [t.strip() for t in body.split(",") if t.strip()]
+    macros = {"BLE_REPORT_ID_MOUSE": 0x01, "BLE_REPORT_ID_KBD": 0x02, "BLE_REPORT_ID_HIDPP": 0x11}
+    raw = bytes(macros[t] if t in macros else int(t, 0) for t in tokens)
+
+    # Walk USB HID 1.11 short items and collect top-level Application (0x01) collections.
+    usage_page = 0
+    local_usages: list[int] = []
+    depth = 0
+    top_apps: list[tuple[int, int]] = []
+    i = 0
+    while i < len(raw):
+        b = raw[i]
+        size_code = b & 0x03
+        size = 4 if size_code == 3 else size_code
+        item_type = (b >> 2) & 0x03
+        tag = (b >> 4) & 0x0F
+        val = int.from_bytes(raw[i + 1 : i + 1 + size], "little") if size else 0
+        i += 1 + size
+        if item_type == 1 and tag == 0x00:  # Global: Usage Page
+            usage_page = val
+        elif item_type == 2 and tag == 0x00:  # Local: Usage
+            local_usages.append(val)
+        elif item_type == 0 and tag == 0x0A:  # Main: Collection
+            if depth == 0 and val == 0x01:
+                top_apps.append((usage_page, local_usages[0] if local_usages else 0))
+            depth += 1
+            local_usages.clear()
+        elif item_type == 0 and tag == 0x0C:  # Main: End Collection
+            depth -= 1
+            local_usages.clear()
+        elif item_type == 0:  # Main: Input/Output/Feature
+            local_usages.clear()
+
+    assert depth == 0, f"Unbalanced HID Collection/EndCollection in k_ble_logi_kbd_map (depth={depth})"
+    assert top_apps == [(0x0001, 0x0006), (0x0001, 0x0002), (0xFF43, 0x0202)], top_apps

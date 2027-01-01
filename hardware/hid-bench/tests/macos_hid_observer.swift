@@ -9,6 +9,11 @@ import Foundation
 import IOKit
 import IOKit.hid
 
+struct UsagePair: Encodable {
+    let usagePage: Int
+    let usage: Int
+}
+
 struct DeviceSnapshot: Encodable {
     let vendorId: Int
     let productId: Int
@@ -17,6 +22,8 @@ struct DeviceSnapshot: Encodable {
     let usagePage: Int
     let usage: Int
     let serial: String
+    let deviceUsagePairs: [UsagePair]
+    let hasMouseCollection: Bool
 }
 
 final class Observer {
@@ -53,9 +60,21 @@ final class Observer {
             return
         }
 
+        let rawPairs = IOHIDDeviceGetProperty(device, kIOHIDDeviceUsagePairsKey as CFString) as? [[String: Any]] ?? []
+        let pairs: [UsagePair] = rawPairs.compactMap { pair in
+            guard let pairUP = pair[kIOHIDDeviceUsagePageKey as String] as? Int,
+                  let pairU = pair[kIOHIDDeviceUsageKey as String] as? Int else {
+                return nil
+            }
+            return UsagePair(usagePage: pairUP, usage: pairU)
+        }
+        let hasMouseCollection = pairs.contains { $0.usagePage == 0x0001 && $0.usage == 0x0002 }
+        let isBLE = transport.lowercased().contains("bluetooth")
+
         devices.append(DeviceSnapshot(
             vendorId: vid, productId: pid, product: product,
-            transport: transport, usagePage: up, usage: u, serial: serial
+            transport: transport, usagePage: up, usage: u, serial: serial,
+            deviceUsagePairs: pairs, hasMouseCollection: hasMouseCollection
         ))
 
         let openRes = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
@@ -63,6 +82,8 @@ final class Observer {
         buf.initialize(repeating: 0, count: 64)
         buffers.append(buf)
         let ctx = Unmanaged.passUnretained(self).toOpaque()
+
+        let isBLECompositeMouse = isBLE && up == 0x0001 && u == 0x0006 && hasMouseCollection
 
         if up == 0xFF43 || up == 0xFF00 {
             logiDevice = device
@@ -77,9 +98,9 @@ final class Observer {
                     obs.logiReports.append(bytes)
                 }, ctx)
             }
-        } else if up == 0x0001 && u == 0x0002 {
+        } else if (up == 0x0001 && u == 0x0002) || isBLECompositeMouse {
             mouseDevice = device
-            if transport.lowercased().contains("bluetooth") {
+            if isBLE {
                 logiDevice = device
             }
             if openRes == kIOReturnSuccess {
@@ -171,6 +192,13 @@ if mode == "enumerate" {
             "usagePage": String(format: "0x%04X", d.usagePage),
             "usage": String(format: "0x%04X", d.usage),
             "serial": d.serial,
+            "hasMouseCollection": d.hasMouseCollection,
+            "deviceUsagePairs": d.deviceUsagePairs.map { pair in
+                [
+                    "usagePage": String(format: "0x%04X", pair.usagePage),
+                    "usage": String(format: "0x%04X", pair.usage),
+                ]
+            },
         ]
     }
     var vendorOpenRc: Int32 = -1

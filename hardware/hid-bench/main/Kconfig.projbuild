@@ -20,6 +20,9 @@ menu "Mos HID Bench Configuration"
 
         config HID_BENCH_DEFAULT_PROFILE_BLE_LOGI
             bool "Logitech BLE Direct Mouse (PnP 0x046D + Mouse + Vendor 0xFF43 Report 0x11)"
+
+        config HID_BENCH_DEFAULT_PROFILE_BLE_LOGI_KBD
+            bool "Logitech BLE M720-Style Mouse (PrimaryUsage Keyboard 0x01/0x06 + Mouse + Vendor 0xFF43)"
     endchoice
 
     choice HID_BENCH_DISPLAY_BACKEND

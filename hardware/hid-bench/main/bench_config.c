@@ -23,6 +23,7 @@ const char *bench_profile_name(bench_profile_t p)
     case BENCH_PROFILE_USB_UNIFYING: return "usb_unifying";
     case BENCH_PROFILE_BLE_MOUSE:    return "ble_mouse";
     case BENCH_PROFILE_BLE_LOGI:     return "ble_logi";
+    case BENCH_PROFILE_BLE_LOGI_KBD: return "ble_logi_kbd";
     default:                         return "unknown";
     }
 }
@@ -35,6 +36,7 @@ const char *bench_profile_short_label(bench_profile_t p)
     case BENCH_PROFILE_USB_UNIFYING: return "USB UNIFY";
     case BENCH_PROFILE_BLE_MOUSE:    return "BLE MOUSE";
     case BENCH_PROFILE_BLE_LOGI:     return "BLE LOGI";
+    case BENCH_PROFILE_BLE_LOGI_KBD: return "BLE M720";
     default:                         return "UNKNOWN";
     }
 }
@@ -64,6 +66,11 @@ bool bench_profile_parse(const char *name, bench_profile_t *out)
         *out = BENCH_PROFILE_BLE_LOGI;
         return true;
     }
+    if (strcmp(name, "ble_logi_kbd") == 0 || strcmp(name, "ble-logi-kbd") == 0 ||
+        strcmp(name, "ble_m720") == 0 || strcmp(name, "m720") == 0) {
+        *out = BENCH_PROFILE_BLE_LOGI_KBD;
+        return true;
+    }
     return false;
 }
 
@@ -76,14 +83,17 @@ bool bench_profile_is_usb(bench_profile_t p)
 
 bool bench_profile_is_ble(bench_profile_t p)
 {
-    return p == BENCH_PROFILE_BLE_MOUSE || p == BENCH_PROFILE_BLE_LOGI;
+    return p == BENCH_PROFILE_BLE_MOUSE ||
+           p == BENCH_PROFILE_BLE_LOGI ||
+           p == BENCH_PROFILE_BLE_LOGI_KBD;
 }
 
 bool bench_profile_is_logi(bench_profile_t p)
 {
     return p == BENCH_PROFILE_USB_BOLT ||
            p == BENCH_PROFILE_USB_UNIFYING ||
-           p == BENCH_PROFILE_BLE_LOGI;
+           p == BENCH_PROFILE_BLE_LOGI ||
+           p == BENCH_PROFILE_BLE_LOGI_KBD;
 }
 
 uint16_t bench_profile_vendor_id(bench_profile_t p)
@@ -101,6 +111,7 @@ uint16_t bench_profile_default_pid(bench_profile_t p)
     case BENCH_PROFILE_USB_UNIFYING: return 0xBEE1u;
     case BENCH_PROFILE_BLE_MOUSE:    return 0x4005u;
     case BENCH_PROFILE_BLE_LOGI:     return 0xBEE3u;
+    case BENCH_PROFILE_BLE_LOGI_KBD: return 0xBEE4u;
     default:                         return 0x4004u;
     }
 }
@@ -124,6 +135,7 @@ const char *bench_profile_product_name(bench_profile_t p)
     case BENCH_PROFILE_USB_UNIFYING: return "Mos Bench Unifying Receiver";
     case BENCH_PROFILE_BLE_MOUSE:    return "Mos Bench BLE Mouse";
     case BENCH_PROFILE_BLE_LOGI:     return "Mos Bench MX 3S BLE";
+    case BENCH_PROFILE_BLE_LOGI_KBD: return "Mos Bench M720 BLE";
     default:                         return "Mos HID Bench";
     }
 }
@@ -142,6 +154,8 @@ void bench_config_defaults(bench_nvs_cfg_t *out)
     out->profile = (uint8_t)BENCH_PROFILE_BLE_MOUSE;
 #elif defined(CONFIG_HID_BENCH_DEFAULT_PROFILE_BLE_LOGI)
     out->profile = (uint8_t)BENCH_PROFILE_BLE_LOGI;
+#elif defined(CONFIG_HID_BENCH_DEFAULT_PROFILE_BLE_LOGI_KBD)
+    out->profile = (uint8_t)BENCH_PROFILE_BLE_LOGI_KBD;
 #else
     out->profile = (uint8_t)BENCH_PROFILE_USB_BOLT;
 #endif

@@ -13,7 +13,7 @@ from esp_harness.core.ports import resolve_port
 from esp_harness.exit_codes import CLAIM_BLOCKED, CLI_MISUSE, DEVICE_BUSY, GENERIC_ERROR, OK, VERIFY_FAILED
 from esp_harness.output import Output
 
-PROFILES = ["usb_mouse", "usb_bolt", "usb_unifying", "ble_mouse", "ble_logi"]
+PROFILES = ["usb_mouse", "usb_bolt", "usb_unifying", "ble_mouse", "ble_logi", "ble_logi_kbd"]
 
 
 def _register_cli(sub: Any, add_common_flags: Any) -> None:

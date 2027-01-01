@@ -16,12 +16,13 @@ Headless-first ESP32-S3 hardware-in-the-loop (HIL) mouse and Logitech HID++ 2.0 
   - `running`: 2s smoothstep breathing blue `(0, 0, 0..12)`
   - `warn` (quirk / fault-injection): double-flash amber `(16, 6, 0)`
   - `fail`: solid red `(16, 0, 0)`
-- Supports all 5 mouse morphologies on one ESP32-S3 board via NVS-persisted runtime profiles (`profile set <name>`):
+- Supports all 6 mouse morphologies on one ESP32-S3 board via NVS-persisted runtime profiles (`profile set <name>`):
   - `usb_mouse`: Standard wired USB mouse (16-bit XY, 8 buttons, Wheel, AC Pan, 1000 Hz)
   - `usb_bolt`: Logitech Bolt-style USB receiver (`VID=0x046D`, Mouse + Vendor `0xFF43` HID++, 6 slots, dual-channel divert routing)
   - `usb_unifying`: Logitech Unifying-style USB receiver (`VID=0x046D`, Vendor `0xFF00` HID++)
   - `ble_mouse`: Standard BLE HOGP mouse (USB stays USB-Serial-JTAG)
   - `ble_logi`: Logitech BLE Direct mouse (`VID=0x046D`, `kIOHIDTransportKey="Bluetooth Low Energy"`, Mouse + Vendor `0xFF43` Report ID `0x11`)
+  - `ble_logi_kbd`: Logitech BLE M720-style composite mouse (`VID=0x046D`, `PID=0xBEE4`, Keyboard `0x01/0x06` primary collection + Mouse `0x01/0x02` + Vendor `0xFF43` Report ID `0x11`)
 
 ## Board Presets & Dual-Device Coexistence
 

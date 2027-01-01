@@ -13,6 +13,7 @@ typedef enum {
     BENCH_PROFILE_USB_UNIFYING = 2,
     BENCH_PROFILE_BLE_MOUSE    = 3,
     BENCH_PROFILE_BLE_LOGI     = 4,
+    BENCH_PROFILE_BLE_LOGI_KBD = 5,
     BENCH_PROFILE_COUNT
 } bench_profile_t;
 
