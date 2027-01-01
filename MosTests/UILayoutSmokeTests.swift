@@ -721,18 +721,10 @@ final class UILayoutSmokeTests: XCTestCase {
             return XCTFail("cannot instantiate scrollingWithApplication scene")
         }
         controller.updateTargetApplication(with: app)
-=======
-    func testScrollingTabLayout() throws {
-        let storyboard = NSStoryboard(name: "Main", bundle: Bundle(for: PreferencesScrollingViewController.self))
-        guard let controller = storyboard.instantiateController(withIdentifier: "scrolling") as? NSViewController else {
-            return XCTFail("cannot instantiate the scrolling scene")
-        }
->>>>>>> 915fdbc6 (fix(preferences): update scroll parameter values live while dragging sliders)
         let view = controller.view
         let window = layoutInWindow(view, width: 450)
         defer { window.orderOut(nil) }
         let height = view.fittingSize.height
-<<<<<<< HEAD
         XCTAssert((400...560).contains(height), "scrolling popover height \(height) out of sane range")
         assertNoAmbiguity(in: view)
         assertNoCollapsedText(in: view)

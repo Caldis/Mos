@@ -12,7 +12,9 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
 
     // Target application
     // - Using when the VC is inside the Application Setting Popup
-    var currentTargetApplication: Application?
+    var currentTargetApplication: Application? {
+        willSet { commitPendingSliderCommits() }
+    }
     // UI Elements
     @IBOutlet weak var scrollSmoothCheckBox: NSButton!
     @IBOutlet weak var scrollReverseCheckBox: NSButton!
@@ -40,6 +42,17 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
     private weak var currentRecordingPopup: NSButton?
     private var lastResetButtonVisible: Bool?
 
+    private enum SliderParameter: Hashable {
+        case step, speed, duration
+    }
+    private static let sliderCommitThrottleInterval: TimeInterval = 0.12
+    private var pendingSliderCommits: [SliderParameter: Double] = [:]
+    private var sliderCommitWorkItem: DispatchWorkItem?
+    #if DEBUG
+    internal var isSliderDraggingProviderForTests: (() -> Bool)?
+    internal var sliderCommitThrottleIntervalForTests: TimeInterval?
+    #endif
+
     override func viewDidLoad() {
         // 禁止自动 Focus, 等宽数字避免拖动时文本抖动
         for input in [scrollStepInput, scrollSpeedInput, scrollDurationInput] {
@@ -62,16 +75,19 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
     }
 
     @objc private func handleExternalOptionsChange() {
+        cancelPendingSliderCommits()
         syncViewWithOptions()
     }
 
     override func viewWillDisappear() {
         super.viewWillDisappear()
+        commitPendingSliderCommits()
         keyRecorder.stopRecording()
         currentRecordingPopup = nil
     }
 
     deinit {
+        cancelPendingSliderCommits()
         NotificationCenter.default.removeObserver(self)
         keyRecorder.stopRecording()
     }
@@ -144,88 +160,71 @@ class PreferencesScrollingViewController: NSViewController, ScrollOptionsContext
     
     // 步长
     @IBAction func scrollStepSliderChange(_ sender: NSSlider) {
-        setScrollStep(value: sender.doubleValue)
+        setScrollStep(value: sender.doubleValue, deferCommit: isContinuousSliderDrag())
     }
     @IBAction func scrollStepInputChange(_ sender: NSTextField) {
-        setScrollStep(value: sender.doubleValue)
+        setScrollStep(value: sender.doubleValue, deferCommit: false)
     }
     @IBAction func scrollStepStepperChange(_ sender: NSStepper) {
-        setScrollStep(value: sender.doubleValue)
+        setScrollStep(value: sender.doubleValue, deferCommit: false)
     }
-    func setScrollStep(value: Double) {
-        guard isTargetApplicationScrollEditable() else { return }
-        let sanitized = sanitizeScrollValue(value, min: scrollStepSlider.minValue, max: scrollStepSlider.maxValue)
-        let scrollOptions = getTargetApplicationScrollOptions()
-        if scrollOptions.step != sanitized {
-            scrollOptions.step = sanitized
-        }
-        syncNumericControls(
+    func setScrollStep(value: Double, deferCommit: Bool = false) {
+        applyNumericScrollChange(
+            parameter: .step,
+            rawValue: value,
             slider: scrollStepSlider,
             stepper: scrollStepStepper,
             input: scrollStepInput,
-            value: sanitized,
-            enabled: isTargetApplicationScrollEditable()
+            deferCommit: deferCommit
         )
-        updateResetButtonState()
     }
     
     // 速度
     @IBAction func scrollSpeedSliderChange(_ sender: NSSlider) {
-        setScrollSpeed(value: sender.doubleValue)
+        setScrollSpeed(value: sender.doubleValue, deferCommit: isContinuousSliderDrag())
     }
     @IBAction func scrollSpeedInputChange(_ sender: NSTextField) {
-        setScrollSpeed(value: sender.doubleValue)
+        setScrollSpeed(value: sender.doubleValue, deferCommit: false)
     }
     @IBAction func scrollSpeedStepperChange(_ sender: NSStepper) {
-        setScrollSpeed(value: sender.doubleValue)
+        setScrollSpeed(value: sender.doubleValue, deferCommit: false)
     }
-    func setScrollSpeed(value: Double) {
-        guard isTargetApplicationScrollEditable() else { return }
-        let sanitized = sanitizeScrollValue(value, min: scrollSpeedSlider.minValue, max: scrollSpeedSlider.maxValue)
-        let scrollOptions = getTargetApplicationScrollOptions()
-        if scrollOptions.speed != sanitized {
-            scrollOptions.speed = sanitized
-        }
-        syncNumericControls(
+    func setScrollSpeed(value: Double, deferCommit: Bool = false) {
+        applyNumericScrollChange(
+            parameter: .speed,
+            rawValue: value,
             slider: scrollSpeedSlider,
             stepper: scrollSpeedStepper,
             input: scrollSpeedInput,
-            value: sanitized,
-            enabled: isTargetApplicationScrollEditable()
+            deferCommit: deferCommit
         )
-        updateResetButtonState()
     }
     
     // 过渡
     @IBAction func scrollDurationSliderChange(_ sender: NSSlider) {
-        setScrollDuration(value: sender.doubleValue)
+        setScrollDuration(value: sender.doubleValue, deferCommit: isContinuousSliderDrag())
     }
     @IBAction func scrollDurationInputChange(_ sender: NSTextField) {
-        setScrollDuration(value: sender.doubleValue)
+        setScrollDuration(value: sender.doubleValue, deferCommit: false)
     }
     @IBAction func scrollDurationStepperChange(_ sender: NSStepper) {
-        setScrollDuration(value: sender.doubleValue)
+        setScrollDuration(value: sender.doubleValue, deferCommit: false)
     }
-    func setScrollDuration(value: Double) {
-        guard isTargetApplicationScrollEditable() else { return }
-        let sanitized = sanitizeScrollValue(value, min: scrollDurationSlider.minValue, max: scrollDurationSlider.maxValue)
-        let scrollOptions = getTargetApplicationScrollOptions()
-        if scrollOptions.duration != sanitized {
-            scrollOptions.duration = sanitized
-        }
-        syncNumericControls(
+    func setScrollDuration(value: Double, deferCommit: Bool = false) {
+        applyNumericScrollChange(
+            parameter: .duration,
+            rawValue: value,
             slider: scrollDurationSlider,
             stepper: scrollDurationStepper,
             input: scrollDurationInput,
-            value: sanitized,
-            enabled: isTargetApplicationScrollEditable()
+            deferCommit: deferCommit
         )
-        updateResetButtonState()
     }
     
     // 重置
     @IBAction func resetToDefaultClick(_ sender: NSButton) {
         guard isTargetApplicationScrollEditable() else { return }
+        cancelPendingSliderCommits()
         if let target = currentTargetApplication {
             target.scroll = OPTIONS_SCROLL_DEFAULT()
         } else {
@@ -246,6 +245,7 @@ extension PreferencesScrollingViewController {
         let isEditable = isTargetApplicationScrollEditable()
         let isDisabled = isTargetApplicationScrollDisabled()
         if !isEditable {
+            cancelPendingSliderCommits()
             keyRecorder.stopRecording()
             currentRecordingPopup = nil
         }
@@ -274,6 +274,88 @@ extension PreferencesScrollingViewController {
         updateResetButtonState()
     }
 
+    private func isContinuousSliderDrag() -> Bool {
+        #if DEBUG
+        if let override = isSliderDraggingProviderForTests {
+            return override()
+        }
+        #endif
+        return NSApp.currentEvent?.type == .leftMouseDragged
+    }
+
+    private var effectiveSliderCommitThrottleInterval: TimeInterval {
+        #if DEBUG
+        if let override = sliderCommitThrottleIntervalForTests {
+            return override
+        }
+        #endif
+        return Self.sliderCommitThrottleInterval
+    }
+
+    private func applyNumericScrollChange(
+        parameter: SliderParameter,
+        rawValue: Double,
+        slider: NSSlider,
+        stepper: NSStepper,
+        input: NSTextField,
+        deferCommit: Bool
+    ) {
+        guard isTargetApplicationScrollEditable() else { return }
+        let sanitized = sanitizeScrollValue(rawValue, min: slider.minValue, max: slider.maxValue)
+        syncNumericControls(
+            slider: slider,
+            stepper: stepper,
+            input: input,
+            value: sanitized,
+            enabled: true
+        )
+        pendingSliderCommits[parameter] = sanitized
+        if deferCommit {
+            scheduleThrottledSliderCommit()
+        } else {
+            commitPendingSliderCommits()
+        }
+        updateResetButtonState()
+    }
+
+    private func scheduleThrottledSliderCommit() {
+        // Throttle rather than trailing-debounce so sustained drags still update live scroll feel
+        // at ~8 Hz while capping UserDefaults / JSONEncoder writes during 60-120 Hz mouse drags.
+        guard sliderCommitWorkItem == nil else { return }
+        let item = DispatchWorkItem { [weak self] in
+            self?.commitPendingSliderCommits()
+        }
+        sliderCommitWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + effectiveSliderCommitThrottleInterval, execute: item)
+    }
+
+    private func cancelPendingSliderCommits() {
+        sliderCommitWorkItem?.cancel()
+        sliderCommitWorkItem = nil
+        pendingSliderCommits.removeAll()
+    }
+
+    private func commitPendingSliderCommits() {
+        sliderCommitWorkItem?.cancel()
+        sliderCommitWorkItem = nil
+        guard !pendingSliderCommits.isEmpty else { return }
+        let commits = pendingSliderCommits
+        pendingSliderCommits.removeAll()
+        guard isTargetApplicationScrollEditable() else { return }
+        let scrollOptions = getTargetApplicationScrollOptions()
+        Options.shared.performBatchUpdate {
+            if let step = commits[.step], scrollOptions.step != step {
+                scrollOptions.step = step
+            }
+            if let speed = commits[.speed], scrollOptions.speed != speed {
+                scrollOptions.speed = speed
+            }
+            if let duration = commits[.duration], scrollOptions.duration != duration {
+                scrollOptions.duration = duration
+            }
+        }
+    }
+
     private func sanitizeScrollValue(_ raw: Double, min minValue: Double, max maxValue: Double) -> Double {
         guard raw.isFinite else { return minValue }
         let clamped = Swift.min(Swift.max(raw, minValue), maxValue)
@@ -295,11 +377,38 @@ extension PreferencesScrollingViewController {
         input.isEnabled = enabled
     }
 
+    private func scrollDiffersFromDefault(_ scroll: OPTIONS_SCROLL_DEFAULT) -> Bool {
+        if pendingSliderCommits.isEmpty {
+            return scroll != DefaultConfigForCompare
+        }
+        let d = DefaultConfigForCompare
+        let effectiveStep = pendingSliderCommits[.step] ?? scroll.step
+        let effectiveSpeed = pendingSliderCommits[.speed] ?? scroll.speed
+        let effectiveDuration = pendingSliderCommits[.duration] ?? scroll.duration
+        return !(
+            scroll.smooth == d.smooth &&
+            scroll.reverse == d.reverse &&
+            scroll.reverseVertical == d.reverseVertical &&
+            scroll.reverseHorizontal == d.reverseHorizontal &&
+            scroll.dash == d.dash &&
+            scroll.toggle == d.toggle &&
+            scroll.block == d.block &&
+            effectiveStep == d.step &&
+            effectiveSpeed == d.speed &&
+            effectiveDuration == d.duration &&
+            scroll.deadZone == d.deadZone &&
+            scroll.smoothSimTrackpad == d.smoothSimTrackpad &&
+            scroll.smoothVertical == d.smoothVertical &&
+            scroll.smoothHorizontal == d.smoothHorizontal &&
+            scroll.durationBeforeSimTrackpadLock == d.durationBeforeSimTrackpadLock
+        )
+    }
+
     // 更新重置按钮状态与显示
     func updateResetButtonState() {
-        let isNotInherit = !isTargetApplicationInheritOptions()
+        let isEditable = isTargetApplicationScrollEditable()
         let scroll = getTargetApplicationScrollOptions()
-        let shouldShowResetButton = isNotInherit && scroll != DefaultConfigForCompare
+        let shouldShowResetButton = isEditable && scrollDiffersFromDefault(scroll)
         // 状态未变时跳过动画与窗口重算 (连续拖动热路径)
         guard lastResetButtonVisible != shouldShowResetButton else { return }
         let isInitialSync = (lastResetButtonVisible == nil)
