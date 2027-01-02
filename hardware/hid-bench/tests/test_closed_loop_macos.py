@@ -133,7 +133,7 @@ def _discover_targets(explicit_port: str | None = None) -> list[BenchTarget]:
             if pi.port in seen_ports:
                 continue
             is_mos_usb = (pi.vid == 0x046D and pi.pid in (0xBEE0, 0xBEE1, 0xBEE2, 0xBEE3, 0xBEE4)) or (
-                bool(pi.product) and "Mos Bench" in str(pi.product)
+                bool(pi.product) and ("Mos Test Mouse" in str(pi.product) or "Mos Bench" in str(pi.product))
             )
             if is_mos_usb:
                 seen_ports.add(pi.port)

@@ -36,8 +36,8 @@ const char *bench_profile_short_label(bench_profile_t p)
     case BENCH_PROFILE_USB_BOLT:     return "USB BOLT";
     case BENCH_PROFILE_USB_UNIFYING: return "USB UNIFY";
     case BENCH_PROFILE_BLE_MOUSE:    return "BLE MOUSE";
-    case BENCH_PROFILE_BLE_LOGI:     return "BLE LOGI";
-    case BENCH_PROFILE_BLE_LOGI_KBD: return "BLE M720";
+    case BENCH_PROFILE_BLE_LOGI:     return "BLE HID++";
+    case BENCH_PROFILE_BLE_LOGI_KBD: return "BLE COMBO";
     default:                         return "UNKNOWN";
     }
 }
@@ -131,13 +131,13 @@ uint16_t bench_profile_effective_pid(const bench_nvs_cfg_t *cfg)
 const char *bench_profile_product_name(bench_profile_t p)
 {
     switch (p) {
-    case BENCH_PROFILE_USB_MOUSE:    return "Mos Bench USB Mouse";
-    case BENCH_PROFILE_USB_BOLT:     return "Mos Bench Bolt Receiver";
-    case BENCH_PROFILE_USB_UNIFYING: return "Mos Bench Unifying Receiver";
-    case BENCH_PROFILE_BLE_MOUSE:    return "Mos Bench BLE Mouse";
-    case BENCH_PROFILE_BLE_LOGI:     return "Mos Bench MX 3S BLE";
-    case BENCH_PROFILE_BLE_LOGI_KBD: return "Mos Bench M720 BLE";
-    default:                         return "Mos HID Bench";
+    case BENCH_PROFILE_USB_MOUSE:    return "Mos Test Mouse (USB)";
+    case BENCH_PROFILE_USB_BOLT:     return "Mos Test Mouse (USB+)";
+    case BENCH_PROFILE_USB_UNIFYING: return "Mos Test Mouse (USB-U)";
+    case BENCH_PROFILE_BLE_MOUSE:    return "Mos Test Mouse (BLE)";
+    case BENCH_PROFILE_BLE_LOGI:     return "Mos Test Mouse (BLE+)";
+    case BENCH_PROFILE_BLE_LOGI_KBD: return "Mos Test Mouse (Combo)";
+    default:                         return "Mos Test Mouse";
     }
 }
 
@@ -152,7 +152,7 @@ void bench_ble_derive_static_addr(
     }
     uint8_t p = (uint8_t)profile;
     /* NimBLE static random address is little-endian; MSB byte[5] top 2 bits MUST be 11 (0xC0). */
-    out_addr_le[0] = (uint8_t)(base_mac[5] ^ (uint8_t)(0x10u + p * 0x17u + salt * 0x29u));
+    out_addr_le[0] = (uint8_t)(base_mac[5] ^ (uint8_t)(0x12u + p * 0x17u + salt * 0x29u));
     out_addr_le[1] = base_mac[4];
     out_addr_le[2] = base_mac[3];
     out_addr_le[3] = base_mac[2];

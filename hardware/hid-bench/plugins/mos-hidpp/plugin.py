@@ -121,7 +121,7 @@ def _list_live_bench_devices(cfg: HarnessConfig | None) -> list[dict[str, Any]]:
         if pi.port in seen_ports:
             continue
         is_mos_usb = (pi.vid == 0x046D and pi.pid in (0xBEE0, 0xBEE1, 0xBEE2, 0xBEE3, 0xBEE4)) or (
-            pi.product and "Mos Bench" in pi.product
+            pi.product and ("Mos Test Mouse" in pi.product or "Mos Bench" in pi.product)
         )
         if is_mos_usb:
             seen_ports.add(pi.port)

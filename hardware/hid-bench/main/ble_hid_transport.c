@@ -257,7 +257,11 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status == 0) {
             s_conn_handle = event->connect.conn_handle;
-            ESP_LOGI(TAG, "BLE peer connected (handle=%u)", (unsigned)s_conn_handle);
+            ESP_LOGI(TAG, "BLE peer connected (handle=%u); initiating Just Works encryption/bonding", (unsigned)s_conn_handle);
+            int sec_rc = ble_gap_security_initiate(s_conn_handle);
+            if (sec_rc != 0 && sec_rc != BLE_HS_EALREADY) {
+                ESP_LOGW(TAG, "ble_gap_security_initiate rc=%d", sec_rc);
+            }
         } else {
             s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
             start_advertising();
@@ -452,7 +456,6 @@ bool ble_hid_transport_init(
     }
 
     const char *dev_name = bench_profile_product_name(s_profile);
-    ble_svc_gap_device_name_set(dev_name);
 
     /* Primary ADV (14 bytes <= 31B BLE limit): Flags + Appearance + TX Power + 16-bit HID UUID 0x1812.
      * Scan Response (<= 31B): Complete Local Name so long profile names never hit BLE_HS_EMSGSIZE (rc=4). */
@@ -494,7 +497,8 @@ bool ble_hid_transport_init(
     memset(&s_hid_cfg, 0, sizeof(s_hid_cfg));
     s_hid_cfg.vendor_id = bench_profile_vendor_id(s_profile);
     s_hid_cfg.product_id = bench_profile_effective_pid(cfg);
-    s_hid_cfg.version = 0x0100;
+    /* Non-zero low byte avoids ESP-IDF ble_svc_dis.c strlen() truncation on the 7-byte PnP ID. */
+    s_hid_cfg.version = 0x0101;
     s_hid_cfg.device_name = dev_name;
     s_hid_cfg.manufacturer_name = bench_profile_is_logi(s_profile) ? "Logitech" : "Mos HIL";
     s_hid_cfg.serial_number = s_serial_buf;
@@ -506,6 +510,11 @@ bool ble_hid_transport_init(
         ESP_LOGE(TAG, "esp_hidd_dev_init failed: 0x%x", err);
         return false;
     }
+
+    /* Set GAP name & mouse appearance AFTER esp_hidd_dev_init(), which calls ble_svc_gap_init()
+     * and otherwise resets Device Name (0x2A00) back to CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME. */
+    (void)ble_svc_gap_device_name_set(dev_name);
+    (void)ble_svc_gap_device_appearance_set(ESP_HID_APPEARANCE_MOUSE);
 
     ble_store_config_init();
     nimble_port_freertos_init(nimble_host_task);

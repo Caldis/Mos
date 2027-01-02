@@ -180,12 +180,12 @@ static char s_serial_buf[32] = "MOS-HID-BENCH";
 static const char *s_strings[] = {
     (const char[]){0x09, 0x04}, /* 0: English (0x0409) */
     "Mos HIL",                  /* 1: Manufacturer */
-    "Mos Bench Bolt Receiver",  /* 2: Product */
+    "Mos Test Mouse (USB+)",    /* 2: Product */
     s_serial_buf,               /* 3: Serial (ESP32 factory MAC for stable matching) */
-    "Mos Bench Console",        /* 4: CDC Interface */
-    "Mos Bench Mouse",          /* 5: HID Mouse */
-    "Mos Bench HID++",          /* 6: HID Vendor */
-    "Mos Bench Keyboard",       /* 7: HID Keyboard */
+    "Mos Test Mouse Console",   /* 4: CDC Interface */
+    "Mos Test Mouse HID",       /* 5: HID Mouse */
+    "Mos Test Mouse HID++",     /* 6: HID Vendor */
+    "Mos Test Mouse Keyboard",  /* 7: HID Keyboard */
 };
 
 static bench_profile_t s_profile = BENCH_PROFILE_USB_BOLT;

@@ -119,9 +119,9 @@ detect_usb_bench_count() {
       return 0
     fi
   fi
-  # Fast fallback without hardware.local.json: match Mos Bench USB HID profiles ("Mos Bench ...").
+  # Fast fallback without hardware.local.json: match Mos Test Mouse / legacy Mos Bench USB HID profiles.
   local count
-  count="$(ioreg -p IOUSB -l -w 0 2>/dev/null | grep -Ec '"USB Product Name" = "Mos Bench' || true)"
+  count="$(ioreg -p IOUSB -l -w 0 2>/dev/null | grep -Ec '"USB Product Name" = "Mos (Test Mouse|Bench)' || true)"
   echo "${count:-0}"
 }
 
