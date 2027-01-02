@@ -31,7 +31,7 @@ Headless-first ESP32-S3 hardware-in-the-loop (HIL) mouse and Logitech HID++ 2.0 
 - `sdkconfig.defaults.s3_zero`: Waveshare ESP32-S3-Zero (headless 4 MB flash + GPIO21 WS2812 RGB LED in RGB order).
 - `sdkconfig.defaults.dual_usb`: ESP32-S3-DevKitC Dual-USB (UART0 console + pure USB-OTG HID).
 
-Both a screened `waveshare_360` and a headless `waveshare_zero` can remain plugged into the same Mac simultaneously in either dual-USB mode (`0x046D:0xBEE2` isolated by `--serial <MAC>`) or dual-transport mode (`waveshare_360` on `usb_bolt` + `waveshare_zero` on `ble_logi_kbd`). Each BLE profile derives a chip-unique, deterministic static random BLE MAC (`ble_addr` in `?app`) so macOS preserves independent GATT caches and NVS bond keys across reboots and firmware reflashes (one-time Bluetooth pair in macOS System Settings, zero manual ops afterwards).
+Both screened (`waveshare_360`) and headless (`waveshare_zero`, `waveshare_zero_2`) boards can remain plugged into the same Mac simultaneously in dual-USB, USB+BLE, or 3-board mixed-morphology mode (`waveshare_360` on `usb_bolt` + `waveshare_zero` on `ble_logi_kbd` + `waveshare_zero_2` on standard non-Logitech `usb_mouse` `0x303A:0x4004`). Each BLE profile derives a chip-unique, deterministic static random BLE MAC (`ble_addr` in `?app`) so macOS preserves independent GATT caches and NVS bond keys across reboots and firmware reflashes (one-time Bluetooth pair in macOS System Settings, zero manual ops afterwards).
 
 ## Console & Plugin Commands
 

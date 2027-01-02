@@ -229,32 +229,117 @@ def test_multi_device_usb_replug_does_not_disrupt_peer(request, observer_bin: Pa
         sess_back.close()
 
 
-def test_multi_device_led_and_progress_independence(request):
-    """Verify two boards track independent progress & LED states concurrently and restore cleanly to READY green."""
+def test_three_board_mixed_standard_mouse_and_dual_logi_isolation(request, observer_bin: Path):  # noqa: F811
+    """3-board mixed morphology proof: standard non-Logi USB mouse + Logi USB Bolt + Logi BLE M720 concurrently."""
     from esp_harness.client import open_persistent_session
 
-    targets = _mounted_logi_targets(request)
+    explicit = request.config.getoption("--harness-port", default=None)
+    targets = [t for t in _discover_targets(explicit_port=explicit) if t.mounted]
+    std_mouse = next((t for t in targets if t.profile == "usb_mouse"), None)
+    usb_logi = next((t for t in targets if t.profile in ("usb_bolt", "usb_unifying")), None)
+    ble_logi = next((t for t in targets if t.profile in ("ble_logi", "ble_logi_kbd")), None)
+    if not (std_mouse and usb_logi and ble_logi):
+        pytest.skip(
+            f"Requires 3 mounted boards covering usb_mouse + usb_bolt/unifying + ble_logi/ble_logi_kbd "
+            f"(found {[(t.name, t.profile) for t in targets]})"
+        )
+
+    vid_std, pid_std = _vid_pid(std_mouse)
+    vid_u, pid_u = _vid_pid(usb_logi)
+    vid_b, pid_b = _vid_pid(ble_logi)
+
+    with open_persistent_session(std_mouse.port, baud=115200) as sess_std, \
+         open_persistent_session(usb_logi.port, baud=115200) as sess_u, \
+         open_persistent_session(ble_logi.port, baud=115200) as sess_b:
+        try:
+            _send_cmd(sess_std, "bench state running 1 3 3-BOARD STD")
+            _send_cmd(sess_u, "bench state running 1 3 3-BOARD USB")
+            _send_cmd(sess_b, "bench state running 1 3 3-BOARD BLE")
+
+            # Confirm all 3 distinct physical morphologies simultaneously in macOS IOHIDManager.
+            enum_std = json.loads(subprocess.check_output(
+                _obs_cmd(observer_bin, vid_std, pid_std, _serial_tokens(std_mouse), "enumerate"),
+                text=True, timeout=10,
+            ))
+            assert enum_std.get("enumerated") is True and all(d["transport"] == "USB" for d in enum_std["devices"]), enum_std
+            assert not any(d["usagePage"] in ("0xFF43", "0xFF00") for d in enum_std["devices"]), enum_std
+
+            # Watch all 3 physical mice in parallel while firing interleaved Logi HID++ chords on USB Bolt & BLE M720.
+            _send_cmd(sess_std, "bench state running 2 3 3-BOARD WATCH")
+            _send_cmd(sess_u, "bench state running 2 3 3-BOARD CHORD")
+            _send_cmd(sess_b, "bench state running 2 3 3-BOARD CHORD")
+
+            proc_std = subprocess.Popen(
+                _obs_cmd(observer_bin, vid_std, pid_std, _serial_tokens(std_mouse), "watch", "2.2", ""),
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            proc_u = subprocess.Popen(
+                _obs_cmd(observer_bin, vid_u, pid_u, _serial_tokens(usb_logi), "watch", "2.2", "divert-on"),
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            proc_b = subprocess.Popen(
+                _obs_cmd(observer_bin, vid_b, pid_b, _serial_tokens(ble_logi), "watch", "2.2", "divert-on"),
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            assert proc_std.stderr is not None and "OBSERVER_READY" in proc_std.stderr.readline()
+            assert proc_u.stderr is not None and "OBSERVER_READY" in proc_u.stderr.readline()
+            assert proc_b.stderr is not None and "OBSERVER_READY" in proc_b.stderr.readline()
+
+            assert _send_cmd(sess_u, "logi btn back down")[0]["route"] == "hidpp"
+            assert _send_cmd(sess_b, "logi btn smartshift down")[0]["route"] == "hidpp"
+            assert _send_cmd(sess_u, "logi btn back up")[0]["route"] == "hidpp"
+            assert _send_cmd(sess_b, "logi btn smartshift up")[0]["route"] == "hidpp"
+
+            doc_std = json.loads(proc_std.communicate(timeout=12)[0])
+            doc_u = json.loads(proc_u.communicate(timeout=12)[0])
+            doc_b = json.loads(proc_b.communicate(timeout=12)[0])
+
+            # Standard non-Logi USB mouse must see ZERO cross-talk reports while both Logi boards stream HID++.
+            assert doc_std["mouseReports"] == [] and doc_std["logiReports"] == [], (
+                f"Standard non-Logi mouse saw unexpected cross-talk: {doc_std}"
+            )
+            assert doc_u["mouseReports"] == [] and len(doc_u["logiReports"]) == 2, doc_u
+            assert doc_b["mouseReports"] == [] and len(doc_b["logiReports"]) == 2, doc_b
+            assert any("00 53" in r for r in doc_u["logiReports"]), doc_u["logiReports"]
+            assert any("00 C4" in r for r in doc_b["logiReports"]), doc_b["logiReports"]
+            assert not any("00 C4" in r for r in doc_u["logiReports"]), doc_u["logiReports"]
+            assert not any("00 53" in r for r in doc_b["logiReports"]), doc_b["logiReports"]
+
+            _send_cmd(sess_std, "bench state pass 3 3 3-BOARD PASS")
+            _send_cmd(sess_u, "bench state pass 3 3 3-BOARD PASS")
+            _send_cmd(sess_b, "bench state pass 3 3 3-BOARD PASS")
+        except Exception:
+            for s in (sess_std, sess_u, sess_b):
+                try:
+                    _send_cmd(s, "bench state fail 2 3 3-BOARD FAIL")
+                except Exception:
+                    pass
+            raise
+
+
+def test_multi_device_led_and_progress_independence(request):
+    """Verify all attached boards track independent progress & LED/screen states concurrently and restore cleanly."""
+    from contextlib import ExitStack
+    from esp_harness.client import open_persistent_session
+
+    explicit = request.config.getoption("--harness-port", default=None)
+    targets = [t for t in _discover_targets(explicit_port=explicit) if t.mounted]
     if len(targets) < 2:
-        pytest.skip(f"Requires >= 2 mounted Logi ESP32 HIL boards (found {len(targets)})")
+        pytest.skip(f"Requires >= 2 mounted ESP32 HIL boards (found {len(targets)})")
 
-    board_a, board_b = targets[0], targets[1]
-    with open_persistent_session(board_a.port, baud=115200) as sess_a, \
-         open_persistent_session(board_b.port, baud=115200) as sess_b:
-        st_a, _ = _send_cmd(sess_a, "bench state warn 4 4 BOARD A WARN")
-        st_b, _ = _send_cmd(sess_b, "bench state running 4 4 BOARD B RUN")
-        assert isinstance(st_a, dict) and st_a["phase"] == "warn"
-        assert isinstance(st_b, dict) and st_b["phase"] == "running"
-        if board_a.has_led:
-            assert st_a["led_state"] == "warn"
-        if board_b.has_led:
-            assert st_b["led_state"] == "running"
+    phases = ("warn", "running", "pass")
+    with ExitStack() as stack:
+        sessions = [stack.enter_context(open_persistent_session(t.port, baud=115200)) for t in targets]
+        for idx, (t, sess) in enumerate(zip(targets, sessions)):
+            ph = phases[idx % len(phases)]
+            st, _ = _send_cmd(sess, f"bench state {ph} {idx + 1} {len(targets)} BOARD {idx + 1}")
+            assert isinstance(st, dict) and st["phase"] == ph
+            if t.has_led:
+                assert st["led_state"] == ph
 
-        # Restore both boards cleanly to IDLE READY green.
-        end_a, _ = _send_cmd(sess_a, "bench state idle 0 0 READY")
-        end_b, _ = _send_cmd(sess_b, "bench state idle 0 0 READY")
-        assert isinstance(end_a, dict) and end_a["phase"] == "idle"
-        assert isinstance(end_b, dict) and end_b["phase"] == "idle"
-        if board_a.has_led:
-            assert end_a["led_state"] == "ready" and end_a["led_rgb"] == "0x000E00"
-        if board_b.has_led:
-            assert end_b["led_state"] == "ready" and end_b["led_rgb"] == "0x000E00"
+        # Restore EVERY attached board cleanly to IDLE READY (green LED on Zero, READY on screened board).
+        for t, sess in zip(targets, sessions):
+            end_st, _ = _send_cmd(sess, "bench state idle 0 0 READY")
+            assert isinstance(end_st, dict) and end_st["phase"] == "idle"
+            if t.has_led:
+                assert end_st["led_state"] == "ready" and end_st["led_rgb"] == "0x000E00"

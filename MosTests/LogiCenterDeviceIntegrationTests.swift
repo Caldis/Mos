@@ -622,6 +622,16 @@ final class LogiCenterDeviceIntegrationTests: LogiDeviceIntegrationBase {
             "Requires >= 2 simultaneous ready Logi HID++ devices (detected \(initialReady.count))"
         )
 
+        // Ensure LogiSessionManager strictly filters to Logitech VID (0x046D) even when
+        // non-Logitech standard USB mice (e.g. ESP32 `usb_mouse` 0x303A:0x4004) are co-attached.
+        for snap in LogiCenter.shared.activeSessionsSnapshot() {
+            XCTAssertEqual(
+                snap.deviceInfo.vendorId,
+                0x046D,
+                "LogiSessionManager must never attach a session to non-Logitech device \(snap.deviceInfo.name) (VID 0x\(String(format: "%04X", snap.deviceInfo.vendorId)))"
+            )
+        }
+
         let sessionIDs = Set(initialReady.map(\.sessionID))
         XCTAssertEqual(sessionIDs.count, initialReady.count, "Every connected Logi session must have a distinct sessionID")
 

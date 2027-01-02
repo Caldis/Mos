@@ -132,8 +132,10 @@ def _discover_targets(explicit_port: str | None = None) -> list[BenchTarget]:
         for pi in live_ports:
             if pi.port in seen_ports:
                 continue
-            is_mos_usb = (pi.vid == 0x046D and pi.pid in (0xBEE0, 0xBEE1, 0xBEE2, 0xBEE3, 0xBEE4)) or (
-                bool(pi.product) and ("Mos Test Mouse" in str(pi.product) or "Mos Bench" in str(pi.product))
+            is_mos_usb = (
+                (pi.vid == 0x046D and pi.pid in (0xBEE0, 0xBEE1, 0xBEE2, 0xBEE3, 0xBEE4))
+                or (pi.vid == 0x303A and pi.pid == 0x4004)
+                or (bool(pi.product) and ("Mos Test Mouse" in str(pi.product) or "Mos Bench" in str(pi.product)))
             )
             if is_mos_usb:
                 seen_ports.add(pi.port)
@@ -211,8 +213,8 @@ def test_closed_loop_usb_bolt_hidpp_with_live_progress(
     bench_target: BenchTarget,
 ):
     """Desktop-safe physical USB HID++ 2.0 closed-loop proof with live progress UI & LED feedback."""
-    if bench_target.transport != "usb":
-        pytest.skip(f"{bench_target.name} is running BLE profile '{bench_target.profile}' (covered by BLE closed-loop test)")
+    if bench_target.profile != "usb_bolt":
+        pytest.skip(f"{bench_target.name} is running profile '{bench_target.profile}' (not usb_bolt)")
     from esp_harness.client import open_persistent_session
     from esp_harness.plugins import display_fb
 
@@ -402,6 +404,75 @@ def test_closed_loop_usb_bolt_hidpp_with_live_progress(
             size=180,
             lock_root=BENCH_ROOT,
         )
+
+
+def test_closed_loop_usb_mouse_standard_hid_with_live_progress(
+    observer_bin: Path,
+    bench_target: BenchTarget,
+):
+    """Desktop-safe physical non-Logitech wired USB mouse proof (`usb_mouse`, VID=0x303A PID=0x4004)."""
+    if bench_target.profile != "usb_mouse":
+        pytest.skip(f"{bench_target.name} is running profile '{bench_target.profile}' (not usb_mouse)")
+    from esp_harness.client import open_persistent_session
+
+    total_steps = 3
+    step = 0
+    with open_persistent_session(bench_target.port, baud=115200) as sess:
+        try:
+            # Step 1: Confirm standard non-Logi wired USB mouse identity
+            step = 1
+            st1, _ = _send_cmd(sess, f"bench state running {step} {total_steps} STD USB ENUM")
+            assert isinstance(st1, dict) and st1["phase"] == "running" and st1["pct"] == 33
+
+            app, _ = _send_cmd(sess, "?app")
+            assert isinstance(app, dict) and app["app"] == "mos-hid-bench"
+            assert app["profile"] == "usb_mouse" and app["transport"] == "usb"
+            assert app["vid"] == "0x303A" and app["pid"] == "0x4004"
+            assert app["mounted"] is True
+
+            # Step 2: Verify real macOS USB Mouse enumeration with ZERO Logitech Vendor HID++ interfaces
+            step = 2
+            _send_cmd(sess, f"bench state running {step} {total_steps} STD HID CHECK")
+            enum_proc = subprocess.run(
+                _obs_cmd(observer_bin, app["vid"], app["pid"], app["mac"], "enumerate"),
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            assert enum_proc.returncode == 0, enum_proc.stdout + enum_proc.stderr
+            enum_doc = json.loads(enum_proc.stdout)
+            assert enum_doc.get("enumerated") is True, enum_doc
+            devices = enum_doc["devices"]
+            assert devices and all(d["transport"] == "USB" for d in devices), devices
+            assert all(d["vendorId"] == "0x303A" and d["productId"] == "0x4004" for d in devices), devices
+            assert any(
+                d["usagePage"] == "0x0001" and d["usage"] == "0x0002" and d["hasMouseCollection"] is True
+                for d in devices
+            ), devices
+            assert not any(d["usagePage"] in ("0xFF43", "0xFF00") for d in devices), (
+                f"Standard non-Logi usb_mouse must not expose Logitech Vendor HID++ pages: {devices}"
+            )
+
+            # Step 3: Verify LED/telemetry responsiveness and finalize PASS green
+            step = 3
+            _send_cmd(sess, f"bench state running {step} {total_steps} STD UI CHECK")
+            time.sleep(0.3)
+            bs_run, _ = _send_cmd(sess, "bench status")
+            assert isinstance(bs_run, dict) and bs_run["phase"] == "running" and bs_run["step"] == 3
+            if bench_target.has_led:
+                assert bs_run["led_available"] is True and bs_run["led_state"] == "running"
+                assert bs_run["led_breathe_levels"] >= 2, bs_run
+
+            st_pass, _ = _send_cmd(sess, f"bench state pass {total_steps} {total_steps} STD PASS")
+            assert isinstance(st_pass, dict) and st_pass["phase"] == "pass" and st_pass["pct"] == 100
+            if bench_target.has_led:
+                assert st_pass["led_state"] == "pass" and st_pass["led_rgb"] == "0x000E00"
+        except Exception:
+            try:
+                _send_cmd(sess, f"bench state fail {step} {total_steps} STEP {step} FAIL")
+            except Exception:
+                pass
+            raise
 
 
 def test_closed_loop_ble_hidpp_with_live_progress(
