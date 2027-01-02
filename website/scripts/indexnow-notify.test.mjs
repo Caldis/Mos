@@ -56,6 +56,23 @@ test("computeChangedUrls detects added, deleted, and updated URLs without unchan
   ]);
 });
 
+test("KB source edits only notify published pages, with additions and removals from sitemap changes", () => {
+  const parent = "https://mos.caldis.me/kb/zh/features/per-app-profiles/";
+  const scene = "https://mos.caldis.me/kb/zh/features/scroll-scenes/";
+  const stable = `<urlset><url><loc>${parent}</loc></url></urlset>`;
+  const released = `<urlset><url><loc>${parent}</loc></url><url><loc>${scene}</loc></url></urlset>`;
+  const changedFiles = [
+    "website/content/kb/features/per-app-profiles.zh.mdx",
+    "website/content/kb/features/scroll-scenes.zh.mdx",
+    "website/content/kb/features/scroll-scenes.mdx",
+    "website/content/kb/cli/index.mdx",
+  ];
+  assert.deepEqual(computeChangedUrls({ changedFiles, prevSitemapXml: stable, nextSitemapXml: stable }), [parent]);
+  assert.deepEqual(computeChangedUrls({ changedFiles, nextSitemapXml: stable }), [parent]);
+  assert.deepEqual(computeChangedUrls({ prevSitemapXml: stable, nextSitemapXml: released }), [scene]);
+  assert.deepEqual(computeChangedUrls({ prevSitemapXml: released, nextSitemapXml: stable }), [scene]);
+});
+
 test("mapChangedFileToUrls maps KB index and nested articles accurately", () => {
   assert.deepEqual(mapChangedFileToUrls("website/content/kb/index.mdx"), [
     "https://mos.caldis.me/kb/en/",

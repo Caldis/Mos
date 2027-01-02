@@ -110,6 +110,8 @@ export function computeChangedUrls({
   // Updated URLs from changed source files
   for (const file of changedFiles) {
     for (const url of mapChangedFileToUrls(file, { knownSitemapUrls: nextUrls })) {
+      // The public sitemap excludes unreleased guides. Its diff above also covers removals.
+      if (url.startsWith(`${SITE_ORIGIN}/kb/`) && !nextUrls.has(url)) continue;
       changed.add(url);
     }
   }
