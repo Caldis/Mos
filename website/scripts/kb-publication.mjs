@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { fetchPublishedReleases } from "./filter-appcast.mjs";
 
 const website = fileURLToPath(new URL("../", import.meta.url));
-const gatedPages = new Set(["cli", "tips/provisioning", "troubleshooting/ai-diagnostics"]);
+const gatedPages = new Set(["cli", "features/scroll-scenes", "tips/provisioning", "troubleshooting/ai-diagnostics"]);
 
 export async function hasStableRelease(tags, fetchReleases = fetchPublishedReleases) {
   if (!tags.length) return false;

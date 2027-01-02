@@ -79,26 +79,11 @@ Mos 选择将合成帧在独立的串行投递队列上通过 [`CGEventPostToPid
 标准路径能优雅覆盖绝大多数 macOS 应用，但总有少数系统组件和特殊软件不按常理出牌：
 
 - **模拟触控板（Phase 状态机）**：部分应用（如浏览器和原生 [AppKit](https://developer.apple.com/documentation/appkit) 视图）只有在收到完整的触控板阶段序列时才启用边缘回弹。开启「[模拟触控板](/kb/zh/features/smooth-scrolling/#模拟触控板)」后，Mos 会维护一套从 `TrackingBegin → Ongoing → End` 到 `MomentumBegin → Ongoing → End` 的状态机，在手动滚轮停止与惯性衔接之间精准补全阶段帧。
-- macOS 15 及以上的 [iPhone 镜像](https://support.apple.com/zh-cn/120421) 在 Annotated Session 层之前读取滚轮. 光标位于镜像窗口内时, Mos 通过共享的 Session 拦截器和虚拟触控板身份发送带阶段信息的手势{/* cli-scenes */}
-- 按住 Cmd+Tab 时, 滚轮逐项切换应用. Dock 文件夹以网格方式展开时, 网格内的滚轮遵循平滑和方向设置. 在旧系统上, Mos 仅在能区分文件夹和分页启动台时启用这项处理
-- iShot 手动长截图期间, Mos 仅在识别出的选区内暂停平滑. 单个窗口覆盖选区时, 滚动方向沿用该窗口所属应用的设置. 截图结束后恢复日常滚动{/* end-cli-scenes */}
+- macOS 15 及以上的 [iPhone 镜像](https://support.apple.com/zh-cn/120421) 在 Annotated Session 层之前读取滚轮. 光标位于镜像窗口内时, Mos 通过共享的 Session 拦截器和虚拟触控板身份发送带阶段信息的手势
 - **系统细节兼容**：例如 macOS 10.15–15 中依附于 Dock 的分页启动台会自动屏蔽平滑，避免一次滚过数页（而 macOS 26+ 已取消分页则自动放行）；针对 Chrome 等应用则在滚动收尾时补齐结束阶段帧。
 
 {/* cli-scenes */}
-<Callout type="warn">
-  iShot 3.0.0 可能在点击长截图时直接提示与 Mos 冲突, 此时滚轮操作尚未开始. 如遇该提示, 请从菜单栏退出 Mos, 完成截图后再打开 Mos
-</Callout>
-
-### 滚动兼容性开关
-
-四项全局设置默认开启, Mos 会记住每项选择. 例如, `mos get scenes.dockGrid` 查看当前值, `mos set scenes.dockGrid=false` 关闭 Dock 网格的专用处理, `mos set scenes.dockGrid=true` 恢复. Mos 运行时修改立即生效, 退出后修改在下次启动时生效
-
-| 场景 | 设置键 |
-| --- | --- |
-| Cmd+Tab 应用切换器 | `scenes.cmdTab` |
-| iShot 手动长截图 | `scenes.iShotManual` |
-| Dock 文件夹网格 | `scenes.dockGrid` |
-| iPhone 镜像 | `scenes.iPhoneMirroring` |
+Mos 会先识别应用切换器, 再检查光标所在的选区或网格, 最后匹配应用窗口. 各场景的触发条件, 滚轮行为与独立开关见 [滚动场景](/kb/zh/features/scroll-scenes/)
 {/* end-cli-scenes */}
 
 ---

@@ -33,14 +33,25 @@ test("both locales publish the CLI, related guides and scene switches together",
     stageKnowledgeBase(dir, released);
     assert.equal(JSON.parse(read("meta.json")).pages.includes("cli"), released);
     for (const locale of ["", ".zh"]) {
-      for (const slug of ["cli/index", "cli/reference", "cli/workflows", "tips/provisioning", "troubleshooting/ai-diagnostics"]) {
+      for (const slug of ["cli/index", "cli/reference", "cli/workflows", "tips/provisioning", "troubleshooting/ai-diagnostics", "features/scroll-scenes"]) {
         assert.equal(existsSync(join(dir, slug + locale + ".mdx")), released, slug);
       }
       const content = read("understanding-mos" + locale + ".mdx");
       assert.match(content, /support.apple.com\/(en-us|zh-cn)\/120421/);
       assert.doesNotMatch(content, /cli-scenes/);
-      for (const text of ["Cmd+Tab", "iShot", "scenes.cmdTab", "scenes.iShotManual", "scenes.dockGrid", "scenes.iPhoneMirroring"]) {
-        assert.equal(content.includes(text), released, text);
+      const lang = locale === ".zh" ? "zh" : "en";
+      const sceneURL = "/kb/" + lang + "/features/scroll-scenes/";
+      assert.equal(JSON.parse(read("features/meta" + locale + ".json")).pages.includes("scroll-scenes"), released);
+      for (const slug of ["index", "understanding-mos", "features/per-app-profiles"]) {
+        assert.equal(read(slug + locale + ".mdx").includes(sceneURL), released, slug + locale);
+      }
+      if (released) {
+        const scenes = read("features/scroll-scenes" + locale + ".mdx");
+        for (const key of ["cmdTab", "iShotManual", "dockGrid", "iPhoneMirroring"]) {
+          assert.ok(scenes.includes("scenes." + key), key);
+        }
+        assert.ok(scenes.includes("/kb/" + lang + "/features/per-app-profiles/"));
+        assert.ok(scenes.includes("/kb/" + lang + "/cli/reference/"));
       }
       assert.equal(read("faq/index" + locale + ".mdx").includes("mos config export"), released);
       assert.equal(read("tips/meta" + locale + ".json").includes("provisioning"), released);

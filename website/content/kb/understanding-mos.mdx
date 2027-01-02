@@ -79,26 +79,11 @@ Mos posts synthesized frames on a dedicated serial dispatch queue directly to th
 The standard pipeline covers the vast majority of macOS apps cleanly, while a handful of system surfaces need specialized handling:
 
 - **Simulated trackpad (Phase state machine)**: Applications that only trigger elastic bounce on trackpad gestures expect a complete phase lifecycle. When **[simulate trackpad](/kb/en/features/smooth-scrolling/#simulated-trackpad)** is enabled, Mos drives a state machine from `TrackingBegin → Ongoing → End` through `MomentumBegin → Ongoing → End`, emitting clean phase transitions as manual ticks give way to inertia.
-- [iPhone Mirroring](https://support.apple.com/en-us/120421) on macOS 15 and later reads the wheel before the Annotated Session layer. When the pointer is over the mirroring window, Mos uses the shared Session tap and a virtual trackpad identity to send phased gestures{/* cli-scenes */}
-- With Cmd+Tab held open, the wheel moves the selection one app at a time. Dock folders in Grid view follow your smoothing and direction settings. On older systems, Mos applies these settings only when it can distinguish the folder from paged Launchpad
-- During manual scrolling capture in iShot, Mos pauses smoothing inside the detected selection. When a single window covers the selection, its app’s direction settings apply. Normal scrolling resumes after capture{/* end-cli-scenes */}
+- [iPhone Mirroring](https://support.apple.com/en-us/120421) on macOS 15 and later reads the wheel before the Annotated Session layer. When the pointer is over the mirroring window, Mos uses the shared Session tap and a virtual trackpad identity to send phased gestures
 - **OS quirks handled quietly**: Paged Launchpad on macOS 10.15–15 automatically bypasses smoothing (while macOS 26+, which dropped Launchpad paging, scrolls normally), and browsers like Chrome receive clean end-of-scroll phase closure.
 
 {/* cli-scenes */}
-<Callout type="warn">
-  iShot 3.0.0 can show a conflict alert as soon as you select Scrolling Screenshot, before the first wheel event. If the alert appears, quit Mos from its menu bar icon, finish the capture, then reopen Mos
-</Callout>
-
-### Scroll compatibility switches
-
-All four global settings default to on. Mos remembers each choice. For example, `mos get scenes.dockGrid` shows the current value, `mos set scenes.dockGrid=false` turns off special handling for Dock folders in Grid view, and `mos set scenes.dockGrid=true` restores it. Changes take effect immediately while Mos is running or at the next launch if Mos is closed
-
-| Scene | Setting |
-| --- | --- |
-| Cmd+Tab app switcher | `scenes.cmdTab` |
-| Manual scrolling capture in iShot | `scenes.iShotManual` |
-| Dock folders in Grid view | `scenes.dockGrid` |
-| iPhone Mirroring | `scenes.iPhoneMirroring` |
+Mos checks the app switcher first, then the selection or grid under the pointer, then the application window. See [Scroll Scenes](/kb/en/features/scroll-scenes/) for the conditions, wheel behavior, and controls for each scene
 {/* end-cli-scenes */}
 
 ---

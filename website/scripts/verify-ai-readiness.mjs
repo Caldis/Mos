@@ -254,7 +254,7 @@ for (const heading of ["# Mos Knowledge Base", "## English", "## 中文"]) {
 assertIncludes(llms, "## Knowledge base", "llms.txt KB section");
 assertIncludes(llms, "/kb/llms.txt", "llms.txt KB section");
 assertIncludes(llmsFull, "## Knowledge base (English, full text)", "llms-full.txt KB content");
-const gated = ["cli", "cli/reference", "cli/workflows", "tips/provisioning", "troubleshooting/ai-diagnostics"];
+const gated = ["cli", "cli/reference", "cli/workflows", "features/scroll-scenes", "tips/provisioning", "troubleshooting/ai-diagnostics"];
 for (const lang of ["en", "zh"]) {
   for (const slug of ["", "faq", "tips/tuning", "understanding-mos", ...gated]) {
     const page = "kb/" + lang + (slug ? "/" + slug : "");
@@ -274,11 +274,20 @@ for (const lang of ["en", "zh"]) {
   for (const file of [page + ".md", page + "/index.html"]) {
     const text = readOut(file);
     assertIncludes(text, "/120421", file);
-    if (released) assertIncludes(text, "scenes.dockGrid", file);
+    if (released) assertIncludes(text, "/kb/" + lang + "/features/scroll-scenes/", file);
+  }
+  if (released) {
+    const guide = "kb/" + lang + "/features/scroll-scenes";
+    for (const file of [guide + ".md", guide + "/index.html"]) {
+      const text = readOut(file);
+      for (const key of ["cmdTab", "iShotManual", "dockGrid", "iPhoneMirroring"]) {
+        assertIncludes(text, "scenes." + key, file);
+      }
+    }
   }
 }
 if (!released) {
-  const unpublished = /\/kb\/(en|zh)\/(cli|tips\/provisioning|troubleshooting\/ai-diagnostics)|scenes\.(cmdTab|iShotManual|dockGrid|iPhoneMirroring)|Cmd\+Tab|iShot|mos (app add|config export|set scroll\.deadZone)|\bCLI\b/;
+  const unpublished = /\/kb\/(en|zh)\/(cli|features\/scroll-scenes|tips\/provisioning|troubleshooting\/ai-diagnostics)|scenes\.(cmdTab|iShotManual|dockGrid|iPhoneMirroring)|Cmd\+Tab|iShot|mos (app add|config export|set scroll\.deadZone)|\bCLI\b/;
   for (const file of ["kb/llms.txt", "llms.txt", "llms-full.txt", "sitemap.xml", "api/kb-search",
     ...readdirSync(join(outDir, "kb"), { recursive: true })
       .filter((name) => /\.(html|md|txt)$/.test(name)).map((name) => "kb/" + name)]) {
