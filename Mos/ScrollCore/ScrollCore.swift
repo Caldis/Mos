@@ -12,6 +12,7 @@ import Cocoa
 enum ScrollRoute {
     /// Annotated Session tap 捕获, 平滑帧 CGEventPostToPid 投递到事件目标进程
     case standard
+    case nativeSession(NSRunningApplication)
     /// 应用适配器在 session 层捕获, 平滑帧交给适配器的输出端
     case adapter(ScrollAdapterRoute)
 }
@@ -76,18 +77,11 @@ class ScrollCore: ScrollActionPort {
     var pressedMouseButtonsProvider: () -> Int = { NSEvent.pressedMouseButtons }
 #if DEBUG
     var scrollPosterForTests: ScrollPoster?
-    var applicationSwitcherActiveProviderForTests: (() -> Bool)?
     @inline(__always)
     private var activeScrollPoster: ScrollPoster { scrollPosterForTests ?? ScrollPoster.shared }
-    @inline(__always)
-    private var isApplicationSwitcherActive: Bool {
-        applicationSwitcherActiveProviderForTests?() ?? ApplicationSwitcherMonitor.shared.isActive
-    }
 #else
     @inline(__always)
     private var activeScrollPoster: ScrollPoster { ScrollPoster.shared }
-    @inline(__always)
-    private var isApplicationSwitcherActive: Bool { ApplicationSwitcherMonitor.shared.isActive }
 #endif
     // 例外应用数据
     var application: Application?
@@ -139,15 +133,17 @@ class ScrollCore: ScrollActionPort {
 #endif
             return Unmanaged.passUnretained(event)
         }
-        // 适配器已在 session 层处理过该事件 (放行的未平滑轴); 未激活适配器时只读取一个布尔值
-        if ScrollAdapterCenter.shared.screenStandardScroll(event) {
+        let center = ScrollAdapterCenter.shared
+        if center.didHandleInSession(event) {
             return Unmanaged.passUnretained(event)
         }
-        return ScrollCore.shared.handleScroll(event, route: .standard)
+        let scene = ScrollSceneRouter.action(for: event)
+        center.prepareStandardScroll(event, scene: scene)
+        return ScrollCore.shared.handleScroll(event, route: .standard, scene: scene)
     }
 
     /// 鼠标滚轮的翻转与平滑决策。返回 nil 表示原始事件已被平滑管线接管
-    func handleScroll(_ event: CGEvent, route: ScrollRoute) -> Unmanaged<CGEvent>? {
+    func handleScroll(_ event: CGEvent, route: ScrollRoute, scene: ScrollSceneAction = .standard) -> Unmanaged<CGEvent>? {
         let isMonitoring = ScrollMonitorTrace.isRecording
             && ScrollMonitorTrace.shared.recordCapture(event, route: route)
         // 滚动事件
@@ -177,8 +173,17 @@ class ScrollCore: ScrollActionPort {
         }
         // Application Switcher (Cmd+Tab) captures scroll events on Dock's private CGS connection;
         // posting via CGEventPostToPid bypasses that capture and scrolls the window behind it.
-        if isApplicationSwitcherActive {
-            if !Options.shared.application.allowlist && Options.shared.scroll.reverse {
+        let globalNative = scene == .globalNative
+        // An ambiguous region has no trusted early target. Late reversal would
+        // give the global monitor and the receiving window opposite directions.
+        let nativeFallback: Bool
+        if case .standard = route {
+            nativeFallback = scene == .underlyingNative || scene == .ownerNative
+        } else {
+            nativeFallback = false
+        }
+        if globalNative || nativeFallback {
+            if globalNative && !Options.shared.application.allowlist && Options.shared.scroll.reverse {
                 if hasVerticalDelta && Options.shared.scroll.reverseVertical {
                     ScrollEvent.reverseY(scrollEvent)
                 }
@@ -187,7 +192,8 @@ class ScrollCore: ScrollActionPort {
                 }
             }
             if isMonitoring {
-                recordScrollDecision(.passthroughApplicationSwitcher, event: event, targetApplication: nil, route: route)
+                recordScrollDecision(globalNative ? .passthroughApplicationSwitcher : .passthroughScene,
+                                     event: event, targetApplication: nil, route: route)
             }
             return Unmanaged.passUnretained(event)
         }
@@ -198,6 +204,9 @@ class ScrollCore: ScrollActionPort {
         switch route {
         case .standard:
             targetRunningApplication = ScrollUtils.shared.getRunningApplication(from: event)
+            adapterSink = nil
+        case .nativeSession(let target):
+            targetRunningApplication = target
             adapterSink = nil
         case .adapter(let adapterRoute):
             targetRunningApplication = adapterRoute.application
@@ -242,8 +251,8 @@ class ScrollCore: ScrollActionPort {
             enableReverseHorizontal = allowReverse && Options.shared.scroll.reverseHorizontal
         }
         // Launchpad 激活则强制屏蔽平滑
-        let isLaunchpadActive = ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: targetRunningApplication)
-        if isLaunchpadActive {
+        let isLaunchpadActive = scene == .standard && ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: targetRunningApplication)
+        if isLaunchpadActive || scene != .standard {
             enableSmooth = false
             enableSmoothVertical = false
             enableSmoothHorizontal = false
@@ -320,6 +329,8 @@ class ScrollCore: ScrollActionPort {
                 let decision: ScrollDiagnosticDecision
                 if shouldSmoothAny {
                     decision = .smoothedPartialPassthrough
+                } else if scene != .standard {
+                    decision = .passthroughScene
                 } else if isLaunchpadActive {
                     decision = .passthroughLaunchpad
                 } else if reversedVertical || reversedHorizontal {
@@ -346,6 +357,8 @@ class ScrollCore: ScrollActionPort {
             let decision: ScrollDiagnosticDecision
             if shouldSmoothAny {
                 decision = .passthroughPosterUnavailable
+            } else if scene != .standard {
+                decision = .passthroughScene
             } else if isLaunchpadActive {
                 decision = .passthroughLaunchpad
             } else if reversedVertical || reversedHorizontal {
@@ -371,6 +384,9 @@ class ScrollCore: ScrollActionPort {
             isAdapter = false
             pid = targetApplication?.processIdentifier
                 ?? pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
+        case .nativeSession(let target):
+            isAdapter = false
+            pid = target.processIdentifier
         case .adapter(let adapterRoute):
             // Session-tap targetPID belongs to the foreground app, not the background adapter window.
             isAdapter = true
@@ -976,6 +992,7 @@ class ScrollCore: ScrollActionPort {
             ApplicationSwitcherMonitor.shared.start()
             // 应用滚动适配器: 只在目标应用运行时创建 session 层 tap
             ScrollAdapterCenter.shared.start()
+            ScrollSceneCoordinator.shared.start()
         } catch {
             disable()
             print("[ScrollCore] Create Interceptor failure: \(error)")
@@ -999,6 +1016,7 @@ class ScrollCore: ScrollActionPort {
         // Guard
         if !isActive {return}
         isActive = false
+        ScrollSceneCoordinator.shared.stop()
         ApplicationSwitcherMonitor.shared.onActiveChanged = nil
         ApplicationSwitcherMonitor.shared.stop()
         // 停止滚动事件发送器

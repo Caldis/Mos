@@ -64,6 +64,7 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
             Options.shared.scroll.speed = 3.0
             Options.shared.scroll.duration = 3.9
         }
+        ApplicationIndex.shared.invalidate()
         resetTrackpadSampling()
     }
 
@@ -73,9 +74,9 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
             Options.shared.scrollNormalizeTiming = savedNormalize
             Options.shared.application = savedApplication
         }
+        ApplicationIndex.shared.invalidate()
         ScrollEvent.isTrackpadCallCount = savedTrackpadCount
         ScrollEvent.isTrackpadCallCache = savedTrackpadCache
-        ScrollAdapterCenter.shared.applicationSwitcherActiveProviderForTests = nil
         ScrollAdapterCenter.shared.setPassthroughTimestampForTests(0, armed: false)
         ScrollMonitorTrace.shared.setRecording(false, for: .diagnosticCapture)
         _ = ScrollMonitorTrace.shared.clearDiagnostic()
@@ -87,7 +88,7 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
         ScrollEvent.isTrackpadCallCache = false
     }
 
-    private func makeScrollHarness(switcherActive: @escaping () -> Bool) -> (
+    private func makeScrollHarness() -> (
         core: ScrollCore,
         poster: ScrollPoster,
         clock: SwitcherTestClock,
@@ -116,7 +117,6 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
 
         let core = ScrollCore()
         core.scrollPosterForTests = poster
-        core.applicationSwitcherActiveProviderForTests = switcherActive
         core.activeVirtualModifierFlagsProvider = { 0 }
         core.keyStateProvider = { _ in false }
         core.pressedMouseButtonsProvider = { 0 }
@@ -350,11 +350,10 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
     // MARK: - ScrollCore & ScrollAdapterCenter Integration Tests
 
     func testHandleScrollPassesThroughWithoutSmoothingWhenSwitcherIsActive() {
-        var switcherActive = true
-        let h = makeScrollHarness { switcherActive }
+        let h = makeScrollHarness()
 
         let event = makeMouseWheelEvent(y: 3)
-        let result = h.core.handleScroll(event, route: .standard)
+        let result = h.core.handleScroll(event, route: .standard, scene: .globalNative)
 
         XCTAssertNotNil(result, "Wheel events must pass through to WindowServer while Application Switcher is active")
         XCTAssertEqual(h.clock.startCount, 0, "ScrollPoster must not start while Application Switcher is active")
@@ -362,7 +361,6 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
         XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventDeltaAxis1), 3)
 
         // Once switcher closes, normal smoothing resumes immediately.
-        switcherActive = false
         resetTrackpadSampling()
         let nextEvent = makeMouseWheelEvent(y: 3)
         let nextResult = h.core.handleScroll(nextEvent, route: .standard)
@@ -384,10 +382,11 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
             backgroundApp.scroll.reverse = false
             Options.shared.application.applications.append(backgroundApp)
         }
+        ApplicationIndex.shared.invalidate()
 
-        let h = makeScrollHarness { true }
+        let h = makeScrollHarness()
         let event = makeMouseWheelEvent(y: 4, x: -2)
-        let result = h.core.handleScroll(event, route: .standard)
+        let result = h.core.handleScroll(event, route: .standard, scene: .globalNative)
 
         XCTAssertNotNil(result)
         XCTAssertEqual(h.clock.startCount, 0)
@@ -404,9 +403,9 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
             Options.shared.application.allowlist = true
         }
 
-        let h = makeScrollHarness { true }
+        let h = makeScrollHarness()
         let event = makeMouseWheelEvent(y: 5, x: -3)
-        let result = h.core.handleScroll(event, route: .standard)
+        let result = h.core.handleScroll(event, route: .standard, scene: .globalNative)
 
         XCTAssertNotNil(result)
         XCTAssertEqual(h.clock.startCount, 0)
@@ -422,10 +421,10 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
             Options.shared.application.allowlist = false
         }
 
-        let h = makeScrollHarness { true }
+        let h = makeScrollHarness()
         h.core.toggleScroll = true
         let event = makeMouseWheelEvent(y: 3, flags: [.maskCommand, .maskShift])
-        let result = h.core.handleScroll(event, route: .standard)
+        let result = h.core.handleScroll(event, route: .standard, scene: .globalNative)
 
         XCTAssertNotNil(result)
         XCTAssertEqual(h.clock.startCount, 0)
@@ -437,9 +436,9 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
         ScrollMonitorTrace.shared.setRecording(true, for: .diagnosticCapture, diagnosticScope: .scroll)
         _ = ScrollMonitorTrace.shared.clearDiagnostic()
 
-        let h = makeScrollHarness { true }
+        let h = makeScrollHarness()
         let event = makeMouseWheelEvent(y: 2)
-        _ = h.core.handleScroll(event, route: .standard)
+        _ = h.core.handleScroll(event, route: .standard, scene: .globalNative)
 
         var events: [MonitorEvent] = []
         var decisions: [ScrollDiagnosticDecisionSample] = []
@@ -454,21 +453,79 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
         event.timestamp = 987_654_321
 
         ScrollAdapterCenter.shared.setPassthroughTimestampForTests(event.timestamp, armed: true)
-        ScrollAdapterCenter.shared.applicationSwitcherActiveProviderForTests = { true }
+        MosScrollSceneSetGlobal(true)
+        defer { MosScrollSceneSetGlobal(false) }
 
         // Even though the switcher became active after the session tap already reversed and
         // passed this event through, the annotated session tap must still deduplicate it.
-        XCTAssertTrue(ScrollAdapterCenter.shared.screenStandardScroll(event))
+        XCTAssertTrue(ScrollAdapterCenter.shared.didHandleInSession(event))
 
         // A distinct new event while switcher is active is not deduplicated and flows to ScrollCore.
         let freshEvent = makeMouseWheelEvent(y: 4)
         freshEvent.timestamp = 987_654_322
-        XCTAssertFalse(ScrollAdapterCenter.shared.screenStandardScroll(freshEvent))
+        XCTAssertFalse(ScrollAdapterCenter.shared.didHandleInSession(freshEvent))
+    }
+
+    func testNativeRegionsApplyTargetDirectionOnceAndResumeSmoothingAfterExit() {
+        Options.shared.withReadingLockForTests {
+            Options.shared.scroll.reverse = true
+            Options.shared.scroll.reverseHorizontal = false
+        }
+        let h = makeScrollHarness()
+        for action in [ScrollSceneAction.underlyingNative, .ownerNative] {
+            let wheel = makeMouseWheelEvent(y: 3, x: -2)
+            let original = h.core.handleScroll(wheel, route: .nativeSession(.current), scene: action)
+            XCTAssertNotNil(original)
+            XCTAssertEqual(wheel.getIntegerValueField(.scrollWheelEventDeltaAxis1), -3)
+            XCTAssertEqual(wheel.getIntegerValueField(.scrollWheelEventDeltaAxis2), -2)
+            XCTAssertEqual(h.clock.startCount, 0)
+            XCTAssertEqual(h.deliveredCount(), 0)
+        }
+        XCTAssertNil(h.core.handleScroll(makeMouseWheelEvent(y: 3), route: .standard))
+        XCTAssertEqual(h.clock.startCount, 1)
+    }
+
+    func testNativeRegionsPreserveAllowlistAndTrackpadAndUseRawFallbackForUnknownTargets() {
+        let h = makeScrollHarness()
+        Options.shared.withReadingLockForTests {
+            Options.shared.scroll.reverse = true
+            Options.shared.application.allowlist = true
+        }
+        let excluded = makeMouseWheelEvent(y: 4)
+        XCTAssertNotNil(h.core.handleScroll(excluded, route: .nativeSession(.current), scene: .underlyingNative))
+        XCTAssertEqual(excluded.getIntegerValueField(.scrollWheelEventDeltaAxis1), 4)
+        Options.shared.withReadingLockForTests { Options.shared.application.allowlist = false }
+        let late = makeMouseWheelEvent(y: 4)
+        XCTAssertNotNil(h.core.handleScroll(late, route: .standard, scene: .underlyingNative))
+        XCTAssertEqual(late.getIntegerValueField(.scrollWheelEventDeltaAxis1), 4)
+        let trackpad = makeMouseWheelEvent(y: 4)
+        trackpad.setDoubleValueField(.scrollWheelEventScrollPhase, value: 2)
+        resetTrackpadSampling()
+        XCTAssertNotNil(h.core.handleScroll(trackpad, route: .nativeSession(.current), scene: .ownerNative))
+        XCTAssertEqual(trackpad.getIntegerValueField(.scrollWheelEventDeltaAxis1), 4)
+        XCTAssertEqual(h.clock.startCount, 0)
+    }
+
+    func testRegionUsesConfirmedApplicationInsteadOfForegroundPID() throws {
+        let path = try XCTUnwrap(NSRunningApplication.current.executableURL?.path)
+        let target = Application(path: path)
+        Options.shared.withReadingLockForTests {
+            Options.shared.scroll.reverse = true
+            target.scrollMode = .disabled
+            Options.shared.application.applications.append(target)
+        }
+        ApplicationIndex.shared.invalidate()
+        let h = makeScrollHarness()
+        let wheel = makeMouseWheelEvent(y: 2)
+        wheel.setIntegerValueField(.eventTargetUnixProcessID, value: 1)
+        XCTAssertNotNil(h.core.handleScroll(wheel, route: .nativeSession(.current), scene: .underlyingNative))
+        XCTAssertTrue(h.core.application === target)
+        XCTAssertEqual(wheel.getIntegerValueField(.scrollWheelEventDeltaAxis1), 2)
+        XCTAssertEqual(h.clock.startCount, 0)
     }
 
     func testInFlightSmoothMomentumStopsWhenSwitcherActivates() {
-        var switcherActive = false
-        let h = makeScrollHarness { switcherActive }
+        let h = makeScrollHarness()
 
         // Start an active smoothing session.
         let initialEvent = makeMouseWheelEvent(y: 5)
@@ -476,7 +533,6 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
         XCTAssertTrue(h.clock.isRunning)
 
         // Simulate switcher activation callback stopping the active poster.
-        switcherActive = true
         h.poster.stop(.TrackingEnd)
         XCTAssertFalse(h.clock.isRunning)
         XCTAssertEqual(h.clock.stopCount, 1)
@@ -484,7 +540,7 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
         // Subsequent scroll events pass through cleanly without restarting the clock.
         resetTrackpadSampling()
         let duringSwitcher = makeMouseWheelEvent(y: 2)
-        XCTAssertNotNil(h.core.handleScroll(duringSwitcher, route: .standard))
+        XCTAssertNotNil(h.core.handleScroll(duringSwitcher, route: .standard, scene: .globalNative))
         XCTAssertFalse(h.clock.isRunning)
         XCTAssertEqual(h.clock.startCount, 1)
     }

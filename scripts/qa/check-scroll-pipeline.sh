@@ -98,6 +98,9 @@ classify_tier() {
       Mos/ScrollCore/ScrollDispatchContext.swift|\
       Mos/ScrollCore/ScrollEvent.swift|\
       Mos/ScrollCore/ScrollUtils.swift|\
+      Mos/ScrollCore/Scenes/*|\
+      Mos/ScrollCore/ApplicationSwitcherMonitor.swift|\
+      Mos/ScrollCore/Adapters/ScrollAdapterCenter.swift|\
       Mos/ScrollCore/FrameClock/*|\
       Mos/ScrollCore/Adapters/Shared/PhasedTrackpadOutput.swift|\
       Mos/ScrollCore/Adapters/Shared/TrackpadGestureCompanions.swift)
@@ -119,6 +122,9 @@ classify_tier() {
       Mos/Options/Options.swift|Mos/Options/OptionsSchema.swift|Mos/Utils/Constants.swift|\
       Mos/ScrollCore/Adapters/*|\
       MosTests/ScrollPipelineRegressionTests.swift|\
+      MosTests/ScrollSceneTests.swift|\
+      MosTests/ApplicationSwitcherMonitorTests.swift|\
+      scripts/qa/scroll-scenes/*|\
       MosTests/ScrollCoreHandleScrollTests.swift|\
       MosTests/ScrollUtilsLaunchpadTests.swift|\
       scripts/qa/scroll-pipeline/*|\
@@ -160,6 +166,8 @@ run_tier1() {
   echo "[scroll-gate] Running Tier 1 deterministic regression tests..."
   local test_targets=(
     -only-testing:MosTests/ScrollPipelineRegressionTests
+    -only-testing:MosTests/ScrollSceneTests
+    -only-testing:MosTests/ApplicationSwitcherMonitorTests
     -only-testing:MosTests/ScrollCoreHandleScrollTests
     -only-testing:MosTests/ScrollUtilsLaunchpadTests
     -only-testing:MosTests/InterpolatorTests
@@ -202,10 +210,12 @@ run_tier1() {
       DEVELOPMENT_TEAM=N7Z52F27XK \
       "CODE_SIGN_IDENTITY=Apple Development"
   fi
+  "$ROOT_DIR/scripts/qa/scroll-scenes/run.sh" replay ishot-manual
   echo "[scroll-gate] Tier 1 PASSED."
 }
 
 run_tier2() {
+  "$ROOT_DIR/scripts/qa/scroll-scenes/run.sh" bench
   if [[ -z "$OUT_DIR" ]]; then
     OUT_DIR="/tmp/mos-scroll-gate/$(date +%Y%m%d-%H%M%S)"
   fi

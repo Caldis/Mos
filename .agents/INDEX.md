@@ -11,6 +11,7 @@
 | 热键全链路与分应用策略回归 | `.agents/docs/hotkey-pipeline-gate.md`, `.agents/docs/app-policy.md`, `.agents/docs/testing.md` | `scripts/qa/check-hotkey-pipeline.sh`, `scripts/qa/lint-hotkey-boundary.sh`, `scripts/qa/hotkey-pipeline/hotkey-benchmark.py`, `MosTests/HotkeyPipelineRegressionTests.swift` |
 | bugfix | `.agents/docs/testing.md`, `.agents/docs/quality-gates.md` | 历史 issue/plan、相关回归测试 |
 | UI / 文案 / 本地化 | `LOCALIZATION.md`, `.agents/docs/quality-gates.md` | `Mos/mul.lproj/Main.xcstrings`, `Mos/Localizable.xcstrings` |
+| 临时滚动场景, Cmd+Tab, 长截图与 Dock 网格 | `.agents/docs/scroll-scenes.md`, `.agents/docs/scroll-pipeline-gate.md` | `Mos/ScrollCore/Scenes/`, `scripts/qa/scroll-scenes/`, `MosTests/ScrollSceneTests.swift` |
 | 应用滚动适配器 (个别应用的替代滚动输出) | `.agents/docs/scroll-adapters.md`, `.agents/docs/quality-gates.md` | `Mos/ScrollCore/Adapters/*`, `docs/plans/2026-10-12-iphone-mirroring-scroll.md` |
 | 侧键拦截 / 组合键 / 浏览器误导航 | `.agents/docs/testing.md`（输入事件端到端复验） | `scripts/qa/mouse-input-qa.py`, `MosTests/InputProcessorTests.swift` |
 | 分应用策略 / 按键管线 / Schema 迁移 | `.agents/docs/app-policy.md`, `.agents/docs/quality-gates.md` | `Mos/Options/OptionsMigrator.swift`, `Mos/ButtonCore/CompiledButtonPolicy.swift`, `MosTests/ApplicationPolicyResolverTests.swift` |

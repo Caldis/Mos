@@ -175,12 +175,14 @@ struct AXElementKey: Hashable {
 /// - Stale main-queue `onActiveChanged(true)` callbacks queued before a quick deactivation
 ///   are dropped and cannot stop a freshly started smooth scroll.
 final class ApplicationSwitcherSharedState {
+    private let publish: ((Bool) -> Void)?
     private let lockPtr: UnsafeMutablePointer<os_unfair_lock_s>
     private var active: Bool = false
     private var generation: UInt64 = 0
     private var transitionSequence: UInt64 = 0
 
-    init() {
+    init(publish: ((Bool) -> Void)? = nil) {
+        self.publish = publish
         lockPtr = .allocate(capacity: 1)
         lockPtr.initialize(to: os_unfair_lock_s())
     }
@@ -203,6 +205,7 @@ final class ApplicationSwitcherSharedState {
         generation &+= 1
         transitionSequence &+= 1
         active = false
+        publish?(false)
         let current = generation
         os_unfair_lock_unlock(lockPtr)
         return current
@@ -216,6 +219,7 @@ final class ApplicationSwitcherSharedState {
         transitionSequence &+= 1
         let wasActive = active
         active = false
+        publish?(false)
         os_unfair_lock_unlock(lockPtr)
         return wasActive
     }
@@ -229,6 +233,8 @@ final class ApplicationSwitcherSharedState {
             return nil
         }
         active = newValue
+        // Publish while generation validation still excludes a concurrent stop.
+        publish?(newValue)
         transitionSequence &+= 1
         let seq = transitionSequence
         os_unfair_lock_unlock(lockPtr)
@@ -262,7 +268,7 @@ final class ApplicationSwitcherSharedState {
 ///   While active, an active-only watchdog timer reconciles Dock children off the main thread so
 ///   dropped destroy notifications (e.g. Esc cancel or re-selecting the frontmost app) self-heal.
 final class ApplicationSwitcherMonitor {
-    static let shared = ApplicationSwitcherMonitor()
+    static let shared = ApplicationSwitcherMonitor(publish: MosScrollSceneSetGlobal)
 
     static let dockBundleIdentifier = "com.apple.dock"
     static let switcherSubrole = "AXProcessSwitcherList"
@@ -273,9 +279,9 @@ final class ApplicationSwitcherMonitor {
     private static let activeWatchdogInterval: CFTimeInterval = 0.75
     private static let createdRetryDelay: CFTimeInterval = 0.05
 
-    private let sharedState = ApplicationSwitcherSharedState()
+    private let sharedState: ApplicationSwitcherSharedState
 
-    /// Thread-safe active flag read on the scroll hot path.
+    /// Used by lifecycle reconciliation outside the event taps.
     var isActive: Bool { sharedState.isActive }
 
     /// Called on the main thread whenever `isActive` changes.
@@ -291,7 +297,9 @@ final class ApplicationSwitcherMonitor {
     private var dockPollWorkItem: DispatchWorkItem?
     private var worker: WorkerContext?
 
-    init() {}
+    init(publish: ((Bool) -> Void)? = nil) {
+        sharedState = ApplicationSwitcherSharedState(publish: publish)
+    }
 
     deinit {
         if isStarted {

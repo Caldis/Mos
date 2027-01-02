@@ -79,8 +79,14 @@ Mos 选择将合成帧在独立的串行投递队列上通过 [`CGEventPostToPid
 标准路径能优雅覆盖绝大多数 macOS 应用，但总有少数系统组件和特殊软件不按常理出牌：
 
 - **模拟触控板（Phase 状态机）**：部分应用（如浏览器和原生 [AppKit](https://developer.apple.com/documentation/appkit) 视图）只有在收到完整的触控板阶段序列时才启用边缘回弹。开启「[模拟触控板](/kb/zh/features/smooth-scrolling/#模拟触控板)」后，Mos 会维护一套从 `TrackingBegin → Ongoing → End` 到 `MomentumBegin → Ongoing → End` 的状态机，在手动滚轮停止与惯性衔接之间精准补全阶段帧。
-- **[iPhone 镜像](https://support.apple.com/zh-cn/120421)（macOS 15+ 应用滚动适配器）**：iPhone 镜像在 Annotated Session 层之前就已经读走了原始滚轮，而且会严格校验事件的 `sender` 字段——只有内核注册表中真实存在的触控板类设备发出的 phased 手势，它才会当作连续滑动处理。为了不给全体用户增加常驻开销，Mos 抽象了**按需启用的应用滚动适配器（Scroll Adapter）**：iPhone 镜像未运行时，热路径只多一次布尔判断；只有当镜像运行且光标真正停留在最上层的镜像窗口内时，才临时开启 session 层拦截，借助 [CoreHID](https://developer.apple.com/documentation/corehid) 创建的虚拟 Magic Trackpad 2 身份输出 phased 触控板手势。
+- macOS 15 及以上的 [iPhone 镜像](https://support.apple.com/zh-cn/120421) 在 Annotated Session 层之前读取滚轮. 光标位于镜像窗口内时, Mos 通过共享的 Session 拦截器和虚拟触控板身份发送带阶段信息的手势
+- 按住 Cmd+Tab 时, 滚轮逐项切换应用. Dock 文件夹以网格方式展开时, 网格内的滚轮按设置的方向逐格滚动
+- iShot 手动长截图期间, Mos 仅在识别出的选区内暂停平滑. 单个窗口覆盖选区时, 滚动方向沿用该窗口所属应用的设置. 截图结束后恢复日常滚动
 - **系统细节兼容**：例如 macOS 10.15–15 中依附于 Dock 的分页启动台会自动屏蔽平滑，避免一次滚过数页（而 macOS 26+ 已取消分页则自动放行）；针对 Chrome 等应用则在滚动收尾时补齐结束阶段帧。
+
+<Callout type="warn">
+  iShot 3.0.0 可能在点击长截图时直接提示与 Mos 冲突, 此时滚轮操作尚未开始. 如遇该提示, 请从菜单栏退出 Mos, 完成截图后再打开 Mos
+</Callout>
 
 ---
 

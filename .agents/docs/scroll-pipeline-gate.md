@@ -44,7 +44,7 @@
 
 - 跳过 (`skip`): 仅改动 UI (`Mos/Windows/*`, `Mos/Components/*`), 本地化 (`*.xcstrings`), 官网/文档 (`website/*`, `docs/*`, `.agents/*`), CLI (`Mos/CLI/*`), 或按键/Logi 模块 (未触碰 `ScrollActionPort` 与滚动桥接)
 - 仅跑 Tier 1 (`tier1`): 仅修改滚动配置默认值 (`Options.swift`, `OptionsSchema.swift`, `Constants.swift`), `ScrollCore.swift` 非热路径热键/例外逻辑, 适配器窗口匹配规则, 或核心改动编码迭代期的中间修改
-- 必跑 Tier 1 + Tier 2 (`tier2`, 收尾提交前跑 1 次): 改动命中 `Mos/ScrollCore/{Interpolator,ScrollFilter,ScrollPoster,ScrollPhase,ScrollDispatchContext,ScrollEvent,ScrollUtils}.swift`, `Mos/ScrollCore/FrameClock/*`, `Mos/ScrollCore/Adapters/Shared/{PhasedTrackpadOutput,TrackpadGestureCompanions}.swift`, `Mos/ScrollCore/ScrollCore.swift` 回调/平滑段, `Mos/AppDelegate.swift` 显示变更回调, 以及发版前全量核验
+- 必跑 Tier 1 + Tier 2 (`tier2`, 收尾提交前跑 1 次): 改动命中 `Mos/ScrollCore/{Interpolator,ScrollFilter,ScrollPoster,ScrollPhase,ScrollDispatchContext,ScrollEvent,ScrollUtils}.swift`, `Mos/ScrollCore/FrameClock/*`, `Mos/ScrollCore/Scenes/*`, `Mos/ScrollCore/ApplicationSwitcherMonitor.swift`, `Mos/ScrollCore/Adapters/ScrollAdapterCenter.swift`, `Mos/ScrollCore/Adapters/Shared/{PhasedTrackpadOutput,TrackpadGestureCompanions}.swift`, `Mos/ScrollCore/ScrollCore.swift` 回调/平滑段, `Mos/AppDelegate.swift` 显示变更回调, 以及发版前全量核验
 
 ```bash
 # 按 git diff 自动路由 (普通开源贡献者无开发者账号时自动走隔离无签名模式, 也可显式加 --contributor)
@@ -71,6 +71,8 @@ python3 scripts/qa/scroll-pipeline-benchmark.py history \
 # Release 构建零泄露机械审计
 scripts/qa/audit-release-no-test-leak.sh /path/to/Release/Mos.app
 ```
+
+[临时场景](scroll-scenes.md) 的 Tier 1 包含应用切换器与区域路由单测, 以及手动长截图的离线轨迹. Tier 2 单独输出场景决策读取耗时, 该项独立于插值门禁和端到端输入延迟
 
 ## 三, 生产代码零泄露红线
 

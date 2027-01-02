@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "frames": [
+    {"ms":0, "generation":1, "inside":false, "expect":"standard"},
+    {"ms":20, "generation":1, "width":880, "height":620, "button":[818,527,83,24], "expect":"standard"},
+    {"ms":40, "generation":1, "width":880, "height":620, "button":[818,527,83,24], "progress":true, "expect":"underlyingNative"},
+    {"ms":55, "generation":1, "width":880, "height":620, "progress":true, "expect":"underlyingNative"},
+    {"ms":60, "generation":1, "global":true, "expect":"globalNative"},
+    {"ms":65, "generation":1, "global":false, "expect":"underlyingNative"},
+    {"ms":70, "generation":1, "inside":false, "expect":"standard"},
+    {"ms":80, "generation":1, "ownerInput":true, "expect":"standard"},
+    {"ms":90, "generation":2, "expect":"standard"},
+    {"ms":110, "generation":1, "width":880, "height":620, "button":[818,527,83,24], "progress":true, "expect":"standard"},
+    {"ms":120, "generation":2, "width":880, "height":620, "progress":true, "expect":"standard"},
+    {"ms":125, "generation":2, "width":880, "height":620, "button":[818,527,83,24], "progress":true, "expect":"underlyingNative"},
+    {"ms":2625, "generation":2, "expect":"standard"}
+  ]
+}

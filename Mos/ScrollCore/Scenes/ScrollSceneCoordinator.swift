@@ -1,0 +1,256 @@
+import Cocoa
+import QuartzCore
+
+/// Owns regional state on the same run loop as both taps. AX callbacks only
+/// invalidate state, and blocking reads run on a bounded queue outside the taps.
+final class ScrollSceneCoordinator {
+    static let shared = ScrollSceneCoordinator()
+
+    private final class Session {
+        let application: NSRunningApplication
+        let rules: [ScrollSceneRegistration]
+        let pid: pid_t
+        var observer: AXObserver?
+        var state = ScrollSceneState()
+        var pending: DispatchWorkItem?
+        var running = false
+        var dirty = false
+        var lastQuery: CFTimeInterval = 0
+
+        init(_ application: NSRunningApplication, _ rules: [ScrollSceneRegistration]) {
+            self.application = application
+            self.rules = rules
+            self.pid = application.processIdentifier
+        }
+    }
+
+    private let workers: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "me.caldis.mos.scroll.scenes"
+        queue.maxConcurrentOperationCount = 2
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+    private var sessions = [pid_t: Session]()
+    private var observation: NSKeyValueObservation?
+    private var observers = [(NotificationCenter, NSObjectProtocol)]()
+    private var watchdog: Timer?
+    private var current: ScrollSceneRegion?
+    private var suspended = false
+
+    private init() {}
+
+    func start() {
+        guard observation == nil else { return }
+        suspended = false
+        observation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.synchronize() }
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            observe(workspace, name) { coordinator in
+                coordinator.suspended = true
+                coordinator.reset()
+            }
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            observe(workspace, name) { coordinator in
+                coordinator.suspended = false
+                coordinator.synchronize()
+            }
+        }
+        observe(.default, NSApplication.didChangeScreenParametersNotification) { coordinator in
+            coordinator.reset()
+            coordinator.synchronize()
+        }
+        synchronize()
+    }
+
+    private func observe(_ center: NotificationCenter, _ name: Notification.Name,
+                         _ body: @escaping (ScrollSceneCoordinator) -> Void) {
+        let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.observation != nil else { return }
+            body(self)
+        }
+        observers.append((center, token))
+    }
+
+    func stop() {
+        observation?.invalidate()
+        observation = nil
+        for (center, token) in observers { center.removeObserver(token) }
+        observers.removeAll()
+        reset()
+    }
+
+    private func reset() {
+        for session in sessions.values { detach(session) }
+        sessions.removeAll()
+        resolve()
+    }
+
+    private func synchronize() {
+        guard observation != nil, !suspended else { return }
+        let index = ScrollSceneCatalog.byBundle
+        var live = Set<pid_t>()
+        let applications = NSWorkspace.shared.runningApplications
+        for app in applications {
+            guard let bundle = app.bundleIdentifier, let rules = index[bundle], !app.isTerminated else { continue }
+            let pid = app.processIdentifier
+            live.insert(pid)
+            if let old = sessions[pid] {
+                if old.application.isEqual(app) && !old.application.isTerminated { continue }
+                detach(old)
+            }
+            let session = Session(app, rules)
+            sessions[pid] = session
+            schedule(session)
+        }
+        for (pid, session) in sessions where !live.contains(pid) {
+            detach(session)
+            sessions.removeValue(forKey: pid)
+        }
+        for session in sessions.values {
+            if let target = session.state.region?.targetPID, target != session.pid,
+               !applications.contains(where: { $0.processIdentifier == target && !$0.isTerminated }) {
+                session.state.region?.targetPID = nil
+            }
+        }
+        resolve()
+    }
+
+    private func detach(_ session: Session) {
+        session.pending?.cancel()
+        if let observer = session.observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+            session.observer = nil
+        }
+    }
+
+    private static let callback: AXObserverCallback = { observer, _, notification, context in
+        let center = ScrollSceneCoordinator.shared
+        guard let context, let session = center.sessions[pid_t(Int(bitPattern: context))],
+              session.observer === observer else { return }
+        // The progress indicator changes with every captured frame. While active,
+        // the watchdog and window notifications own renewal and teardown.
+        if session.state.region != nil && notification as String == kAXValueChangedNotification { return }
+        center.schedule(session)
+    }
+
+    private static func subscribe(_ pid: pid_t, rules: [ScrollSceneRegistration]) -> AXObserver? {
+        var ref: AXObserver?
+        guard AXObserverCreate(pid, callback, &ref) == .success, let observer = ref else { return nil }
+        let root = AXUIElementCreateApplication(pid)
+        guard AXUIElementSetMessagingTimeout(root, 0.1) == .success else { return nil }
+        let context = UnsafeMutableRawPointer(bitPattern: Int(pid))
+        for notification in Set(rules.flatMap(\.notifications)) {
+            let result = AXObserverAddNotification(observer, root, notification as CFString, context)
+            guard result == .success || result == .notificationUnsupported else { return nil }
+        }
+        return observer
+    }
+
+    private func schedule(_ session: Session, after delay: TimeInterval = 0) {
+        if session.running {
+            session.dirty = true
+            return
+        }
+        if session.pending != nil { return }
+        let work = DispatchWorkItem { [weak self, weak session] in
+            guard let self, let session, self.sessions[session.pid] === session else { return }
+            session.pending = nil
+            self.query(session)
+        }
+        session.pending = work
+        let wait = max(delay, session.lastQuery + 0.05 - CACurrentMediaTime())
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, wait), execute: work)
+    }
+
+    private func query(_ session: Session) {
+        guard workers.operationCount < workers.maxConcurrentOperationCount + 32 else {
+            schedule(session, after: 0.15)
+            return
+        }
+        session.running = true
+        session.lastQuery = CACurrentMediaTime()
+        let pid = session.pid
+        let rules = session.rules
+        let needsObserver = session.observer == nil
+        let previous = session.state.region
+        workers.addOperation { [weak self, weak session] in
+            guard session != nil else { return }
+            let observer = needsObserver ? Self.subscribe(pid, rules: rules) : nil
+            let probe = ScrollSceneProbe(pid: pid)
+            let now = CACurrentMediaTime()
+            let matches = rules.compactMap { rule -> ScrollSceneRegion? in
+                let old = previous.flatMap { $0.id == rule.id && $0.expires > now ? $0.bounds : nil }
+                guard let bounds = rule.detect(probe, old) else { return nil }
+                var region = ScrollSceneRegion(id: rule.id, action: rule.action, bounds: bounds, owner: pid,
+                                               priority: rule.priority, expires: now + ScrollSceneRegion.lifetime)
+                if rule.action == .underlyingNative {
+                    region.targetPID = old == bounds ? previous?.targetPID : probe.underlyingPID(in: bounds, excluding: pid)
+                } else {
+                    region.targetPID = pid
+                }
+                return region
+            }
+            let result = ScrollSceneRegion.resolve(matches, at: now)
+            let failed = probe.failed || (needsObserver && observer == nil)
+            DispatchQueue.main.async {
+                guard let self, let session, self.sessions[pid] === session else { return }
+                session.running = false
+                if let observer {
+                    session.observer = observer
+                    CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+                }
+                if session.dirty {
+                    session.dirty = false
+                    self.schedule(session)
+                    return
+                }
+                if let retry = session.state.apply(result, failed: failed) {
+                    self.schedule(session, after: retry)
+                }
+                self.resolve()
+            }
+        }
+    }
+
+    private func resolve() {
+        let now = CACurrentMediaTime()
+        let active = sessions.values.compactMap { session -> ScrollSceneRegion? in
+            guard let region = session.state.region else { return nil }
+            if region.expires <= now {
+                session.state.region = nil
+                return nil
+            }
+            return region
+        }
+        if active.isEmpty {
+            watchdog?.invalidate()
+            watchdog = nil
+        } else if watchdog == nil {
+            let timer = Timer(fire: Date(timeIntervalSinceNow: 1), interval: 1, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                self.resolve()
+                for session in self.sessions.values where session.state.region != nil { self.schedule(session) }
+            }
+            watchdog = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        let next = ScrollSceneRegion.resolve(active, at: now)
+        guard next != current else { return }
+        let changed = next?.coversSameTarget(as: current) != true
+        current = next
+        ScrollSceneRouter.publish(next)
+        guard changed else { return }
+        let target = next?.targetPID.flatMap { NSRunningApplication(processIdentifier: $0) }
+        ScrollAdapterCenter.shared.setSessionTarget(target)
+        // Resolve and stop synchronously on the tap owner. No delayed stop can
+        // outlive the input template that supplied this position.
+        if let next, let context = ScrollDispatchContext.shared.currentContext(),
+           next.bounds.contains(context.template.location) {
+            ScrollPoster.shared.stop(.TrackingEnd)
+        }
+    }
+}

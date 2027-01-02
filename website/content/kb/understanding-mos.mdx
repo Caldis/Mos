@@ -79,8 +79,14 @@ Mos posts synthesized frames on a dedicated serial dispatch queue directly to th
 The standard pipeline covers the vast majority of macOS apps cleanly, while a handful of system surfaces need specialized handling:
 
 - **Simulated trackpad (Phase state machine)**: Applications that only trigger elastic bounce on trackpad gestures expect a complete phase lifecycle. When **[simulate trackpad](/kb/en/features/smooth-scrolling/#simulated-trackpad)** is enabled, Mos drives a state machine from `TrackingBegin → Ongoing → End` through `MomentumBegin → Ongoing → End`, emitting clean phase transitions as manual ticks give way to inertia.
-- **[iPhone Mirroring](https://support.apple.com/en-us/120421) (macOS 15+ Scroll Adapter)**: iPhone Mirroring consumes wheel events before the Annotated Session layer and verifies that the event's `sender` resolves to a kernel-registered trackpad device. Rather than adding overhead for every user, Mos introduces an **on-demand Scroll Adapter**: when iPhone Mirroring is not running, the standard hot path pays only a single boolean check. Only while the mirroring window is actively topmost under the cursor does Mos arm a shared session-layer tap and emit phased trackpad gestures backed by a [CoreHID](https://developer.apple.com/documentation/corehid) virtual Magic Trackpad 2 identity.
+- [iPhone Mirroring](https://support.apple.com/en-us/120421) on macOS 15 and later reads the wheel before the Annotated Session layer. When the pointer is over the mirroring window, Mos uses the shared Session tap and a virtual trackpad identity to send phased gestures
+- With Cmd+Tab held open, the native wheel moves the selection in the app switcher. When a Dock folder opens in Grid view, the wheel follows the configured direction inside the grid and moves in native steps
+- During manual scrolling capture in iShot, Mos pauses smoothing inside the detected selection. When a single window covers the selection, its app’s direction settings apply. Normal scrolling resumes after capture
 - **OS quirks handled quietly**: Paged Launchpad on macOS 10.15–15 automatically bypasses smoothing (while macOS 26+, which dropped Launchpad paging, scrolls normally), and browsers like Chrome receive clean end-of-scroll phase closure.
+
+<Callout type="warn">
+  iShot 3.0.0 can show a conflict alert as soon as you select Scrolling Screenshot, before the first wheel event. If the alert appears, quit Mos from its menu bar icon, finish the capture, then reopen Mos
+</Callout>
 
 ---
 

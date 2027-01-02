@@ -6,17 +6,9 @@
 
 import Cocoa
 
-/// 管理全部滚动适配器, 并持有它们共用的一个 session 层 tap。
-/// session 层位于 HID 层改键工具之后、Annotated Session 层之前; 镜像在 Annotated Session 层之前接收滚动,
-/// 该层的事件尚未标注目标 pid (目标 pid 字段为前台应用), 目标窗口由适配器自行判断。
-///
-/// 开销控制:
-/// - 没有适配器满足系统版本时不注册任何监听
-/// - 没有目标应用运行时不创建 tap, 也不运行定时器
-/// - 目标应用运行时 tap 默认禁用, 只有光标进入目标窗口 (或目标应用切到前台) 时才启用, 离开后立即禁用;
-///   闸门关闭期间滚动事件只经过现有的 Annotated Session tap
-///
-/// 全部方法在主线程调用
+/// Adapters and confirmed native regions share one Session tap on the main
+/// run loop. The PID here denotes the foreground process, so both routes
+/// supply a target from their own window evidence.
 final class ScrollAdapterCenter {
 
     static let shared = ScrollAdapterCenter()
@@ -39,24 +31,15 @@ final class ScrollAdapterCenter {
     private var lastPassthroughTimestamp: CGEventTimestamp = 0
     private(set) var isStarted = false
 
+    private var sessionTarget: NSRunningApplication?
+
     #if DEBUG
-    var applicationSwitcherActiveProviderForTests: (() -> Bool)?
     func setPassthroughTimestampForTests(_ timestamp: CGEventTimestamp, armed: Bool) {
         lastPassthroughTimestamp = timestamp
         isArmed = armed
     }
-    @inline(__always)
-    private var isApplicationSwitcherActive: Bool {
-        applicationSwitcherActiveProviderForTests?() ?? ApplicationSwitcherMonitor.shared.isActive
-    }
-    #else
-    @inline(__always)
-    private var isApplicationSwitcherActive: Bool {
-        ApplicationSwitcherMonitor.shared.isActive
-    }
     #endif
 
-    /// 有适配器处于激活状态; 标准路径的热路径钩子只读取这个值
     private(set) var isArmed = false
 
     // MARK: - 生命周期
@@ -96,6 +79,8 @@ final class ScrollAdapterCenter {
     }
 
     func stop() {
+        setSessionTarget(nil)
+        lastPassthroughTimestamp = 0
         guard isStarted else { return }
         isStarted = false
         observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
@@ -166,11 +151,12 @@ final class ScrollAdapterCenter {
         isArmed = armed
         if armed {
             scheduleRefreshTimer()
-            createInterceptor()
+            if interceptor == nil { createInterceptor() }
             refreshAndProbeCursor()
         } else {
             refreshTimer?.invalidate()
             refreshTimer = nil
+            guard sessionTarget == nil else { return }
             closeGate()
             interceptor?.stop()
             interceptor = nil
@@ -178,6 +164,24 @@ final class ScrollAdapterCenter {
     }
 
     // MARK: - 闸门
+
+    // A regional session route shares the tap without starting adapter polling.
+    func setSessionTarget(_ target: NSRunningApplication?) {
+        let hadTarget = sessionTarget != nil
+        sessionTarget = target
+        if target != nil {
+            if interceptor == nil { createInterceptor() }
+            openGate()
+        } else if hadTarget {
+            if isArmed {
+                refreshAndProbeCursor()
+            } else {
+                closeGate()
+                interceptor?.stop()
+                interceptor = nil
+            }
+        }
+    }
 
     private func createInterceptor() {
         do {
@@ -193,7 +197,11 @@ final class ScrollAdapterCenter {
             }
             // 闸门关闭时 keeper 不应自动恢复 tap
             tap.shouldRestart = { ScrollAdapterCenter.shared.isGateOpen }
-            tap.pause()
+            if sessionTarget == nil {
+                tap.pause()
+            } else {
+                isGateOpen = true
+            }
             interceptor = tap
         } catch {
             NSLog("ScrollAdapterCenter: create adapter interceptor failure: \(error)")
@@ -220,7 +228,7 @@ final class ScrollAdapterCenter {
     private func refreshAndProbeCursor() {
         activeAdapters.forEach { $0.refresh() }
         guard let location = CGEvent(source: nil)?.location else { return }
-        if route(at: location) != nil {
+        if sessionTarget != nil || route(at: location) != nil {
             openGate()
         } else {
             closeGate()
@@ -238,25 +246,30 @@ final class ScrollAdapterCenter {
 
     // MARK: - 热路径
 
-    /// 标准路径 (Annotated Session tap) 的钩子, 返回 true 表示跳过该事件。
-    /// - 该事件已由适配器 tap 处理并放行 (按事件时间戳识别): 跳过, 避免翻转执行两次
-    /// - 闸门关闭且滚动落在目标窗口内: 打开闸门, 本事件仍走标准路径, 后续事件改由适配器 tap 接管
-    /// 用时间戳而非事件标记: eventSourceUserData 一经写入非零值便无法覆盖, 来源进程写过的事件无法再标记
-    /// 未激活任何适配器时只读取一个布尔值
-    func screenStandardScroll(_ event: CGEvent) -> Bool {
-        guard isArmed else { return false }
-        if event.timestamp == lastPassthroughTimestamp {
-            return true
-        }
-        guard !isApplicationSwitcherActive else { return false }
-        if !isGateOpen, route(at: event.location) != nil {
+    // A pass-through can reach the annotated tap after the original gate closes.
+    // eventSourceUserData can already belong to the originating application.
+    @inline(__always)
+    func didHandleInSession(_ event: CGEvent) -> Bool {
+        guard lastPassthroughTimestamp != 0, event.timestamp == lastPassthroughTimestamp else { return false }
+        lastPassthroughTimestamp = 0
+        return true
+    }
+
+    @inline(__always)
+    func prepareStandardScroll(_ event: CGEvent, scene: ScrollSceneAction) {
+        guard !isGateOpen else { return }
+        if sessionTarget != nil || (scene == .standard && isArmed && route(at: event.location) != nil) {
             openGate()
         }
-        return false
     }
 
     private static let callback: CGEventTapCallBack = { (proxy, type, event, refcon) in
         let center = ScrollAdapterCenter.shared
+        // Interceptor disables the tap once during creation. Its notification can
+        // arrive after activation and must not disarm an already live session.
+        if type == .tapDisabledByUserInput, center.isGateOpen, center.interceptor?.isRunning() == true {
+            return Unmanaged.passUnretained(event)
+        }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // 系统禁用了 tap: 标记闸门关闭, 由标准路径接手, 下一次窗口内滚动重新启用
             ScrollPoster.shared.stop(.TrackingEnd)
@@ -266,15 +279,22 @@ final class ScrollAdapterCenter {
         guard type == .scrollWheel, !ScrollUtils.shared.isSyntheticSmoothEvent(event) else {
             return Unmanaged.passUnretained(event)
         }
-        if center.isApplicationSwitcherActive {
+        let scene = ScrollSceneRouter.action(for: event)
+        let route: ScrollRoute
+        switch scene {
+        case .globalNative:
             return Unmanaged.passUnretained(event)
+        case .ownerNative, .underlyingNative:
+            guard let target = center.sessionTarget else { return Unmanaged.passUnretained(event) }
+            route = .nativeSession(target)
+        case .standard:
+            guard let adapter = center.route(at: event.location) else {
+                if center.sessionTarget == nil { center.closeGate() }
+                return Unmanaged.passUnretained(event)
+            }
+            route = .adapter(adapter)
         }
-        guard let route = center.route(at: event.location) else {
-            // 光标已离开全部目标窗口, 后续事件只走标准路径
-            center.closeGate()
-            return Unmanaged.passUnretained(event)
-        }
-        let result = ScrollCore.shared.handleScroll(event, route: .adapter(route))
+        let result = ScrollCore.shared.handleScroll(event, route: route, scene: scene)
         if result != nil {
             center.lastPassthroughTimestamp = event.timestamp
         }

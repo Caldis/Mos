@@ -70,17 +70,21 @@ final class PhasedTrackpadOutputTests: XCTestCase {
 
     // MARK: - 标准路径跳过
 
-    func testStandardPathSkipsOnlyTheEventPassedThroughByHIDTap() throws {
+    func testStandardPathConsumesSessionTimestampOnceEvenAfterDisarming() throws {
         let center = ScrollAdapterCenter()
         let handled = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 1, wheel2: 0, wheel3: 0))
         handled.timestamp = 1_000
         let other = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 1, wheel2: 0, wheel3: 0))
         other.timestamp = 2_000
         center.setPassthroughTimestampForTests(1_000, armed: true)
-        XCTAssertTrue(center.screenStandardScroll(handled))
-        XCTAssertFalse(center.screenStandardScroll(other))
+        XCTAssertTrue(center.didHandleInSession(handled))
+        XCTAssertFalse(center.didHandleInSession(other))
+        XCTAssertFalse(center.didHandleInSession(handled))
         center.setPassthroughTimestampForTests(1_000, armed: false)
-        XCTAssertFalse(center.screenStandardScroll(handled))
+        XCTAssertTrue(center.didHandleInSession(handled))
+        XCTAssertFalse(center.didHandleInSession(handled))
+        handled.timestamp = 0
+        XCTAssertFalse(center.didHandleInSession(handled))
     }
 
     // MARK: - 事件字段

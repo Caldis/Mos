@@ -11,6 +11,7 @@ enum ScrollDiagnosticDecision: String {
     case passthroughTrackpad = "passthrough-trackpad"
     case passthroughRemoteSmoothed = "passthrough-remote-smoothed"
     case passthroughApplicationSwitcher = "passthrough-application-switcher"
+    case passthroughScene = "passthrough-native-region"
     case passthroughLaunchpad = "passthrough-launchpad"
     case passthroughReverseOnly = "passthrough-reverse-only"
     case passthroughDisabled = "passthrough-disabled"
@@ -112,6 +113,9 @@ final class ScrollMonitorTrace {
         case .standard:
             tap = .cgAnnotatedSessionEventTap
             overrideTargetPID = nil
+        case .nativeSession(let target):
+            tap = .cgSessionEventTap
+            overrideTargetPID = target.processIdentifier
         case .adapter(let adapterRoute):
             tap = .cgSessionEventTap
             overrideTargetPID = adapterRoute.application.processIdentifier

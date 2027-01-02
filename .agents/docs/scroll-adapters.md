@@ -25,7 +25,7 @@ Mos/ScrollCore/Adapters/
     <AppName>Adapter.swift
 ```
 
-测试放在 MosTests, 新建测试文件需要手动加入 MosTests target (Mos 源码目录是同步目录, 测试目录不是)。
+测试放在 `MosTests`, 新文件通过 Xcode 同步目录加入对应 target, 用共享 Debug scheme 验证
 
 ## 接入步骤
 
@@ -49,13 +49,13 @@ Mos/ScrollCore/Adapters/
 ## 系统版本门槛
 
 - minimumSystemVersion 是唯一的版本门槛。ScrollAdapterCenter 启动时按当前系统过滤注册项, 不满足的注册项不会调用 make, 也不会注册任何 NSWorkspace 监听
-- 全部注册项都不满足时, ScrollAdapterCenter 不注册监听, 不创建 tap, 不运行定时器
+- 全部适配器均低于版本门槛时, 适配器观察和定时刷新保持关闭. [临时滚动场景](scroll-scenes.md) 可单独启用共享 Session tap
 - 依赖高版本框架时, 在使用点加 #available 并在链接设置中弱链接该框架 (示例: OTHER_LDFLAGS 中的 -weak_framework CoreHID), 低版本系统上仍能启动
 
 ## 运行时开销约束
 
-- 目标应用未运行: 标准路径每个滚动事件只多读一个布尔值 (ScrollAdapterCenter.isArmed)
-- 目标应用运行: 共享 session 层 tap 已创建但处于禁用状态; 只有光标进入目标窗口且该位置最上层窗口属于目标应用, 或目标应用切到前台时才启用。光标离开后, 下一次刷新或窗口外的第一个滚动事件禁用 tap; 系统禁用 tap 时同步关闭闸门, 由标准路径接手
+- 适配器与临时区域共用 Session tap. 两者均空闲时, 标准路径检查去重时间戳与场景决策, 跳过窗口匹配
+- 仅适配器目标应用运行: 共享 session 层 tap 已创建但处于禁用状态; 只有光标进入目标窗口且该位置最上层窗口属于目标应用, 或目标应用切到前台时才启用。光标离开后, 下一次刷新或窗口外的第一个滚动事件禁用 tap; 系统禁用 tap 时同步关闭闸门, 由标准路径接手
 - 全部适配器共用一个 session 层 tap, 新增适配器不新增 tap
 - Debug 构建以环境变量 MOS_DISABLE_SCROLL_ADAPTERS=1 启动时不启用任何适配器, 用于同一二进制的开销对照 (open --env MOS_DISABLE_SCROLL_ADAPTERS=1 <app>)
 - 不在 route(at:) 与 sink 中调用 CGWindowList, AX, IOKit; 窗口列表类查询放在 refresh 中。NSWindow.windowNumber(at:) 只能在主线程调用, 只在粗筛命中后执行并缓存结果
@@ -67,5 +67,5 @@ Mos/ScrollCore/Adapters/
 - eventSourceUserData 一经写入非零值便无法覆盖; 不要用它标记来源进程可能已写过的事件, 改用位置或状态判断
 - Annotated Session 层之前的事件没有可用的目标 pid: session 层的目标 pid 字段是前台应用, HID 层为空, 字段 91 / 92 (mouseEventWindowUnderMousePointer) 在滚动事件中为 0 (2026-10-12 实测)。目标应用由适配器给出 (ScrollAdapterRoute.application)
 - sender (字段 87) 是内核分配的注册表 ID, 无法自定义; 填入不存在的 ID 会被接收方当作无效来源
-- 适配器 tap 消费的事件不会到达 Annotated Session tap; 放行的事件会再经过一次标准路径, ScrollAdapterCenter.screenStandardScroll 按事件时间戳跳过同一事件 (不按位置: 两次回调之间窗口缓存可能刷新, 也有事件从未经过适配器 tap)
+- 适配器 tap 消费的事件不会到达 Annotated Session tap; 放行的事件会再经过一次标准路径, ScrollAdapterCenter.didHandleInSession 按事件时间戳跳过同一事件 (不按位置: 两次回调之间窗口缓存可能刷新, 也有事件从未经过适配器 tap)
 - 判断目标窗口时先用缓存的窗口矩形粗筛, 位于矩形内再用 NSWindow.windowNumber(at:belowWindowWithWindowNumber:) 取该位置最上层的窗口 (约 35 到 66 µs, 结果按位置缓存 50 ms; Mac Mouse Fix 采用同一做法)。只用窗口矩形会接管遮挡在目标窗口上的其他应用的滚动; 在 Annotated Session 层拦截无法阻止 iPhone 镜像收到原始滚轮
