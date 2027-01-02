@@ -22,6 +22,9 @@ static const char *TAG = "ble_hid";
 #define BLE_REPORT_ID_KBD   0x02u
 #define BLE_REPORT_ID_HIDPP 0x11u
 #define GATT_SVC_HID_UUID   0x1812u
+#define GATT_CHR_HID_RPT_UUID 0x2A4Du
+#define GATT_DSC_HID_RPT_REF_UUID 0x2908u
+#define HID_RPT_TYPE_OUTPUT 0x02u
 
 /* BLE standard Mouse report map (Report ID 0x01: 8 buttons, 16-bit XY, Wheel, AC Pan). */
 static const uint8_t k_ble_mouse_map[] = {
@@ -245,7 +248,103 @@ typedef struct {
     uint8_t len;
 } ble_tx_msg_t;
 
+typedef struct {
+    uint8_t data[24];
+    uint8_t len;
+} ble_rx_msg_t;
+
 static QueueHandle_t s_tx_queue = NULL;
+static QueueHandle_t s_rx_queue = NULL;
+
+/* ESP-IDF v6 nimble_hidd.c does not emit ESP_HIDD_OUTPUT_EVENT on GATT Output Report writes.
+ * Intercept Report ID 0x11 Output characteristic writes via gatts_register_cb -> access_cb. */
+static ble_gatt_register_fn *s_prev_gatts_reg_cb = NULL;
+static ble_gatt_access_fn *s_orig_hid_rpt_access_cb = NULL;
+static uint16_t s_hidpp_out_val_handle = 0;
+
+static int ble_hid_rpt_access_wrapper(
+    uint16_t conn_handle,
+    uint16_t attr_handle,
+    struct ble_gatt_access_ctxt *ctxt,
+    void *arg)
+{
+    if (ctxt && ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR &&
+        s_hidpp_out_val_handle != 0 && attr_handle == s_hidpp_out_val_handle &&
+        bench_profile_is_logi(s_profile) && s_rx_queue != NULL) {
+        uint8_t raw[24] = {0};
+        uint16_t raw_len = 0;
+        if (ble_hs_mbuf_to_flat(ctxt->om, raw, sizeof(raw), &raw_len) == 0 && raw_len > 0) {
+            ble_rx_msg_t msg;
+            if (raw[0] != BLE_REPORT_ID_HIDPP) {
+                msg.data[0] = BLE_REPORT_ID_HIDPP;
+                size_t copy = raw_len > 23u ? 23u : (size_t)raw_len;
+                memcpy(msg.data + 1, raw, copy);
+                msg.len = (uint8_t)(copy + 1u);
+            } else {
+                size_t copy = raw_len > 24u ? 24u : (size_t)raw_len;
+                memcpy(msg.data, raw, copy);
+                msg.len = (uint8_t)copy;
+            }
+            (void)xQueueSend(s_rx_queue, &msg, 0);
+        }
+    }
+    if (s_orig_hid_rpt_access_cb) {
+        return s_orig_hid_rpt_access_cb(conn_handle, attr_handle, ctxt, arg);
+    }
+    return 0;
+}
+
+static void ble_hid_gatts_register_cb(struct ble_gatt_register_ctxt *ctxt, void *arg)
+{
+    if (s_prev_gatts_reg_cb) {
+        s_prev_gatts_reg_cb(ctxt, arg);
+    }
+    if (!ctxt) {
+        return;
+    }
+    if (ctxt->op == BLE_GATT_REGISTER_OP_CHR && ctxt->chr.chr_def && ctxt->chr.chr_def->uuid) {
+        if (ble_uuid_u16(ctxt->chr.chr_def->uuid) == GATT_CHR_HID_RPT_UUID &&
+            (ctxt->chr.chr_def->flags & (BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP)) != 0 &&
+            (ctxt->chr.chr_def->flags & BLE_GATT_CHR_F_NOTIFY) == 0) {
+            struct ble_gatt_chr_def *mut_chr = (struct ble_gatt_chr_def *)ctxt->chr.chr_def;
+            if (mut_chr->access_cb != ble_hid_rpt_access_wrapper) {
+                s_orig_hid_rpt_access_cb = mut_chr->access_cb;
+                mut_chr->access_cb = ble_hid_rpt_access_wrapper;
+            }
+        }
+    } else if (ctxt->op == BLE_GATT_REGISTER_OP_DSC && ctxt->dsc.dsc_def && ctxt->dsc.dsc_def->uuid) {
+        if (ble_uuid_u16(ctxt->dsc.dsc_def->uuid) == GATT_DSC_HID_RPT_REF_UUID && ctxt->dsc.dsc_def->arg) {
+            struct os_mbuf *om = NULL;
+            if (ble_att_svr_read_local(ctxt->dsc.handle, &om) == 0 && om != NULL) {
+                uint16_t report_info = 0;
+                if (ble_hs_mbuf_to_flat(om, &report_info, sizeof(report_info), NULL) == 0) {
+                    uint8_t report_id = (uint8_t)(report_info & 0x00FFu);
+                    uint8_t report_type = (uint8_t)((report_info >> 8) & 0x00FFu);
+                    uint16_t report_handle = *(uint16_t *)(ctxt->dsc.dsc_def->arg);
+                    if (report_id == BLE_REPORT_ID_HIDPP && report_type == HID_RPT_TYPE_OUTPUT) {
+                        s_hidpp_out_val_handle = report_handle;
+                        ESP_LOGI(TAG, "Hooked BLE HID++ Output Report 0x11 val_handle=%u", (unsigned)report_handle);
+                    }
+                }
+                os_mbuf_free_chain(om);
+            }
+        }
+    }
+}
+
+static void ble_rx_task(void *arg)
+{
+    (void)arg;
+    ble_rx_msg_t msg;
+    while (1) {
+        if (xQueueReceive(s_rx_queue, &msg, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        if (s_rx_cb && msg.len > 0) {
+            s_rx_cb(msg.data, msg.len);
+        }
+    }
+}
 
 static void start_advertising(void);
 
@@ -439,10 +538,12 @@ bool ble_hid_transport_init(
     bench_ble_format_addr_le(s_static_addr_le, s_ble_addr_str, sizeof(s_ble_addr_str));
 
     s_tx_queue = xQueueCreate(24, sizeof(ble_tx_msg_t));
-    if (!s_tx_queue) {
+    s_rx_queue = xQueueCreate(16, sizeof(ble_rx_msg_t));
+    if (!s_tx_queue || !s_rx_queue) {
         return false;
     }
     xTaskCreate(ble_tx_task, "ble_hid_tx", 3072, NULL, 6, NULL);
+    xTaskCreate(ble_rx_task, "ble_hid_rx", 4096, NULL, 6, NULL);
 
     esp_err_t err = esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
@@ -510,6 +611,10 @@ bool ble_hid_transport_init(
         ESP_LOGE(TAG, "esp_hidd_dev_init failed: 0x%x", err);
         return false;
     }
+
+    /* Wrap nimble_hidd's gatts_register_cb to hook Report ID 0x11 Output characteristic writes. */
+    s_prev_gatts_reg_cb = ble_hs_cfg.gatts_register_cb;
+    ble_hs_cfg.gatts_register_cb = ble_hid_gatts_register_cb;
 
     /* Set GAP name & mouse appearance AFTER esp_hidd_dev_init(), which calls ble_svc_gap_init()
      * and otherwise resets Device Name (0x2A00) back to CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME. */

@@ -84,14 +84,41 @@ class LogiDeviceIntegrationBase: XCTestCase {
 
     // MARK: - Real hardware session helpers
 
+    private static var targetProductIDFilter: UInt16? {
+        let env = ProcessInfo.processInfo.environment
+        guard let raw = (env["MOS_LOGI_TEST_PID"] ?? env["TEST_RUNNER_MOS_LOGI_TEST_PID"])?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
+            return nil
+        }
+        if raw.lowercased().hasPrefix("0x") {
+            return UInt16(raw.dropFirst(2), radix: 16)
+        }
+        return UInt16(raw)
+    }
+
+    func readyHIDPPSnapshots() -> [LogiDeviceSessionSnapshot] {
+        return LogiCenter.shared.activeSessionsSnapshot()
+            .filter { snapshot in
+                snapshot.isHIDPPCandidate
+                    && snapshot.isHandshakeComplete
+                    && snapshot.isReprogInitComplete
+                    && !snapshot.discoveredControls.isEmpty
+                    && snapshot.discoveredControls.allSatisfy(\.reportingQueried)
+            }
+            .sorted { lhs, rhs in
+                if lhs.deviceInfo.productId != rhs.deviceInfo.productId {
+                    return lhs.deviceInfo.productId < rhs.deviceInfo.productId
+                }
+                return lhs.deviceInfo.name < rhs.deviceInfo.name
+            }
+    }
+
     func firstReadyHIDPPSnapshot() -> LogiDeviceSessionSnapshot? {
-        return LogiCenter.shared.activeSessionsSnapshot().first(where: { snapshot in
-            snapshot.isHIDPPCandidate
-                && snapshot.isHandshakeComplete
-                && snapshot.isReprogInitComplete
-                && !snapshot.discoveredControls.isEmpty
-                && snapshot.discoveredControls.allSatisfy(\.reportingQueried)
-        })
+        let ready = readyHIDPPSnapshots()
+        if let pid = Self.targetProductIDFilter {
+            return ready.first(where: { $0.deviceInfo.productId == pid })
+        }
+        return ready.first
     }
 
     func waitForReadyHIDPPSession(
@@ -141,13 +168,20 @@ class LogiDeviceIntegrationBase: XCTestCase {
     }
 
     func refreshReportingAndWait(timeout: TimeInterval = 15.0) throws -> LogiDeviceSessionSnapshot {
-        var didComplete = false
+        // Wait for EVERY active HID++ candidate session to complete GetControlReporting,
+        // so a fast secondary device (e.g. ESP32 HIL bench) cannot satisfy the barrier
+        // while the selected target mouse still holds stale reportingFlags.
+        let expectedCompletions = max(
+            1,
+            LogiCenter.shared.activeSessionsSnapshot().filter { $0.isHIDPPCandidate && $0.isReprogInitComplete }.count
+        )
+        var completionCount = 0
         let token = NotificationCenter.default.addObserver(
             forName: LogiCenter.reportingDidComplete,
             object: nil,
             queue: .main
         ) { _ in
-            didComplete = true
+            completionCount += 1
         }
         defer { NotificationCenter.default.removeObserver(token) }
 
@@ -155,13 +189,13 @@ class LogiDeviceIntegrationBase: XCTestCase {
 
         let deadline = Date(timeIntervalSinceNow: timeout)
         while Date() < deadline {
-            if didComplete, let ready = firstReadyHIDPPSnapshot() {
+            if completionCount >= expectedCompletions, let ready = firstReadyHIDPPSnapshot() {
                 return ready
             }
             RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
         }
 
-        XCTFail("Timed out waiting for hardware GetControlReporting refresh (\(Int(timeout))s)")
+        XCTFail("Timed out waiting for hardware GetControlReporting refresh (\(Int(timeout))s, completions=\(completionCount)/\(expectedCompletions))")
         throw XCTSkip("GetControlReporting refresh timed out")
     }
 
