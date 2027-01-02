@@ -1589,4 +1589,144 @@ final class OnboardingExtrasTests: XCTestCase {
         _ = extras.perform(NSSelectorFromString("finish"))
         XCTAssertTrue(created.allSatisfy { !$0.isVisible && $0.contentView == nil })
     }
+
+    func testGuideGuardPolicyHandlesSheetOcclusionStageManagerAndUpgradeNoOp() throws {
+        guard #available(macOS 13, *) else { throw XCTSkip("Optional onboarding bundle requires macOS 13") }
+        let url = try XCTUnwrap(Bundle.main.builtInPlugInsURL?.appendingPathComponent("MosOnboardingExtras.bundle"))
+        let bundle = try XCTUnwrap(Bundle(url: url))
+        XCTAssertTrue(bundle.load())
+        let type = try XCTUnwrap(NSClassFromString("MosOnboardingExtras") as? NSObject.Type)
+        let extras = type.init()
+        let selector = NSSelectorFromString("evaluateGuardPolicyForTests:")
+        XCTAssertTrue(extras.responds(to: selector))
+
+        func evaluate(_ payload: [String: Any]) throws -> Bool {
+            let result = try XCTUnwrap(extras.perform(selector, with: payload as NSDictionary)?.takeUnretainedValue() as? NSNumber)
+            return result.boolValue
+        }
+
+        let settingsWindow: [String: Any] = [
+            "windowID": 100,
+            "ownerPID": 48373,
+            "ownerBundleIdentifier": "com.apple.systempreferences",
+            "layer": 0,
+            "alpha": 1.0,
+            "bounds": NSValue(rect: CGRect(x: 510, y: 109, width: 740, height: 816)),
+        ]
+        let hostedPaneWindow: [String: Any] = [
+            "windowID": 101,
+            "ownerPID": 48377,
+            "ownerBundleIdentifier": "com.apple.settings.PrivacySecurity.extension",
+            "layer": 0,
+            "alpha": 1.0,
+            "bounds": NSValue(rect: CGRect(x: 510, y: 109, width: 740, height: 816)),
+        ]
+        let panelBelowSettings = CGRect(x: 740, y: 928, width: 510, height: 100)
+
+        // 1. Launching System Settings while Mos is still frontmost must keep guide open.
+        XCTAssertFalse(try evaluate([
+            "hasObservedSettingsActive": false,
+            "frontmostBundleIdentifier": "com.caldis.Mos",
+            "frontmostPID": 100,
+            "ownPID": 100,
+            "guidePanelBounds": NSValue(rect: panelBelowSettings),
+            "windows": [settingsWindow, hostedPaneWindow],
+        ]))
+
+        // 2. Normal System Settings + hosted pane with no sheet keeps guide open.
+        XCTAssertFalse(try evaluate([
+            "hasObservedSettingsActive": true,
+            "frontmostBundleIdentifier": "com.apple.systempreferences",
+            "frontmostPID": 48373,
+            "ownPID": 100,
+            "guidePanelBounds": NSValue(rect: panelBelowSettings),
+            "windows": [settingsWindow, hostedPaneWindow],
+        ]))
+
+        // 3. System Settings dragged near screen bottom (panel clamped upward over hosted pane) must NOT false-close.
+        let panelClampedOverHostedPane = CGRect(x: 740, y: 840, width: 510, height: 100)
+        XCTAssertFalse(try evaluate([
+            "hasObservedSettingsActive": true,
+            "frontmostBundleIdentifier": "com.apple.systempreferences",
+            "frontmostPID": 48373,
+            "ownPID": 100,
+            "guidePanelBounds": NSValue(rect: panelClampedOverHostedPane),
+            "windows": [settingsWindow, hostedPaneWindow],
+        ]))
+
+        // 4. NSOpenPanel ("Choose App...") must keep guide open so Copy App Path remains usable.
+        let openPanelWindow: [String: Any] = [
+            "windowID": 102,
+            "ownerPID": 48999,
+            "ownerBundleIdentifier": "com.apple.appkit.xpc.openAndSavePanelService",
+            "layer": 0,
+            "alpha": 1.0,
+            "bounds": NSValue(rect: CGRect(x: 520, y: 200, width: 720, height: 850)),
+        ]
+        XCTAssertFalse(try evaluate([
+            "hasObservedSettingsActive": true,
+            "frontmostBundleIdentifier": "com.apple.systempreferences",
+            "frontmostPID": 48373,
+            "ownPID": 100,
+            "guidePanelBounds": NSValue(rect: panelBelowSettings),
+            "windows": [settingsWindow, hostedPaneWindow, openPanelWindow],
+        ]))
+
+        // 5. macOS 27.4 tall System & App Protection Override confirmation sheet occluding panel closes guide.
+        let overrideSheetWindow: [String: Any] = [
+            "windowID": 201,
+            "ownerPID": 48377,
+            "ownerBundleIdentifier": "com.apple.settings.PrivacySecurity.extension",
+            "layer": 0,
+            "alpha": 1.0,
+            "bounds": NSValue(rect: CGRect(x: 610, y: 150, width: 540, height: 915)),
+        ]
+        XCTAssertTrue(try evaluate([
+            "hasObservedSettingsActive": true,
+            "frontmostBundleIdentifier": "com.apple.systempreferences",
+            "frontmostPID": 48373,
+            "ownPID": 100,
+            "guidePanelBounds": NSValue(rect: panelBelowSettings),
+            "windows": [settingsWindow, hostedPaneWindow, overrideSheetWindow],
+        ]))
+
+        // 6. Future PermissionFlow release placing panel above/beside Settings (no sheet overlap) stays untouched.
+        let panelAboveSettings = CGRect(x: 740, y: 40, width: 510, height: 60)
+        XCTAssertFalse(try evaluate([
+            "hasObservedSettingsActive": true,
+            "frontmostBundleIdentifier": "com.apple.systempreferences",
+            "frontmostPID": 48373,
+            "ownPID": 100,
+            "guidePanelBounds": NSValue(rect: panelAboveSettings),
+            "windows": [settingsWindow, hostedPaneWindow, overrideSheetWindow],
+        ]))
+
+        // 7. Switching back to Mos after System Settings was active closes guide immediately.
+        XCTAssertTrue(try evaluate([
+            "hasObservedSettingsActive": true,
+            "frontmostBundleIdentifier": "com.caldis.Mos",
+            "frontmostPID": 100,
+            "ownPID": 100,
+            "guidePanelBounds": NSValue(rect: panelBelowSettings),
+            "windows": [settingsWindow, hostedPaneWindow],
+        ]))
+
+        // 8. Switching to a third app in Stage Manager shrinks System Settings to a thumbnail -> closes guide.
+        let stageManagerThumbnail: [String: Any] = [
+            "windowID": 100,
+            "ownerPID": 48373,
+            "ownerBundleIdentifier": "com.apple.systempreferences",
+            "layer": 0,
+            "alpha": 1.0,
+            "bounds": NSValue(rect: CGRect(x: 15, y: 546, width: 73, height: 116)),
+        ]
+        XCTAssertTrue(try evaluate([
+            "hasObservedSettingsActive": true,
+            "frontmostBundleIdentifier": "com.apple.finder",
+            "frontmostPID": 500,
+            "ownPID": 100,
+            "guidePanelBounds": NSValue(rect: panelBelowSettings),
+            "windows": [stageManagerThumbnail],
+        ]))
+    }
 }
