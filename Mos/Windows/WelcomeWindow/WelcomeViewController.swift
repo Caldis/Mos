@@ -112,10 +112,12 @@ final class WelcomeViewController: NSViewController {
         contentStage.addSubview(actionDock)
         contentStage.addSubview(artwork)
 
+        let contentHorizontalInset: CGFloat = 38
         let compactForOverrideHint = WelcomeCapabilities.current.usesSystemProtectionOverride
         let featuresTopSpacing: CGFloat = compactForOverrideHint ? 16 : 20
         let dockTopSpacing: CGFloat = compactForOverrideHint ? 12 : 16
-        let dockBottomInset: CGFloat = compactForOverrideHint ? -16 : -20
+        // Match the 38pt horizontal content margins optically once font descent is accounted for.
+        let dockBottomInset: CGFloat = -36
 
         NSLayoutConstraint.activate([
             artwork.topAnchor.constraint(equalTo: contentStage.topAnchor, constant: 20),
@@ -128,12 +130,12 @@ final class WelcomeViewController: NSViewController {
             headerStack.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -34),
 
             featuresStack.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: featuresTopSpacing),
-            featuresStack.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: 38),
-            featuresStack.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -38),
+            featuresStack.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: contentHorizontalInset),
+            featuresStack.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -contentHorizontalInset),
 
             actionDock.topAnchor.constraint(greaterThanOrEqualTo: featuresStack.bottomAnchor, constant: dockTopSpacing),
-            actionDock.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: 38),
-            actionDock.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -38),
+            actionDock.leadingAnchor.constraint(equalTo: contentStage.leadingAnchor, constant: contentHorizontalInset),
+            actionDock.trailingAnchor.constraint(equalTo: contentStage.trailingAnchor, constant: -contentHorizontalInset),
             actionDock.bottomAnchor.constraint(equalTo: contentStage.bottomAnchor, constant: dockBottomInset)
         ])
 

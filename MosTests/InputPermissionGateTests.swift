@@ -908,7 +908,7 @@ final class WelcomeAuthorizationStateTests: XCTestCase {
         ctx.setFillColor(NSColor(srgbRed: 0.11, green: 0.12, blue: 0.16, alpha: 1.0).cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: sheetW, height: sheetH))
 
-        // Crop window around center-stage icon (428×636, icon centered at (214, 332), ~220pt wide)
+        // Crop window around center-stage icon (428×656, icon centered at (214, 342), ~220pt wide)
         let cropSize: CGFloat = 260
         let cropOrigin = CGPoint(x: stage.bounds.midX - cropSize * 0.5, y: stage.bounds.midY + 14 - cropSize * 0.5)
         let zoom = cell / cropSize

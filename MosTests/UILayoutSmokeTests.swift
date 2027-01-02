@@ -1147,9 +1147,28 @@ final class UILayoutSmokeTests: XCTestCase {
                 assertNoAmbiguity(in: controller.view)
                 assertNoCollapsedText(in: controller.view)
                 XCTAssertEqual(controller.view.frame.size, WelcomeWindowController.windowSize)
+                let footer = try XCTUnwrap(findFirstSubview(of: WelcomeFooterStatusView.self, in: controller.view))
+                let footerFrame = footer.convert(footer.bounds, to: controller.view)
+                let leadingInset = footerFrame.minX
+                let trailingInset = controller.view.bounds.width - footerFrame.maxX
+                let bottomInset = footerFrame.minY
+                XCTAssertEqual(leadingInset, trailingInset, accuracy: 0.5, "\(name): footer horizontal insets should be symmetric")
+                XCTAssertEqual(bottomInset, leadingInset - 2, accuracy: 1.0, "\(name): footer bottom inset should visually match horizontal insets")
                 try writePNG(controller.view, window: window, name: name)
             }
         }
+    }
+
+    private func findFirstSubview<T: NSView>(of type: T.Type, in root: NSView) -> T? {
+        if let match = root as? T {
+            return match
+        }
+        for subview in root.subviews {
+            if let match = findFirstSubview(of: type, in: subview) {
+                return match
+            }
+        }
+        return nil
     }
 
     func testScrollingTabLayout() throws {
