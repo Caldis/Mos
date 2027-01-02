@@ -32,6 +32,10 @@ final class CLIRegistryCoverageTests: XCTestCase {
 
     /// 正扫: 每个容器 stored property 必须被 CLI registry 覆盖 (或带理由豁免)
     func testEveryContainerPropertyIsCLIAddressable() {
+        for id in ScrollSceneID.allCases {
+            XCTAssertNotNil(CLIOptionRegistry.globalSetting(named: id.preferenceKey))
+            XCTAssertNil(CLIOptionRegistry.appSetting(named: id.preferenceKey))
+        }
         let containers: [(Any, String)] = [
             (OPTIONS_GENERAL_DEFAULT(), "general"),
             (OPTIONS_UPDATE_DEFAULT(), "update"),
@@ -84,7 +88,7 @@ final class CLIRegistryCoverageTests: XCTestCase {
 
     /// 反扫: registry 条目必须对应真实的容器属性 (防改名/删除后残留幽灵条目)
     func testEveryRegistryEntryMapsToARealProperty() {
-        var realKeyPaths: Set<String> = []
+        var realKeyPaths = Set(ScrollSceneID.allCases.map(\.preferenceKey))
         let containers: [(Any, String)] = [
             (OPTIONS_GENERAL_DEFAULT(), "general"),
             (OPTIONS_UPDATE_DEFAULT(), "update"),
@@ -175,14 +179,14 @@ final class CLIRegistryCoverageTests: XCTestCase {
 
     /// 根容器与顶层属性对账: 防止新增 OptionsGroup 分组 (如 gestures/autoScroll) 或 Options 顶层持久化字段绕过 5 容器枚举
     func testOptionsRootPropertiesAndGroupsAreAccountedFor() {
-        let expectedGroups: Set<OptionsGroup> = [.general, .update, .scroll, .buttons, .application]
+        let expectedGroups: Set<OptionsGroup> = [.general, .update, .scroll, .buttons, .application, .scenes]
         XCTAssertEqual(
             Set(OptionsGroup.allCases),
             expectedGroups,
             "A new OptionsGroup was added without updating CLIRegistryCoverageTests container reflection and CLIOptionRegistry. \(Self.fixInstruction)"
         )
 
-        let knownContainerFields: Set<String> = ["general", "update", "scroll", "buttons", "application"]
+        let knownContainerFields: Set<String> = ["general", "update", "scroll", "buttons", "application", "scenes"]
         let knownInternalRuntimeFields: Set<String> = [
             "readingOptionsLock",
             "preservedUnknownBindings",

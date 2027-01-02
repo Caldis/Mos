@@ -1,7 +1,7 @@
 //
 //  ScrollAdapterCenter.swift
 //  Mos
-//  应用滚动适配器的注册、生命周期与 session 层捕获闸门
+//  Shared Session tap for region and application routes
 //
 
 import Cocoa
@@ -17,19 +17,14 @@ final class ScrollAdapterCenter {
     let foregroundRefreshInterval: TimeInterval = 0.25
     let backgroundRefreshInterval: TimeInterval = 1.0
 
-    private var registrations: [ScrollAdapterRegistration] = []
-    /// 已创建的适配器, 以 descriptor.identifier 为键, 目标应用退出后保留实例以便复用
-    private var adapters: [String: ScrollAdapter] = [:]
-    /// 目标应用正在运行的适配器
+    private let sessions = ScrollAdapterSessions()
     private var activeAdapters: [ScrollAdapter] = []
-    private var observers: [NSObjectProtocol] = []
     private var interceptor: Interceptor?
     private var refreshTimer: Timer?
     /// 适配器 tap 已启用且未被系统禁用
     private(set) var isGateOpen = false
     /// 适配器 tap 最近一次处理并放行的事件时间戳; 标准路径据此跳过同一事件, 避免翻转执行两次
     private var lastPassthroughTimestamp: CGEventTimestamp = 0
-    private(set) var isStarted = false
 
     private var sessionRoute: ScrollRoute?
     private var usingRegionalOutput = false
@@ -45,96 +40,27 @@ final class ScrollAdapterCenter {
 
     // MARK: - 生命周期
 
-    func start(registrations all: [ScrollAdapterRegistration] = ScrollAdapterCatalog.registrations) {
-        guard !isStarted else { return }
-        #if DEBUG
-        // 用于同一二进制的开销对照
-        if ProcessInfo.processInfo.environment["MOS_DISABLE_SCROLL_ADAPTERS"] != nil { return }
-        #endif
-        let version = ProcessInfo.processInfo.operatingSystemVersion
-        registrations = all.filter { $0.isSupported(on: version) }
-        guard !registrations.isEmpty else { return }
-        isStarted = true
-
-        let center = NSWorkspace.shared.notificationCenter
-        let launched: (Notification) -> Void = { [weak self] note in
-            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            self?.applicationLaunched(app)
-        }
-        let terminated: (Notification) -> Void = { [weak self] note in
-            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            self?.applicationTerminated(app)
-        }
-        let activated: (Notification) -> Void = { [weak self] note in
-            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            self?.applicationActivated(app)
-        }
-        observers = [
-            center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main, using: launched),
-            center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main, using: terminated),
-            center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main, using: activated),
-        ]
-        for app in NSWorkspace.shared.runningApplications {
-            applicationLaunched(app)
-        }
+    func synchronize(_ targets: [ScrollAdapterSessions.Target]) {
+        guard let updated = sessions.reconcile(targets) else { return }
+        activeAdapters = updated
+        updateArming()
     }
 
     func stop() {
         setSessionRoute(nil)
         lastPassthroughTimestamp = 0
-        guard isStarted else { return }
-        isStarted = false
-        observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
-        observers = []
-        let stoppingAdapters = activeAdapters
-        activeAdapters.removeAll()
-        updateArming()
-        guard !stoppingAdapters.isEmpty else { return }
-        // A restart can activate fresh adapters before the previous gesture finishes posting.
-        for adapter in stoppingAdapters {
-            adapters.removeValue(forKey: adapter.descriptor.identifier)
-        }
-        ScrollDispatchContext.shared.afterPendingAdapterOutput {
-            stoppingAdapters.forEach { $0.deactivate() }
-        }
+        synchronize([])
     }
 
-    private func registration(for app: NSRunningApplication) -> ScrollAdapterRegistration? {
-        guard let bundleIdentifier = app.bundleIdentifier else { return nil }
-        return registrations.first { $0.descriptor.bundleIdentifiers.contains(bundleIdentifier) }
-    }
-
-    private func applicationLaunched(_ app: NSRunningApplication) {
-        guard let registration = registration(for: app) else { return }
-        let identifier = registration.descriptor.identifier
-        guard let adapter = adapters[identifier] ?? registration.make() else { return }
-        adapters[identifier] = adapter
-        guard !activeAdapters.contains(where: { $0 === adapter }) else { return }
-        adapter.activate(app)
-        activeAdapters.append(adapter)
-        updateArming()
-    }
-
-    private func applicationTerminated(_ app: NSRunningApplication) {
-        guard let registration = registration(for: app),
-              let adapter = adapters[registration.descriptor.identifier],
-              activeAdapters.contains(where: { $0 === adapter }) else { return }
-        adapter.deactivate()
-        activeAdapters.removeAll { $0 === adapter }
-        updateArming()
-    }
-
-    private func applicationActivated(_ app: NSRunningApplication) {
+    func applicationActivated(_ app: NSRunningApplication) {
         guard isArmed else { return }
         scheduleRefreshTimer()
-        if registration(for: app) != nil {
-            refreshAndProbeCursor()
-        }
+        if sessions.contains(app) { refreshAndProbeCursor() }
     }
 
     /// 按前台应用选择刷新间隔; 间隔不变时保留现有定时器
     private func scheduleRefreshTimer() {
-        let frontmostIsTarget = NSWorkspace.shared.frontmostApplication.map { registration(for: $0) != nil } ?? false
+        let frontmostIsTarget = NSWorkspace.shared.frontmostApplication.map(sessions.contains) ?? false
         let interval = frontmostIsTarget ? foregroundRefreshInterval : backgroundRefreshInterval
         if let timer = refreshTimer, timer.isValid, timer.timeInterval == interval { return }
         refreshTimer?.invalidate()
@@ -148,7 +74,6 @@ final class ScrollAdapterCenter {
     /// 根据激活的适配器创建或释放共享 tap 与刷新定时器
     private func updateArming() {
         let armed = !activeAdapters.isEmpty
-        guard armed != isArmed else { return }
         isArmed = armed
         if armed {
             scheduleRefreshTimer()

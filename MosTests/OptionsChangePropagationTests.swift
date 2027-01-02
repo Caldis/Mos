@@ -65,3 +65,23 @@ final class OptionsChangePropagationTests: XCTestCase {
         XCTAssertEqual(flushedGroups, [.scroll, .buttons])
     }
 }
+
+extension OptionsChangePropagationTests {
+    func testSceneChangesAreIndependentOfScrollTuningAndCoalesceOnImport() {
+        let options = Options()
+        var received: [OptionsGroup] = []
+        options.observe([.scenes, .scroll, .application]) { received.append($0) }
+        options.scenes[.cmdTab] = true
+        XCTAssertTrue(received.isEmpty)
+        options.performBatchUpdate {
+            options.scenes[.iPhoneMirroring] = false
+            options.scenes[.dockGrid] = false
+        }
+        XCTAssertEqual(received, [.scenes])
+        XCTAssertFalse(options.scenes[.dockGrid])
+        XCTAssertTrue(options.scenes[.iShotManual])
+        options.scenes[.iPhoneMirroring] = true
+        XCTAssertEqual(received, [.scenes, .scenes])
+        XCTAssertFalse(options.scenes[.dockGrid])
+    }
+}

@@ -93,6 +93,9 @@ class ScrollCore: ScrollActionPort {
     private var retainsTrackpadIdentity = false
     private lazy var observeScrollOptions: Void = {
         optionsObserverInstalled = true
+        Options.shared.observe([.scenes]) { _ in
+            ScrollSceneCoordinator.shared.update(Options.shared.scenes)
+        }
         Options.shared.observe([.scroll, .application]) { [weak self] _ in
             self?.nonModifierHotkeyCacheDirty = true
             self?.syncTrackpadIdentity()
@@ -989,15 +992,9 @@ class ScrollCore: ScrollActionPort {
             ScrollPoster.shared.startKeeper()
             installOptionsObserverIfNeeded()
             syncTrackpadIdentity()
-            ApplicationSwitcherMonitor.shared.onActiveChanged = { [weak self] active in
-                if active {
-                    self?.activeScrollPoster.stop(.TrackingEnd)
-                }
+            ScrollSceneCoordinator.shared.start { [weak self] in
+                self?.activeScrollPoster.stop(.TrackingEnd)
             }
-            ApplicationSwitcherMonitor.shared.start()
-            // 应用滚动适配器: 只在目标应用运行时创建 session 层 tap
-            ScrollAdapterCenter.shared.start()
-            ScrollSceneCoordinator.shared.start()
         } catch {
             disable()
             print("[ScrollCore] Create Interceptor failure: \(error)")
@@ -1022,14 +1019,11 @@ class ScrollCore: ScrollActionPort {
         if !isActive {return}
         isActive = false
         ScrollSceneCoordinator.shared.stop()
-        ApplicationSwitcherMonitor.shared.onActiveChanged = nil
-        ApplicationSwitcherMonitor.shared.stop()
         // 停止滚动事件发送器
         ScrollPoster.shared.stop()
         ScrollPoster.shared.stopKeeper()
         syncTrackpadIdentity()
         // 停止截取事件
-        ScrollAdapterCenter.shared.stop()
         scrollEventInterceptor?.stop()
         hotkeyEventInterceptor?.stop()
         mouseEventInterceptor?.stop()

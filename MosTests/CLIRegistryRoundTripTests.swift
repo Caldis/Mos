@@ -24,7 +24,7 @@ final class CLIRegistryRoundTripTests: XCTestCase {
         OptionItem.Button.Bindings,
         OptionItem.Application.Allowlist, OptionItem.Application.Applications,
         OptionItem.Application.LegacyV1Backup,
-    ]
+    ] + ScrollSceneID.allCases.map(\.preferenceKey)
 
     override func setUp() {
         super.setUp()
@@ -52,6 +52,19 @@ final class CLIRegistryRoundTripTests: XCTestCase {
             fatalError()
         }
         return setting
+    }
+
+    func testSceneDefaultsForExistingInstallationsAndIndependentOfflineWrites() {
+        for id in ScrollSceneID.allCases { store.defaults.removeObject(forKey: id.preferenceKey) }
+        for id in ScrollSceneID.allCases {
+            let entry = setting(id.preferenceKey)
+            XCTAssertEqual(store.readValue(for: entry) as? Bool, true)
+            XCTAssertNil(store.writeValue(false, for: entry))
+            for other in ScrollSceneID.allCases {
+                XCTAssertEqual(store.readValue(for: setting(other.preferenceKey)) as? Bool, other != id)
+            }
+            XCTAssertNil(store.writeValue(true, for: entry))
+        }
     }
 
     /// 每个可离线写入的全局条目: 写非默认值 → 读回一致

@@ -15,8 +15,7 @@
 ```text
 Mos/ScrollCore/Adapters/
   ScrollAdapter.swift          接入协议: ScrollAdapter, ScrollOutputSink, ScrollAdapterDescriptor, ScrollAdapterRegistration
-  ScrollAdapterCenter.swift    注册, 生命周期, 共享 session 层 tap 与捕获闸门
-  ScrollAdapterCatalog.swift   已接入适配器的注册表, 新增适配器只需在此追加一项
+  ScrollAdapterCenter.swift    共享 Session tap, 捕获闸门与活跃窗口刷新
   Shared/                      可复用的输出与设备组件
     PhasedTrackpadOutput.swift     phased 手势状态机, 事件构造, PhasedTrackpadSink
     VirtualTrackpadIdentity.swift  共享的虚拟 Magic Trackpad 2 身份 (macOS 15+, CoreHID)
@@ -32,7 +31,7 @@ Mos/ScrollCore/Adapters/
 1. 在 Mos/ScrollCore/Adapters/<AppName>/ 下新建适配器类, 实现 ScrollAdapter
 2. 用静态 descriptor 声明 identifier, bundleIdentifiers 与 minimumSystemVersion
 3. 输出优先复用 Shared 中的组件; 需要新的输出形式时, 在 Shared 中实现新的 ScrollOutputSink
-4. 在 ScrollAdapterCatalog.registrations 中追加 ScrollAdapterRegistration
+4. 按[滚动场景](scroll-scenes.md) 增加场景开关, 在 `ScrollSceneCatalog` 注册 `ScrollAdapterRegistration` 和惰性工厂
 5. 为状态机, 字段构造和路由判断补单测, 跑 Debug build 与相关 MosTests
 6. 在 docs/plans 下记录实验依据, 设计决策与已知风险
 
@@ -40,7 +39,7 @@ Mos/ScrollCore/Adapters/
 
 | 成员 | 调用线程 | 约束 |
 |---|---|---|
-| activate / deactivate | 主线程 | 目标应用启动或退出时调用; 共享资源 (如 VirtualTrackpadIdentity) 在此 retain / release |
+| activate / deactivate | 主线程 | 场景启停, 应用启退或系统会话切换时配对调用. 共享资源 (如 VirtualTrackpadIdentity) 在此 retain / release |
 | refresh | 主线程 | 激活期间由 ScrollAdapterCenter 定时调用: 目标应用在前台时每 0.25 秒, 否则每 1 秒; 显示器参数变化时适配器可自行补一次。只做廉价查询, 查不到目标时自行降低全量扫描频率 |
 | route(at:) | 主线程, 滚动热路径 | 先用缓存粗筛; 必须的跨进程查询只在粗筛命中后执行且结果有缓存; 不分配对象, 不写日志; 返回 nil 表示放行 |
 | ScrollOutputSink.frame / end | 投递队列 | 串行调用; end 在没有进行中手势时为空操作 |
@@ -48,8 +47,8 @@ Mos/ScrollCore/Adapters/
 
 ## 系统版本门槛
 
-- minimumSystemVersion 是唯一的版本门槛。ScrollAdapterCenter 启动时按当前系统过滤注册项, 不满足的注册项不会调用 make, 也不会注册任何 NSWorkspace 监听
-- 全部适配器均低于版本门槛时, 适配器观察和定时刷新保持关闭. [临时滚动场景](scroll-scenes.md) 可单独启用共享 Session tap
+- `ScrollSceneCatalog` 按开关和 minimumSystemVersion 过滤注册项. `ScrollSceneCoordinator` 统一观察运行中的应用. 仅匹配的进程触发 make
+- 全部适配器均低于版本门槛时, 适配器观察和定时刷新保持关闭. [区域场景](scroll-scenes.md) 可单独启用共享 Session tap
 - 依赖高版本框架时, 在使用点加 #available 并在链接设置中弱链接该框架 (示例: OTHER_LDFLAGS 中的 -weak_framework CoreHID), 低版本系统上仍能启动
 
 ## 运行时开销约束

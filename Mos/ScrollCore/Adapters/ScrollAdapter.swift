@@ -10,7 +10,7 @@
 
 import Cocoa
 
-/// 适配器的静态声明, ScrollAdapterCenter 据此决定是否注册与监听哪些应用
+/// Application and version constraints for the scene catalog.
 struct ScrollAdapterDescriptor {
     /// 稳定标识, 用于日志
     let identifier: String
@@ -54,8 +54,7 @@ protocol ScrollAdapter: AnyObject {
     func route(at location: CGPoint) -> ScrollAdapterRoute?
 }
 
-/// 适配器注册项。ScrollAdapterCenter 只在系统版本满足 minimumSystemVersion 时调用 make;
-/// 使用了更高版本 API 的类型仍需在调用点加 #available 以满足编译期检查
+/// The factory runs after both the system and running application match.
 struct ScrollAdapterRegistration {
     let descriptor: ScrollAdapterDescriptor
     let make: () -> ScrollAdapter?
@@ -64,5 +63,50 @@ struct ScrollAdapterRegistration {
         let minimum = descriptor.minimumSystemVersion
         return (version.majorVersion, version.minorVersion, version.patchVersion)
             >= (minimum.majorVersion, minimum.minorVersion, minimum.patchVersion)
+    }
+}
+
+/// One live adapter per registration. Removed instances own their final
+/// gesture until the serial posting queue drains, even after a rapid restart.
+final class ScrollAdapterSessions {
+    struct Target {
+        let registration: ScrollAdapterRegistration
+        let application: NSRunningApplication
+
+        var key: String { registration.descriptor.identifier }
+    }
+
+    private struct Binding {
+        let application: NSRunningApplication
+        let adapter: ScrollAdapter
+    }
+    private var bindings: [String: Binding] = [:]
+
+    func contains(_ application: NSRunningApplication) -> Bool {
+        bindings.values.contains { $0.application.isEqual(application) }
+    }
+
+    func reconcile(_ targets: [Target]) -> [ScrollAdapter]? {
+        var changed = false
+        for (key, binding) in bindings {
+            if !binding.application.isTerminated, targets.contains(where: {
+                $0.key == key && binding.application.isEqual($0.application)
+            }) { continue }
+            bindings.removeValue(forKey: key)
+            changed = true
+            if let context = ScrollDispatchContext.shared.currentContext(),
+               context.route.sink != nil, context.targetPID == binding.application.processIdentifier {
+                ScrollPoster.shared.stop(.TrackingEnd)
+            }
+            ScrollDispatchContext.shared.afterPendingAdapterOutput { binding.adapter.deactivate() }
+        }
+        for target in targets where bindings[target.key] == nil && !target.application.isTerminated {
+            guard let adapter = target.registration.make() else { continue }
+            adapter.activate(target.application)
+            bindings[target.key] = Binding(application: target.application, adapter: adapter)
+            changed = true
+        }
+        guard changed else { return nil }
+        return bindings.keys.sorted().compactMap { bindings[$0]?.adapter }
     }
 }

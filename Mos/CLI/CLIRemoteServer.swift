@@ -129,10 +129,17 @@ final class CLIRemoteServer {
                 case let .success(canonical): validated.append((setting, canonical))
                 }
             }
-            // 应用 (didSet → 观察者/脏组机制原样触发) → 同步落盘 → 回显生效值
-            for (setting, canonical) in validated {
-                if let error = CLILiveBridge.apply(canonical, for: setting) { return failure(error) }
+            // A multi-key edit should publish only the final set of enabled scenes.
+            var applyError: String?
+            Options.shared.performBatchUpdate {
+                for (setting, canonical) in validated {
+                    if let error = CLILiveBridge.apply(canonical, for: setting) {
+                        applyError = error
+                        return
+                    }
+                }
             }
+            if let applyError { return failure(applyError) }
             Options.shared.flushPendingSaves()
             var applied: [String: Any] = [:]
             for (setting, _) in validated { applied[setting.keyPath] = CLILiveBridge.readValue(for: setting) }

@@ -98,6 +98,10 @@ enum CLIOptionRegistry {
         "scroll.smoothSimTrackpad": Meta(scope: .both, help: "Emit trackpad-like phase events while smooth scrolling"),
         "scroll.smoothVertical": Meta(scope: .both, help: "Apply smooth scrolling to the vertical axis"),
         "scroll.smoothHorizontal": Meta(scope: .both, help: "Apply smooth scrolling to the horizontal axis"),
+        "scenes.cmdTab": Meta(help: "Use step-by-step wheel selection in the Command-Tab app switcher"),
+        "scenes.iShotManual": Meta(help: "Use native wheel events inside the manual scrolling capture area in iShot"),
+        "scenes.dockGrid": Meta(help: "Apply smoothing and direction settings to Dock folders in Grid view"),
+        "scenes.iPhoneMirroring": Meta(help: "Use virtual trackpad gestures in iPhone Mirroring on macOS 15 and later"),
         "buttons.binding": Meta(scope: .both, help: "Mouse button bindings array (per-app: stored draft used when buttonMode=custom)"),
         "application.allowlist": Meta(help: "Allowlist mode: only listed applications get processed"),
     ]

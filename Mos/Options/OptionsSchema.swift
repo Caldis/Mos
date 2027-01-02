@@ -62,5 +62,9 @@ enum OptionsSchema {
         // 应用
         Entry(group: .application, name: "allowlist", storage: .bool(key: OptionItem.Application.Allowlist, whenMissing: false, path: \Options.application.allowlist)),
         Entry(group: .application, name: "applications", storage: .applications(key: OptionItem.Application.Applications)),
-    ]
+    ] + ScrollSceneID.allCases.map { id in
+        Entry(group: .scenes, name: id.rawValue, storage: .bool(
+            key: id.preferenceKey, whenMissing: ScrollSceneSettings()[id], path: \Options.scenes[id]
+        ))
+    }
 }

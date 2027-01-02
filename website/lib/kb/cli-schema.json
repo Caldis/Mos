@@ -241,6 +241,38 @@
       "scope" : "global"
     },
     {
+      "default" : true,
+      "help" : "Use step-by-step wheel selection in the Command-Tab app switcher",
+      "keyPath" : "scenes.cmdTab",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "global"
+    },
+    {
+      "default" : true,
+      "help" : "Use native wheel events inside the manual scrolling capture area in iShot",
+      "keyPath" : "scenes.iShotManual",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "global"
+    },
+    {
+      "default" : true,
+      "help" : "Apply smoothing and direction settings to Dock folders in Grid view",
+      "keyPath" : "scenes.dockGrid",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "global"
+    },
+    {
+      "default" : true,
+      "help" : "Use virtual trackpad gestures in iPhone Mirroring on macOS 15 and later",
+      "keyPath" : "scenes.iPhoneMirroring",
+      "kind" : "bool",
+      "nullable" : false,
+      "scope" : "global"
+    },
+    {
       "default" : null,
       "help" : "Display name shown in the applications list; null resets it",
       "keyPath" : "displayName",

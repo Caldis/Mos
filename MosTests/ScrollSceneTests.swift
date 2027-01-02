@@ -78,7 +78,7 @@ final class ScrollSceneTests: XCTestCase {
     func testPagedLaunchpadSystemsRequireDockFocusAndSurfaceNotifications() throws {
         for (major, minor) in [(10, 13), (10, 14), (10, 15), (11, 0), (12, 0), (13, 0), (14, 0), (15, 7)] {
             let version = OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 9)
-            let catalog = ScrollSceneCatalog.index(for: version)
+            let catalog = ScrollSceneCatalog(settings: .init(), version: version).regions
             let dock = try XCTUnwrap(catalog["com.apple.dock"]?.first)
             XCTAssertEqual(dock.action, .ownerAdapter)
             XCTAssertEqual(Set(dock.notifications), [kAXFocusedUIElementChangedNotification,
@@ -147,7 +147,7 @@ final class ScrollSceneTests: XCTestCase {
     }
 
     func testCatalogIndexAndDockOwnerRoute() throws {
-        let catalog = ScrollSceneCatalog.index(for: .init(majorVersion: 26, minorVersion: 0, patchVersion: 0))
+        let catalog = ScrollSceneCatalog(settings: .init(), version: .init(majorVersion: 26, minorVersion: 0, patchVersion: 0)).regions
         let dock = try XCTUnwrap(catalog["com.apple.dock"]?.first)
         XCTAssertEqual(dock.action, .ownerAdapter)
         XCTAssertEqual(dock.notifications, [kAXFocusedUIElementChangedNotification])
@@ -210,4 +210,70 @@ final class ScrollSceneTests: XCTestCase {
         capture.width = .infinity
         XCTAssertNil(capture.selection(previous: nil))
     }
+}
+
+extension ScrollSceneTests {
+    func testIndependentSceneSwitchesAcrossEveryConfigurationAndVersionGate() {
+        let ids: [ScrollSceneID] = [.cmdTab, .iShotManual, .dockGrid, .iPhoneMirroring]
+        for major in [10, 14, 15, 26] {
+            let version = OperatingSystemVersion(majorVersion: major, minorVersion: major == 10 ? 13 : 0, patchVersion: 0)
+            for mask in 0..<(1 << ids.count) {
+                var settings = ScrollSceneSettings()
+                for id in ScrollSceneID.allCases where !ids.contains(id) { settings[id] = false }
+                for (index, id) in ids.enumerated() {
+                    XCTAssertTrue(settings[id])
+                    settings[id] = mask & (1 << index) != 0
+                }
+                let catalog = ScrollSceneCatalog(settings: settings, version: version)
+                XCTAssertEqual(catalog.monitorsSwitcher, settings[.cmdTab])
+                XCTAssertEqual(catalog.regions["com.apple.dock"]?.count ?? 0, settings[.dockGrid] ? 1 : 0)
+                for bundle in ScrollSceneRegistration.iShotManual.bundles {
+                    XCTAssertEqual(catalog.regions[bundle]?.first?.id, settings[.iShotManual] ? .iShotManual : nil)
+                }
+                let mirror = settings[.iPhoneMirroring] && major >= 15
+                XCTAssertEqual(catalog.adapters["com.apple.ScreenContinuity"] != nil, mirror)
+                XCTAssertEqual(catalog.observesApplications, settings[.dockGrid] || settings[.iShotManual] || mirror)
+            }
+        }
+    }
+
+    func testAdapterReconfigurationPreservesLiveInstanceAndDrainsOnlyRetiredGeneration() throws {
+        let first = SpySceneAdapter(), second = SpySceneAdapter()
+        var adapters = [first, second]
+        let target = ScrollAdapterSessions.Target(
+            registration: ScrollAdapterRegistration(descriptor: first.descriptor) {
+                adapters.isEmpty ? nil : adapters.removeFirst()
+            }, application: .current
+        )
+        let sessions = ScrollAdapterSessions()
+        XCTAssertTrue(try XCTUnwrap(sessions.reconcile([target])?.first) === first)
+        XCTAssertNil(sessions.reconcile([target, target]))
+        XCTAssertTrue(sessions.contains(.current))
+        XCTAssertEqual(first.starts, 1)
+        XCTAssertTrue(try XCTUnwrap(sessions.reconcile([])).isEmpty)
+        XCTAssertFalse(sessions.contains(.current))
+        XCTAssertNil(sessions.reconcile([]))
+        XCTAssertEqual(first.stops, 0)
+        XCTAssertTrue(try XCTUnwrap(sessions.reconcile([target])?.first) === second)
+        let drained = expectation(description: "Old adapter retired on main queue")
+        ScrollDispatchContext.shared.afterPendingAdapterOutput {
+            XCTAssertEqual(first.stops, 1)
+            XCTAssertEqual(second.stops, 0)
+            XCTAssertEqual(second.starts, 1)
+            XCTAssertTrue(sessions.contains(.current))
+            drained.fulfill()
+        }
+        wait(for: [drained], timeout: 2)
+        _ = sessions.reconcile([])
+    }
+}
+
+private final class SpySceneAdapter: ScrollAdapter {
+    let descriptor = IPhoneMirroringAdapter.descriptor
+    var starts = 0
+    var stops = 0
+    func activate(_ application: NSRunningApplication) { starts += 1 }
+    func deactivate() { stops += 1 }
+    func refresh() {}
+    func route(at location: CGPoint) -> ScrollAdapterRoute? { nil }
 }

@@ -37,11 +37,54 @@ final class ScrollSceneCoordinator {
     private var watchdog: Timer?
     private var current: ScrollSceneRegion?
     private var suspended = false
+    private var catalog: ScrollSceneCatalog?
+    private var activationObserver: NSObjectProtocol?
+
+    var hasAdapterRegistrations: Bool { catalog?.adapters.isEmpty == false }
 
     private init() {}
 
-    func start() {
-        guard observation == nil else { return }
+    func start(onSwitcherActivation: @escaping () -> Void) {
+        guard catalog == nil else { return }
+        ApplicationSwitcherMonitor.shared.onActiveChanged = { active in
+            if active { onSwitcherActivation() }
+        }
+        configure(Options.shared.scenes)
+    }
+
+    func update(_ settings: ScrollSceneSettings) {
+        guard catalog != nil else { return }
+        configure(settings)
+    }
+
+    private func configure(_ settings: ScrollSceneSettings) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let previous = catalog
+        let plan = ScrollSceneCatalog(settings: settings, version: ProcessInfo.processInfo.operatingSystemVersion)
+        catalog = plan
+        if plan.monitorsSwitcher != (previous?.monitorsSwitcher ?? false) {
+            if plan.monitorsSwitcher { ApplicationSwitcherMonitor.shared.start() }
+            else { ApplicationSwitcherMonitor.shared.stop() }
+        }
+        if plan.adapters.isEmpty {
+            stopObservingActivation()
+        } else if activationObserver == nil {
+            activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+            ) { note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                ScrollAdapterCenter.shared.applicationActivated(app)
+            }
+        }
+        guard plan.observesApplications else {
+            stopObservingApplications()
+            return
+        }
+        if observation == nil { observeApplications() }
+        synchronize()
+    }
+
+    private func observeApplications() {
         suspended = false
         observation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
             DispatchQueue.main.async { self?.synchronize() }
@@ -50,7 +93,8 @@ final class ScrollSceneCoordinator {
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             observe(workspace, name) { coordinator in
                 coordinator.suspended = true
-                coordinator.reset()
+                coordinator.resetRegions()
+                ScrollAdapterCenter.shared.synchronize([])
             }
         }
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
@@ -60,10 +104,9 @@ final class ScrollSceneCoordinator {
             }
         }
         observe(.default, NSApplication.didChangeScreenParametersNotification) { coordinator in
-            coordinator.reset()
+            coordinator.resetRegions()
             coordinator.synchronize()
         }
-        synchronize()
     }
 
     private func observe(_ center: NotificationCenter, _ name: Notification.Name,
@@ -76,30 +119,53 @@ final class ScrollSceneCoordinator {
     }
 
     func stop() {
+        guard catalog != nil else { return }
+        ApplicationSwitcherMonitor.shared.onActiveChanged = nil
+        ApplicationSwitcherMonitor.shared.stop()
+        stopObservingActivation()
+        stopObservingApplications()
+        ScrollAdapterCenter.shared.stop()
+        catalog = nil
+    }
+
+    private func stopObservingActivation() {
+        if let activationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
+            self.activationObserver = nil
+        }
+    }
+
+    private func stopObservingApplications() {
         observation?.invalidate()
         observation = nil
         for (center, token) in observers { center.removeObserver(token) }
         observers.removeAll()
-        reset()
+        resetRegions()
+        ScrollAdapterCenter.shared.synchronize([])
     }
 
-    private func reset() {
+    private func resetRegions() {
         for session in sessions.values { detach(session) }
         sessions.removeAll()
         resolve()
     }
 
     private func synchronize() {
-        guard observation != nil, !suspended else { return }
-        let index = ScrollSceneCatalog.byBundle
+        guard observation != nil, !suspended, let catalog else { return }
+        var targets: [ScrollAdapterSessions.Target] = []
         var live = Set<pid_t>()
         let applications = NSWorkspace.shared.runningApplications
         for app in applications {
-            guard let bundle = app.bundleIdentifier, let rules = index[bundle], !app.isTerminated else { continue }
+            guard let bundle = app.bundleIdentifier else { continue }
+            if let adapter = catalog.adapters[bundle], !app.isTerminated {
+                targets.append(.init(registration: adapter, application: app))
+            }
+            guard let rules = catalog.regions[bundle], !app.isTerminated else { continue }
             let pid = app.processIdentifier
             live.insert(pid)
             if let old = sessions[pid] {
-                if old.application.isEqual(app) && !old.application.isTerminated { continue }
+                if old.application.isEqual(app), !old.application.isTerminated,
+                   old.rules.elementsEqual(rules, by: { $0.id == $1.id }) { continue }
                 detach(old)
             }
             let session = Session(app, rules)
@@ -117,6 +183,7 @@ final class ScrollSceneCoordinator {
             }
         }
         resolve()
+        ScrollAdapterCenter.shared.synchronize(targets)
     }
 
     private func detach(_ session: Session) {
@@ -224,14 +291,6 @@ final class ScrollSceneCoordinator {
         }
     }
 
-    private static func route(for region: ScrollSceneRegion) -> ScrollRoute? {
-        guard let pid = region.targetPID, let target = NSRunningApplication(processIdentifier: pid) else { return nil }
-        if region.id == .dockGrid, let sink = DockGridOutput(bounds: region.bounds, pid: pid) {
-            return .adapter(ScrollAdapterRoute(application: target, sink: sink))
-        }
-        return .nativeSession(target)
-    }
-
     private func resolve() {
         let now = CACurrentMediaTime()
         let active = sessions.values.compactMap { session -> ScrollSceneRegion? in
@@ -260,7 +319,7 @@ final class ScrollSceneCoordinator {
         current = next
         ScrollSceneRouter.publish(next)
         guard changed else { return }
-        ScrollAdapterCenter.shared.setSessionRoute(next.flatMap(Self.route))
+        ScrollAdapterCenter.shared.setSessionRoute(next.flatMap { catalog?.route(for: $0) })
         // Resolve and stop synchronously on the tap owner. No delayed stop can
         // outlive the input template that supplied this position.
         if let next, let context = ScrollDispatchContext.shared.currentContext(),

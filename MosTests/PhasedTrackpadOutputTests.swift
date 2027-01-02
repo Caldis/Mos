@@ -344,12 +344,9 @@ final class PhasedTrackpadOutputTests: XCTestCase {
 
     func testCenterStaysIdleWhenNoRegistrationIsSupported() {
         let center = ScrollAdapterCenter()
-        let future = ScrollAdapterRegistration(
-            descriptor: ScrollAdapterDescriptor(identifier: "future", bundleIdentifiers: ["a.b"],
-                                                minimumSystemVersion: OperatingSystemVersion(majorVersion: 99, minorVersion: 0, patchVersion: 0)),
-            make: { XCTFail("unsupported adapter must not be created"); return nil })
-        center.start(registrations: [future])
-        XCTAssertFalse(center.isStarted)
+        let catalog = ScrollSceneCatalog(settings: .init(), version: .init(majorVersion: 14, minorVersion: 7, patchVersion: 0))
+        XCTAssertTrue(catalog.adapters.isEmpty)
+        center.synchronize(catalog.adapters.values.map { .init(registration: $0, application: .current) })
         XCTAssertFalse(center.isArmed)
     }
 

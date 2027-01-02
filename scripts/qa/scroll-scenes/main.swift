@@ -91,7 +91,7 @@ func capture() throws {
     var previousPID: pid_t?
     var generation = 1
     while CACurrentMediaTime() - start < 8 {
-        let apps = ScrollSceneCatalog.iShotManual.bundles
+        let apps = ScrollSceneRegistration.iShotManual.bundles
             .flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }
         let samples = apps.compactMap { app -> (pid_t, ScrollCaptureEvidence)? in
             let pid = app.processIdentifier

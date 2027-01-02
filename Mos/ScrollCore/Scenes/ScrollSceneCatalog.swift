@@ -1,100 +1,56 @@
 import Cocoa
 
-enum ScrollSceneID: String {
-    case iShotManual = "ishot-manual"
-    case dockGrid = "dock-grid"
-}
+/// Compiled when settings change. Event taps only consume the published route.
+struct ScrollSceneCatalog {
+    typealias OutputFactory = (CGRect, pid_t) -> ScrollOutputSink?
 
-struct ScrollSceneRegistration {
-    let id: ScrollSceneID
-    var minimumSystemVersion = OperatingSystemVersion(majorVersion: 10, minorVersion: 13, patchVersion: 0)
-    let bundles: [String]
-    let notifications: [String]
-    var requiresAllNotifications = false
-    let action: ScrollSceneAction
-    let priority: Int
-    let detect: (ScrollSceneProbe, CGRect?) -> CGRect?
+    private(set) var monitorsSwitcher = false
+    private(set) var regions: [String: [ScrollSceneRegistration]] = [:]
+    private(set) var adapters: [String: ScrollAdapterRegistration] = [:]
+    private var outputs: [ScrollSceneID: OutputFactory] = [:]
 
-    func acceptsSubscription(_ result: AXError, for notification: String) -> Bool {
-        if result == .success { return true }
-        return result == .notificationUnsupported && !(requiresAllNotifications && notifications.contains(notification))
-    }
-}
+    var observesApplications: Bool { !regions.isEmpty || !adapters.isEmpty }
 
-enum ScrollSceneCatalog {
-    // Cmd+Tab keeps its independent Dock worker and publishes the global action.
-    static let iShotManual = ScrollSceneRegistration(
-        id: .iShotManual, bundles: ["cn.better365.ishot", "cn.better365.iShot.modules.iShotCapture"],
-        notifications: [kAXWindowCreatedNotification, kAXUIElementDestroyedNotification, kAXValueChangedNotification],
-        action: .underlyingNative, priority: 20,
-        detect: { probe, previous in probe.capture()?.selection(previous: previous) }
-    )
-
-    static let byBundle = index(for: ProcessInfo.processInfo.operatingSystemVersion)
-
-    static func index(for version: OperatingSystemVersion) -> [String: [ScrollSceneRegistration]] {
-        let grid = DockGridPolicy(version: version)
-        let dockGrid = ScrollSceneRegistration(
-            id: .dockGrid, bundles: ["com.apple.dock"],
-            notifications: grid.notifications, requiresAllNotifications: grid.pagedLaunchpad,
-            action: .ownerAdapter, priority: 10,
-            detect: { probe, _ in probe.dockGrid(grid) }
-        )
-        return [iShotManual, dockGrid].reduce(into: [:]) { index, item in
-            let minimum = item.minimumSystemVersion
-            guard (version.majorVersion, version.minorVersion, version.patchVersion) >=
-                    (minimum.majorVersion, minimum.minorVersion, minimum.patchVersion) else { return }
-            for bundle in item.bundles { index[bundle, default: []].append(item) }
+    init(settings: ScrollSceneSettings, version: OperatingSystemVersion) {
+        for id in ScrollSceneID.allCases where settings[id] {
+            switch id {
+            case .cmdTab:
+                monitorsSwitcher = true
+            case .iShotManual:
+                register(.iShotManual, on: version)
+            case .dockGrid:
+                register(.dockGrid(for: version), on: version, output: DockGridOutput.init(bounds:pid:))
+            case .iPhoneMirroring:
+                let registration = ScrollAdapterRegistration(descriptor: IPhoneMirroringAdapter.descriptor) {
+                    IPhoneMirroringAdapter()
+                }
+                register(registration, on: version)
+            }
         }
     }
-}
 
-struct ScrollSceneState {
-    var region: ScrollSceneRegion?
-    private var failures = 0
-
-    mutating func invalidateDockGrid() -> Bool {
-        guard region?.id == .dockGrid else { return false }
-        region = nil
-        return true
+    private mutating func register(_ adapter: ScrollAdapterRegistration, on version: OperatingSystemVersion) {
+        #if DEBUG
+        guard ProcessInfo.processInfo.environment["MOS_DISABLE_SCROLL_ADAPTERS"] == nil else { return }
+        #endif
+        guard adapter.isSupported(on: version) else { return }
+        for bundle in adapter.descriptor.bundleIdentifiers { adapters[bundle] = adapter }
     }
 
-    mutating func apply(_ result: ScrollSceneRegion?, failed: Bool) -> TimeInterval? {
-        if !failed {
-            failures = 0
-            region = result
-            return nil
-        }
-        failures += 1
-        if failures >= 2 || region?.id == .dockGrid { region = nil }
-        switch failures {
-        case 1: return 0.15
-        case 2: return 0.5
-        default: return nil
-        }
+    private mutating func register(_ rule: ScrollSceneRegistration, on version: OperatingSystemVersion,
+                                   output: OutputFactory? = nil) {
+        let minimum = rule.minimumSystemVersion
+        guard (version.majorVersion, version.minorVersion, version.patchVersion) >=
+                (minimum.majorVersion, minimum.minorVersion, minimum.patchVersion) else { return }
+        for bundle in rule.bundles { regions[bundle, default: []].append(rule) }
+        outputs[rule.id] = output
     }
-}
 
-struct ScrollCaptureEvidence {
-    var window: CGRect?
-    var width: Double?
-    var height: Double?
-    var startButton: CGRect?
-    var progress: String?
-
-    func selection(previous: CGRect?) -> CGRect? {
-        guard let window, let width, let height, width.isFinite, height.isFinite,
-              width > 0, height > 0, let progress,
-              progress.contains("×"), progress.contains("px"), progress.contains("↕") else { return nil }
-        let size = CGSize(width: width, height: height)
-        // The scroll button is centered in the selection and disappears on the first wheel.
-        // The annotation window itself covers the whole display.
-        if let button = startButton, !button.isEmpty {
-            let rect = CGRect(x: button.midX - width / 2, y: button.midY - height / 2,
-                              width: width, height: height)
-            return window.insetBy(dx: -1, dy: -1).contains(rect) ? rect.intersection(window) : nil
+    func route(for region: ScrollSceneRegion) -> ScrollRoute? {
+        guard let pid = region.targetPID, let target = NSRunningApplication(processIdentifier: pid) else { return nil }
+        if let sink = outputs[region.id]?(region.bounds, pid) {
+            return .adapter(ScrollAdapterRoute(application: target, sink: sink))
         }
-        guard let previous, previous.size == size, window.contains(previous) else { return nil }
-        return previous
+        return .nativeSession(target)
     }
 }

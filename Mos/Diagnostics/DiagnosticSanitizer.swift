@@ -273,7 +273,7 @@ enum DiagnosticSanitizer {
                 "buttonCoreActive": ButtonCore.shared.isActive,
                 "buttonTapInstalled": ButtonCore.shared.isTapRunning,
                 "buttonTapRunning": ButtonCore.shared.dispatchInterceptor?.isRunning() ?? false,
-                "scrollAdapterStarted": ScrollAdapterCenter.shared.isStarted,
+                "scrollAdapterStarted": ScrollSceneCoordinator.shared.hasAdapterRegistrations,
                 "scrollAdapterArmed": ScrollAdapterCenter.shared.isArmed,
                 "scrollAdapterGateOpen": ScrollAdapterCenter.shared.isGateOpen,
                 "frameClock": [

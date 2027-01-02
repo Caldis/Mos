@@ -46,6 +46,31 @@ final class CLIIPCProtocolTests: XCTestCase {
         XCTAssertEqual(bad["ok"] as? Bool, false)
     }
 
+    func testLiveSceneAssignmentsAreIndependentAndValidateBeforeApplying() throws {
+        let options = Options.shared
+        let original = options.scenes
+        defer { options.scenes = original }
+        options.scenes = ScrollSceneSettings()
+        let ids = ScrollSceneID.allCases
+        let assignments: [[String: Any]] = ids.enumerated().map {
+            ["keyPath": $0.element.preferenceKey, "value": $0.offset.isMultiple(of: 2)]
+        }
+        let bad = roundTrip(op: "set", payload: [
+            "assignments": assignments + [["keyPath": "scenes.unknown", "value": true]]
+        ])
+        XCTAssertEqual(bad["ok"] as? Bool, false)
+        XCTAssertEqual(options.scenes, ScrollSceneSettings())
+        let reply = roundTrip(op: "set", payload: ["assignments": assignments])
+        XCTAssertEqual(reply["ok"] as? Bool, true)
+        let read = roundTrip(op: "get", payload: ["keyPaths": ids.map(\.preferenceKey)])
+        let data = try XCTUnwrap(read["data"] as? [String: Any])
+        let values = try XCTUnwrap(data["values"] as? [String: Bool])
+        for (i, id) in ids.enumerated() {
+            XCTAssertEqual(values[id.preferenceKey], i.isMultiple(of: 2))
+            XCTAssertEqual(options.scenes[id], i.isMultiple(of: 2))
+        }
+    }
+
     /// set: 校验→应用→回显; 结束后恢复原值 (in-memory only, flush 在 XCTest 下跳过)
     func testSetAppliesAndEchoesEffectiveValues() {
         let original = Options.shared.update.checkOnAppStart

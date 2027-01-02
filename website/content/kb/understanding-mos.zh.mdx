@@ -88,6 +88,17 @@ Mos 选择将合成帧在独立的串行投递队列上通过 [`CGEventPostToPid
   iShot 3.0.0 可能在点击长截图时直接提示与 Mos 冲突, 此时滚轮操作尚未开始. 如遇该提示, 请从菜单栏退出 Mos, 完成截图后再打开 Mos
 </Callout>
 
+### 滚动兼容性开关
+
+四项全局设置默认开启, Mos 会记住每项选择. 例如, `mos get scenes.dockGrid` 查看当前值, `mos set scenes.dockGrid=false` 关闭 Dock 网格的专用处理, `mos set scenes.dockGrid=true` 恢复. Mos 运行时修改立即生效, 退出后修改在下次启动时生效
+
+| 场景 | 设置键 |
+| --- | --- |
+| Cmd+Tab 应用切换器 | `scenes.cmdTab` |
+| iShot 手动长截图 | `scenes.iShotManual` |
+| Dock 文件夹网格 | `scenes.dockGrid` |
+| iPhone 镜像 | `scenes.iPhoneMirroring` |
+
 ---
 
 如果你对其中某个环节的实现细节感兴趣，Mos 的全部核心代码都开源在 [github.com/Caldis/Mos](https://github.com/Caldis/Mos)（滚动核心位于 [`Mos/ScrollCore/`](https://github.com/Caldis/Mos/tree/master/Mos/ScrollCore)）。无论是直接阅读源码，还是让你的编码 Agent 顺着这篇脉络去拆解具体实现，欢迎随时一探究竟，也欢迎在社区里一起讨论和改进。

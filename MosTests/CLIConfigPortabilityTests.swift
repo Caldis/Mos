@@ -20,7 +20,7 @@ final class CLIConfigPortabilityTests: XCTestCase {
         OptionItem.Button.Bindings,
         OptionItem.Application.Allowlist, OptionItem.Application.Applications,
         OptionItem.Application.LegacyV1Backup,
-    ]
+    ] + ScrollSceneID.allCases.map(\.preferenceKey)
 
     override func setUp() {
         super.setUp()
@@ -46,6 +46,8 @@ final class CLIConfigPortabilityTests: XCTestCase {
         store.seedIfNeeded()
 
         let speed = CLIOptionRegistry.globalSetting(named: "scroll.speed")!
+        let mirror = CLIOptionRegistry.globalSetting(named: "scenes.iPhoneMirroring")!
+        XCTAssertNil(store.writeValue(false, for: mirror))
         XCTAssertNil(store.writeValue(3.5, for: speed))
         let document = CLIConfigDocument.build(from: store)
         XCTAssertEqual(document["version"] as? Int, CLIConfigDocument.version)
@@ -53,6 +55,7 @@ final class CLIConfigPortabilityTests: XCTestCase {
 
         // 改值后 merge 导入应还原
         XCTAssertNil(store.writeValue(9.9, for: speed))
+        XCTAssertNil(store.writeValue(true, for: mirror))
         guard case let .success(validated) = CLIConfigDocument.validate(document, lenient: false) else {
             XCTFail("exported document must validate")
             return
@@ -61,6 +64,7 @@ final class CLIConfigPortabilityTests: XCTestCase {
             XCTAssertNil(store.writeValue(canonical, for: setting), "\(setting.keyPath): import write failed")
         }
         XCTAssertEqual(store.readValue(for: speed) as? Double, 3.5, "import must restore the exported value")
+        XCTAssertEqual(store.readValue(for: mirror) as? Bool, false)
     }
 
     /// 导出包含未知 binding 元素; --replace 导入逐字写回 (未来版本数据穿透保留)
@@ -123,6 +127,9 @@ final class CLIConfigPortabilityTests: XCTestCase {
             return
         }
         let filled = CLIConfigDocument.fillingDefaults(validated.assignments)
+        for id in ScrollSceneID.allCases {
+            XCTAssertEqual(filled.first { $0.setting.keyPath == id.preferenceKey }?.canonical as? Bool, true)
+        }
         let filledKeyPaths = Set(filled.map { $0.setting.keyPath })
         for setting in CLIOptionRegistry.globalSettings where setting.keyPath != "buttons.binding" {
             XCTAssertTrue(filledKeyPaths.contains(setting.keyPath), "replace must fill \(setting.keyPath) with its default")

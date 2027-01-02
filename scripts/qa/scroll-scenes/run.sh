@@ -12,7 +12,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 xcrun clang -O2 -std=c11 -c "$scenes/ScrollSceneState.c" -o "$tmp/state.o"
 xcrun swiftc -O -whole-module-optimization -swift-version 5 \
     -import-objc-header "$scenes/ScrollSceneState.h" "$tmp/state.o" \
-    "$scenes"/ScrollScene{Router,Catalog,Probe}.swift "$scroll/ApplicationSwitcherMonitor.swift" \
+    "$scroll/../Options/ScrollSceneSettings.swift" "$scenes"/ScrollScene{Router,Regions,Probe}.swift "$scroll/ApplicationSwitcherMonitor.swift" \
     "$here/main.swift" -o "$tmp/scenes"
 if [[ "$1" == replay && "${2:-ishot-manual}" == ishot-manual ]]; then
     set -- replay "$here/fixtures/ishot-manual.json"

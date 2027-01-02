@@ -88,6 +88,17 @@ The standard pipeline covers the vast majority of macOS apps cleanly, while a ha
   iShot 3.0.0 can show a conflict alert as soon as you select Scrolling Screenshot, before the first wheel event. If the alert appears, quit Mos from its menu bar icon, finish the capture, then reopen Mos
 </Callout>
 
+### Scroll compatibility switches
+
+All four global settings default to on. Mos remembers each choice. For example, `mos get scenes.dockGrid` shows the current value, `mos set scenes.dockGrid=false` turns off special handling for Dock folders in Grid view, and `mos set scenes.dockGrid=true` restores it. Changes take effect immediately while Mos is running or at the next launch if Mos is closed
+
+| Scene | Setting |
+| --- | --- |
+| Cmd+Tab app switcher | `scenes.cmdTab` |
+| Manual scrolling capture in iShot | `scenes.iShotManual` |
+| Dock folders in Grid view | `scenes.dockGrid` |
+| iPhone Mirroring | `scenes.iPhoneMirroring` |
+
 ---
 
 If any of these pieces sparked your curiosity, the entire implementation is open source at [github.com/Caldis/Mos](https://github.com/Caldis/Mos) (start in [`Mos/ScrollCore/`](https://github.com/Caldis/Mos/tree/master/Mos/ScrollCore)). Whether you enjoy reading Swift directly or pointing your own coding agent at the repository, everything is laid out in the open—and feedback or discussion in the community is always welcome.

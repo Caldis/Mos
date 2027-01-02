@@ -60,7 +60,7 @@ struct OptionItem {
 
 /// 配置分组: 变更通知与脏组写入的粒度
 enum OptionsGroup: CaseIterable {
-    case general, update, scroll, buttons, application
+    case general, update, scroll, buttons, application, scenes
 }
 
 class Options {
@@ -83,6 +83,9 @@ class Options {
     // 滚动
     var scroll = OPTIONS_SCROLL_DEFAULT() {
         didSet { markChanged(.scroll) }
+    }
+    var scenes = ScrollSceneSettings() {
+        didSet { if scenes != oldValue { markChanged(.scenes) } }
     }
     var scrollNormalizeTiming = false {
         didSet { if scrollNormalizeTiming != oldValue { markChanged(.scroll) } }
