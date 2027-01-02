@@ -576,4 +576,35 @@ final class UIInteractionAuditTests: XCTestCase {
             }
         }
     }
+
+    func testMenuItemAttachImageAdaptsSpacingByMacOSVersionAndRequestsVisibleIconOnMacOS27() throws {
+        // Legacy macOS (< 26): keep a single leading space and deduplicate any space baked into Localizable.xcstrings.
+        XCTAssertEqual(Utils.menuDisplayTitle("Preferences", hasIcon: true, usesModernMenuSpacing: false), " Preferences")
+        XCTAssertEqual(Utils.menuDisplayTitle(" 偏好设置", hasIcon: true, usesModernMenuSpacing: false), " 偏好设置")
+        XCTAssertEqual(Utils.menuDisplayTitle("Debug: Monitor", hasIcon: false, usesModernMenuSpacing: false), "Debug: Monitor")
+
+        // macOS 26+ (Tahoe Liquid Glass menus): omit leading space, including legacy spaces baked into Localizable.xcstrings.
+        XCTAssertEqual(Utils.menuDisplayTitle("Preferences", hasIcon: true, usesModernMenuSpacing: true), "Preferences")
+        XCTAssertEqual(Utils.menuDisplayTitle(" 偏好设置", hasIcon: true, usesModernMenuSpacing: true), "偏好设置")
+        XCTAssertEqual(Utils.menuDisplayTitle("Debug: Monitor", hasIcon: false, usesModernMenuSpacing: true), "Debug: Monitor")
+
+        let menu = NSMenu()
+        let icon = NSImage(size: NSSize(width: 24, height: 24))
+        let withIcon = Utils.addMenuItem(to: menu, title: " Preferences", icon: icon, action: nil)
+        let withoutIcon = Utils.addMenuItem(to: menu, title: "Debug: Monitor", action: nil)
+
+        if #available(macOS 26.0, *) {
+            XCTAssertEqual(withIcon.title, "Preferences")
+        } else {
+            XCTAssertEqual(withIcon.title, " Preferences")
+        }
+        XCTAssertEqual(withoutIcon.title, "Debug: Monitor")
+        XCTAssertEqual(withIcon.image?.size, NSSize(width: 13, height: 13))
+        XCTAssertNil(withoutIcon.image)
+
+        if withIcon.responds(to: NSSelectorFromString("preferredImageVisibility")) {
+            let visibility = withIcon.value(forKey: "preferredImageVisibility") as? Int
+            XCTAssertEqual(visibility, 1, "macOS 27+ menu items with icons must opt into NSMenuItemImageVisibilityVisible (1)")
+        }
+    }
 }

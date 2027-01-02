@@ -52,9 +52,29 @@ public class Utils {
     class func attachImage(to menuItem:NSMenuItem, withImage image: NSImage) {
         menuItem.image = image
         menuItem.image?.size = NSSize(width: 13, height: 13)
+        // macOS 27 defaults NSMenuItem.preferredImageVisibility to .automatic (which hides icons);
+        // set NSMenuItemImageVisibilityVisible (1) via KVC so builds on older SDKs (e.g. macOS 26 CI) still compile.
+        if menuItem.responds(to: NSSelectorFromString("setPreferredImageVisibility:")) {
+            menuItem.setValue(1, forKey: "preferredImageVisibility")
+        }
+    }
+    /// macOS 26 (Tahoe) redesigned NSMenu with a wider native icon column and horizontal padding;
+    /// drop legacy leading spaces on macOS 26+ while keeping a single normalized space on older macOS.
+    class func menuDisplayTitle(_ title: String, hasIcon: Bool, usesModernMenuSpacing: Bool? = nil) -> String {
+        guard hasIcon else { return title }
+        let trimmed = String(title.drop(while: { $0 == " " }))
+        let modernSpacing: Bool
+        if let override = usesModernMenuSpacing {
+            modernSpacing = override
+        } else if #available(macOS 26.0, *) {
+            modernSpacing = true
+        } else {
+            modernSpacing = false
+        }
+        return modernSpacing ? trimmed : " " + trimmed
     }
     @discardableResult class func addMenuItem(to menuControl:NSMenu, title: String, icon: NSImage? = nil, action: Selector?, target: AnyObject? = nil, represent: Any? = nil) -> NSMenuItem {
-        let displayTitle = icon != nil ? " " + title : title
+        let displayTitle = menuDisplayTitle(title, hasIcon: icon != nil)
         let menuItem = menuControl.addItem(withTitle: displayTitle, action: action, keyEquivalent: "")
         menuItem.target = target ?? menuControl
         menuItem.representedObject = represent
