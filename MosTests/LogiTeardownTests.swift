@@ -455,4 +455,52 @@ final class LogiTeardownTests: XCTestCase {
         XCTAssertFalse(manager.hasHIDManagerForTests)
         XCTAssertEqual(teardownCount, 2)
     }
+
+    func test_sessionTeardown_releasesReportBufferImmediatelyAndIsIdempotent() {
+        let session = LogiDeviceSession(
+            testingDeviceInfo: InputDevice(vendorId: 0x046D, productId: 0xB034, name: "MX Master 3S"),
+            connectionMode: .bleDirect
+        )
+        session.testingAllocateReportBufferForTeardown()
+        XCTAssertTrue(session.testingHasReportBuffer)
+
+        session.teardown()
+        XCTAssertFalse(session.testingHasReportBuffer, "teardown() must free reportBufferPtr immediately instead of waiting for deinit")
+
+        // Repeated teardown() is idempotent and must not double-free.
+        session.teardown()
+        XCTAssertFalse(session.testingHasReportBuffer)
+    }
+
+    func test_debugPanelClose_releasesSessionsAndStopsBrailleSpinner() {
+        let panel = LogiDebugPanel.shared
+        defer { panel.testingHandleWindowWillClose() }
+
+        let initialConsumers = BrailleSpinner.shared.testingActiveConsumers
+        weak var weakSession: LogiDeviceSession?
+
+        autoreleasepool {
+            let session = LogiDeviceSession(
+                testingDeviceInfo: InputDevice(vendorId: 0x046D, productId: 0xC548, name: "Logi Bolt Receiver"),
+                connectionMode: .receiver
+            )
+            weakSession = session
+            panel.testingPopulateDeviceNodes(with: [session])
+            panel.testingStartObserving()
+
+            XCTAssertEqual(panel.testingDeviceNodeCount, 1)
+            XCTAssertTrue(BrailleSpinner.shared.testingIsTicking)
+            XCTAssertEqual(BrailleSpinner.shared.testingActiveConsumers, initialConsumers + 1)
+
+            session.teardown()
+            panel.testingHandleWindowWillClose()
+        }
+
+        XCTAssertEqual(panel.testingDeviceNodeCount, 0)
+        XCTAssertNil(weakSession, "Closing LogiDebugPanel must release retained device sessions")
+        XCTAssertEqual(BrailleSpinner.shared.testingActiveConsumers, initialConsumers)
+        if initialConsumers == 0 {
+            XCTAssertFalse(BrailleSpinner.shared.testingIsTicking, "BrailleSpinner must stop ticking when no observers remain")
+        }
+    }
 }

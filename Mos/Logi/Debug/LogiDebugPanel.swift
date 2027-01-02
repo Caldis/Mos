@@ -659,7 +659,7 @@ class LogiDebugPanel: NSObject {
 
         windowCloseObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: panel, queue: .main
-        ) { [weak self] _ in self?.stopObserving() }
+        ) { [weak self] _ in self?.handleWindowWillClose() }
 
         return panel
     }
@@ -2221,6 +2221,7 @@ class LogiDebugPanel: NSObject {
             self?.renderRightPanelHeaders()
             self?.refreshSpinningSlotRow()
         }
+        BrailleSpinner.shared.beginTicking()
         hapticStateObserver = NotificationCenter.default.addObserver(
             forName: LogiDeviceSession.hapticStateDidChangeNotification, object: nil, queue: .main
         ) { [weak self] notification in
@@ -2311,6 +2312,7 @@ class LogiDebugPanel: NSObject {
         if let o = spinnerObserver {
             NotificationCenter.default.removeObserver(o)
             spinnerObserver = nil
+            BrailleSpinner.shared.endTicking()
         }
         if let o = hapticStateObserver {
             NotificationCenter.default.removeObserver(o)
@@ -2331,6 +2333,28 @@ class LogiDebugPanel: NSObject {
         // Layout observers (frame change) are not tracked here — they're tied to the views
         // and auto-removed when the views are deallocated.
     }
+
+    private func handleWindowWillClose() {
+        stopObserving()
+        deviceNodes.removeAll()
+        outlineView?.reloadData()
+    }
+
+    #if DEBUG
+    internal var testingDeviceNodeCount: Int { deviceNodes.count }
+
+    internal func testingPopulateDeviceNodes(with sessions: [LogiDeviceSession]) {
+        deviceNodes = sessions.map { DeviceNode(session: $0) }
+    }
+
+    internal func testingStartObserving() {
+        startObserving()
+    }
+
+    internal func testingHandleWindowWillClose() {
+        handleWindowWillClose()
+    }
+    #endif
 
     // MARK: - Helpers
 

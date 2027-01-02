@@ -495,13 +495,36 @@ class LogiDeviceSession {
     }
 
     deinit {
-        if deviceOpened, let hidDevice { IOHIDDeviceClose(hidDevice, IOOptionBits(kIOHIDOptionsTypeNone)) }
-        reportBufferPtr?.deallocate()
+        releaseHIDResources()
+    }
+
+    private func releaseHIDResources() {
+        if let hidDevice {
+            if let ptr = reportBufferPtr {
+                IOHIDDeviceRegisterInputReportCallback(hidDevice, ptr, 0, nil, nil)
+            }
+            if deviceOpened {
+                IOHIDDeviceClose(hidDevice, IOOptionBits(kIOHIDOptionsTypeNone))
+                deviceOpened = false
+            }
+        }
+        if let ptr = reportBufferPtr {
+            ptr.deallocate()
+            reportBufferPtr = nil
+        }
     }
 
     #if DEBUG
     internal var testingReportSink: (([UInt8]) -> Void)?
     internal var testingSendRequestShouldSucceed: Bool = true
+    internal var testingHasReportBuffer: Bool { reportBufferPtr != nil }
+
+    internal func testingAllocateReportBufferForTeardown() {
+        guard reportBufferPtr == nil else { return }
+        let ptr = UnsafeMutablePointer<UInt8>.allocate(capacity: Self.reportBufferSize)
+        ptr.initialize(repeating: 0, count: Self.reportBufferSize)
+        reportBufferPtr = ptr
+    }
 
     internal init(
         testingDeviceInfo: InputDevice,
@@ -1370,6 +1393,7 @@ class LogiDeviceSession {
         // timer 已清零, 此时 isActivityInProgress 只剩 discoveryInFlight 一个分量;
         // 走 setter 让 Manager 重算聚合 busy, 防止 session 销毁后 UI spinner 卡住.
         setDiscoveryInFlight(false)
+        releaseHIDResources()
     }
 
     // MARK: - Input Report Callback
