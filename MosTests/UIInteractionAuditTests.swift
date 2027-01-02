@@ -99,6 +99,9 @@ final class UIInteractionAuditTests: XCTestCase {
         if let primary = control as? PrimaryButton {
             return primary.onMouseDown != nil
         }
+        if let scrubbable = control as? ScrubbableNumberField {
+            return scrubbable.onValueChange != nil
+        }
         if control is NSTextField {
             // Editable NSTextField may either have an action or a delegate handling textDidEndEditing.
             let field = control as! NSTextField

@@ -1191,7 +1191,7 @@
                                     <action selector="scrollStepSliderChange:" target="iW5-CD-5OC" id="kjo-L9-w60"/>
                                 </connections>
                             </slider>
-                            <textField wantsLayer="YES" focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" verticalCompressionResistancePriority="749" textCompletion="NO" translatesAutoresizingMaskIntoConstraints="NO" id="lh7-BV-xfD" userLabel="Scroll Step Input">
+                            <textField wantsLayer="YES" focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" verticalCompressionResistancePriority="749" textCompletion="NO" translatesAutoresizingMaskIntoConstraints="NO" id="lh7-BV-xfD" userLabel="Scroll Step Input" customClass="ScrubbableNumberField" customModule="Mos" customModuleProvider="target">
                                 <rect key="frame" x="339" y="188" width="62" height="22"/>
                                 <constraints>
                                     <constraint firstAttribute="height" constant="22" id="LJv-CS-oLB"/>
@@ -1208,9 +1208,6 @@
                                     <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                                     <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                 </textFieldCell>
-                                <connections>
-                                    <action selector="scrollStepInputChange:" target="iW5-CD-5OC" id="Ky3-r7-4Kh"/>
-                                </connections>
                             </textField>
                             <stepper wantsLayer="YES" horizontalHuggingPriority="750" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="a9X-MM-XsO" userLabel="Scroll Step Stepper">
                                 <rect key="frame" x="409" y="189" width="13" height="20"/>
@@ -1245,7 +1242,7 @@
                                     <action selector="scrollSpeedSliderChange:" target="iW5-CD-5OC" id="eDS-0S-PZt"/>
                                 </connections>
                             </slider>
-                            <textField wantsLayer="YES" focusRingType="none" verticalHuggingPriority="750" textCompletion="NO" translatesAutoresizingMaskIntoConstraints="NO" id="Nbg-QY-VXM" userLabel="Scroll Speed Input">
+                            <textField wantsLayer="YES" focusRingType="none" verticalHuggingPriority="750" textCompletion="NO" translatesAutoresizingMaskIntoConstraints="NO" id="Nbg-QY-VXM" userLabel="Scroll Speed Input" customClass="ScrubbableNumberField" customModule="Mos" customModuleProvider="target">
                                 <rect key="frame" x="339" y="134" width="62" height="22"/>
                                 <constraints>
                                     <constraint firstAttribute="height" constant="22" id="fhi-bo-1m6"/>
@@ -1263,9 +1260,6 @@
                                     <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                                     <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                 </textFieldCell>
-                                <connections>
-                                    <action selector="scrollSpeedInputChange:" target="iW5-CD-5OC" id="Ald-c5-Tud"/>
-                                </connections>
                             </textField>
                             <stepper wantsLayer="YES" horizontalHuggingPriority="750" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="S6c-kz-cql" userLabel="Scroll Speed Stepper">
                                 <rect key="frame" x="409" y="135" width="13" height="20"/>
@@ -1300,7 +1294,7 @@
                                     <action selector="scrollDurationSliderChange:" target="iW5-CD-5OC" id="ILK-Vy-7ha"/>
                                 </connections>
                             </slider>
-                            <textField wantsLayer="YES" focusRingType="none" verticalHuggingPriority="750" textCompletion="NO" translatesAutoresizingMaskIntoConstraints="NO" id="yLh-Cc-KrW" userLabel="Scroll Duration Input">
+                            <textField wantsLayer="YES" focusRingType="none" verticalHuggingPriority="750" textCompletion="NO" translatesAutoresizingMaskIntoConstraints="NO" id="yLh-Cc-KrW" userLabel="Scroll Duration Input" customClass="ScrubbableNumberField" customModule="Mos" customModuleProvider="target">
                                 <rect key="frame" x="339" y="79" width="62" height="22"/>
                                 <constraints>
                                     <constraint firstAttribute="height" constant="22" id="miX-5f-zbG"/>
@@ -1315,9 +1309,6 @@
                                     <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                                     <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                 </textFieldCell>
-                                <connections>
-                                    <action selector="scrollDurationInputChange:" target="iW5-CD-5OC" id="mxg-HD-2g6"/>
-                                </connections>
                             </textField>
                             <stepper wantsLayer="YES" horizontalHuggingPriority="750" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="d2K-LV-vnb" userLabel="Scroll Duration Stepper">
                                 <rect key="frame" x="409" y="80" width="13" height="20"/>
