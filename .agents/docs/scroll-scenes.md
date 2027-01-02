@@ -2,6 +2,19 @@
 
 本页供处理滚轮兼容性 Issue 的开发者和 agent 使用. [场景目录](../../Mos/ScrollCore/Scenes/ScrollSceneCatalog.swift) 管理有明确范围和起止信号的滚动行为. 整个应用共用的设置走 [分应用策略](app-policy.md), 特定形式的合成帧复用 [滚动适配器](scroll-adapters.md) 的输出接口
 
+## 路由顺序与扩展范围
+
+| 顺序 | 命中条件 | 接入位置 |
+| --- | --- | --- |
+| 1 | Cmd+Tab 应用切换器可见 | `ApplicationSwitcherMonitor` 独立观察 Dock, 发布全局原生滚轮动作 |
+| 2 | 光标命中当前有效区域 | `ScrollSceneCatalog` 注册 iShot 手动长截图和 Dock 文件夹网格, `ScrollSceneCoordinator` 解析目标与输出端 |
+| 3 | 应用适配器命中目标窗口 | [适配器目录](../../Mos/ScrollCore/Adapters/ScrollAdapterCatalog.swift) 注册 iPhone 镜像, 适配器核对最上层窗口与虚拟触控板就绪状态 |
+| 4 | 常规窗口 | `ScrollCore` 在 Annotated Session 层处理滚轮 |
+
+两个目录随应用编译, 增删注册项需要重新构建. 运行时按应用进程和窗口状态自动启停. 区域路由和应用适配器共用 `ScrollAdapterCenter` 的 Session tap. 区域独立生效时只启用捕获, 应用适配器激活时才启动适配器刷新定时器
+
+区域探测在滚轮回调外完成. 当前只发布一个最高优先级区域, 光标位于该区域外时继续匹配应用适配器和常规路径. 同时支持多个独立选区需要扩展发布结构和目标选择
+
 ## 分诊与复现
 
 1. 按 [Issue 生命周期](../skills/issue-lifecycle/SKILL.md) 检索应用名, 版本, 症状与关联评论. 分开记录启动冲突, 滚轮方向, 页面位移与第三方工具的处理结果
