@@ -78,7 +78,7 @@ scripts/qa/check-hil-bench.sh --auto
 - Xcode 工程、target membership 或跨模块改动跑 Debug build。
 - UI 布局改动(storyboard 或纯代码视图)跑 `scripts/qa/render-ui.sh` 并逐张目检渲染 PNG;细则见 `.agents/docs/quality-gates.md` 的「UI 与本地化」。
 - Logi/HID 改动跑相关单测，并在涉及边界时跑 `scripts/qa/lint-logi-boundary.sh`。
-- ESP32-S3 硬件在环（HIL）验证：涉及 `Mos/Logi/`、`Mos/ButtonCore/`、`Mos/InputEvent/`、`Mos/Integration/`、`Mos/ScrollCore/` 或 `hardware/hid-bench/` 改动时，执行 `scripts/qa/check-hil-bench.sh --auto`（仅运行期只读探测与闭环测试，绝不刷机）。套件按在位板卡数量自适应分级（0 台零阻拦跳过；1 台单链路；2 台 `usb_bolt` + `ble_logi_kbd` 为日常最优组合；3 台再加非罗技 `usb_mouse` 为全场景上限，有屏可选）。当本次改动必须依赖 1/2/3 台物理设备才能完成真实闭环而在位台数不足时，agent 须明确提示用户所需台数、原因与推荐形态（详见 `.agents/docs/testing.md`），并在最终汇报中据实注明实测台数或跳过项，禁止虚报覆盖。改动显示 UI 时须回读并目检 `hardware/hid-bench/.harness/*_running.png` 与 `*_pass.png`（及主机预览 PNG）；改动 BLE 挂接或 BLE HID++ 路径时，确认已配对的 BLE 台架或实体蓝牙鼠标完成一次带 Input Monitoring 权限的真机闭环复验。除非用户主动明确要求，严禁对任何 ESP32 设备执行刷机（见下方「人类确认边界」）。
+- ESP32-S3 硬件在环（HIL）验证：涉及 `Mos/Logi/`、`Mos/ButtonCore/`、`Mos/InputEvent/`、`Mos/Integration/`、`Mos/ScrollCore/` 或 `hardware/hid-bench/` 改动时，执行 `scripts/qa/check-hil-bench.sh --auto`（仅运行期只读探测与闭环测试，绝不刷机）。套件按在位板卡数量自适应分级（0 台零阻拦跳过；1 台单链路；2 台 `usb_bolt` + `ble_logi_kbd` 为日常最优组合；3 台再加非罗技 `usb_mouse` 为全场景上限，有屏可选）。当本次改动必须依赖 1/2/3 台物理设备才能完成真实闭环而在位台数不足时，agent 须明确提示用户所需台数、原因与推荐形态（详见 `.agents/docs/testing.md`），并在最终汇报中据实注明实测台数或跳过项，禁止虚报覆盖。改动显示 UI 时须回读并目检 `hardware/hid-bench/.harness/*_running.png` 与 `*_pass.png`（及主机预览 PNG）；改动 BLE 挂接或 BLE HID++ 路径时，确认已配对的 BLE 台架或实体蓝牙鼠标完成一次带 Input Monitoring 权限的真机闭环复验。ESP32 刷机边界见下方「人类确认边界」。
 - 新增或修改交互设置时，必须同步 `OptionsSchema`/`CLIOptionRegistry`（registry 生成 help/schema），并跑 `MosTests/CLIRegistryCoverageTests` 守门测试；细则见 `.agents/docs/quality-gates.md` 的「CLI 同构」。
 - 用户可见的行为变更、CLI registry 变更与发版，必须按 `knowledge-sync` skill（`.agents/skills/knowledge-sync/SKILL.md`）同步官网知识库（en+zh）；`MosTests/CLIKnowledgeSyncTests` 与 `website` 的 `npm run check:kb` 是守门。
 - 准备发布、更新 appcast、签名/notarization 或创建 GitHub release draft 时，必须使用 `release-preparation` skill，不要自行拼接发布流程。正式发布流程（Team `N7Z52F27XK`、Developer ID 云端签名、`com.apple.developer.hid.virtual.device`、Sparkle appcast 签名及 `Caldis/Mos` GitHub Release）仅限项目维护者（`@Caldis`）；外部贡献者或普通 clone 用户仅需默认 `Debug` 构建，无需也不可执行发布流程，受限能力缺失时按 `Config/MosDebug.xcconfig` 自动降级。
@@ -107,7 +107,7 @@ AI 可以辅助实现、测试和整理文档，但这些动作必须由用户�
 
 - 发布 GitHub release、推送发布分支、提交 notarization 或签名相关变更。
 - 运行真实设备测试或需要用户本机权限/设备状态的操作。
-- 对 ESP32-S3 HIL 台架或任何已连接的 ESP32 设备执行刷机、擦除 NVS 或变更设备固件（`bench-flash.py`、`esp-harness flash`、`idf.py flash`、`esptool` 等）：除非用户在当前请求中主动明确要求，否则后续测试与开发过程中，即便修改了 `hardware/hid-bench/` 固件源码，也不允许擅自对设备刷机，必须先说明改动原因与目标设备并征得用户同意；未获授权时仅可执行 `--build-only` 纯编译与主机侧单测（`esp-harness verify`）。
+- 对 ESP32-S3 HIL 台架或任何已连接的 ESP32 设备执行刷机、擦除 NVS 或变更设备固件（`bench-flash.py`、`esp-harness flash`、`idf.py flash`、`esptool` 等）：常规测试与开发中严禁擅自刷机；只有两种情形允许直接刷机——（1）用户在当前请求中明确要求刷机；或（2）用户主动要求修改特定已接入 Mos 测试套件设备的固件行为（如屏幕 UI、LED 或固件协议），且实测 `?app` 确认该目标设备当前已运行 `mos-hid-bench` 固件，可直接对该目标设备刷机并回读验收。若目标设备原本不是 `mos-hid-bench` 套件固件（白板或其他用途开发板），或属于未主动要求修改固件的顺带改动/其他板卡同步，必须先说明原因与目标设备并征得用户同意；未获授权时仅可执行 `--build-only` 纯编译与主机侧单测（`esp-harness verify`）。
 - 注入鼠标或键盘事件、移动光标、启动或退出其他用户应用的自动化测试与压测：会与用户的实时输入互相干扰，先征得同意并约定用户离开电脑的时段；用户在用电脑时只做不触碰桌面的验证。运行中的 `Mos.app`（常规版，仅在需要启动 `Mos Debug.app` 时先行退出以免双实例冲突）与 `Mos Debug.app` 实例除外，可直接结束并重新启动用于开发与测试。
 - 提交安全报告、批量创建 issue/PR、或替用户对外声明维护结论。
 - 合并变更文件超过 5 个或代码变更行数（新增 + 删除）超过 100 行的社区 PR。
