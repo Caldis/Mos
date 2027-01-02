@@ -79,6 +79,28 @@ final class ButtonBindingTests: XCTestCase {
         XCTAssertFalse(controller.testingHasPopover)
     }
 
+    func testHoverIntentPopoverControllerDeinitCleansUpMonitorsAndTimer() {
+        let popover = NSPopover()
+        weak var weakTimer: Timer?
+        weak var weakController: HoverIntentPopoverController?
+
+        autoreleasepool {
+            let controller = HoverIntentPopoverController()
+            weakController = controller
+            controller.testingInstallPopover(popover)
+            controller.sourceMouseExited()
+
+            weakTimer = controller.testingEvaluationTimer
+            XCTAssertNotNil(weakTimer)
+            XCTAssertTrue(weakTimer?.isValid == true)
+            XCTAssertTrue(controller.testingHasEventMonitors)
+        }
+
+        XCTAssertNil(weakController)
+        XCTAssertFalse(weakTimer?.isValid == true)
+        XCTAssertNil(popover.delegate)
+    }
+
     func testHoverIntentGeometryKeepsPointerInsideVerticalCorridor() {
         let source = NSRect(x: 100, y: 100, width: 28, height: 28)
         let popover = NSRect(x: 60, y: 170, width: 140, height: 90)
