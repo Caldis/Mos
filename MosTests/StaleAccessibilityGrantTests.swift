@@ -2,51 +2,112 @@ import XCTest
 @testable import Mos_Debug
 
 final class StaleAccessibilityGrantTests: XCTestCase {
-    func testUntrustedProcessResetsOnlyItsOwnRecords() {
-        var calls: [[String]] = []
+    func testUntrustedProcessRegistersBundleBeforeResettingOnlyItsOwnRecords() {
+        var events: [String] = []
+        let bundleURL = URL(fileURLWithPath: "/Applications/Mos.app")
         let didReset = StaleAccessibilityGrant.resetIfUntrusted(
-            bundleIdentifier: "com.caldis.Mos", isTrusted: { false }, run: { calls.append($0) })
+            bundleIdentifier: "com.caldis.Mos",
+            bundleURL: bundleURL,
+            isTrusted: { false },
+            registerBundle: { url in events.append("register:\(url.path)") },
+            run: { args in
+                events.append("tccutil:\(args.joined(separator: " "))")
+                return true
+            }
+        )
         XCTAssertTrue(didReset)
-        XCTAssertEqual(calls, [
-            ["reset", "Accessibility", "com.caldis.Mos"],
-            ["reset", "PostEvent", "com.caldis.Mos"],
-            ["reset", "ListenEvent", "com.caldis.Mos"],
+        XCTAssertEqual(events, [
+            "register:/Applications/Mos.app",
+            "tccutil:reset Accessibility com.caldis.Mos",
+            "tccutil:reset PostEvent com.caldis.Mos",
+            "tccutil:reset ListenEvent com.caldis.Mos",
         ])
     }
 
-    func testTrustedProcessKeepsItsGrant() {
+    func testTrustedProcessKeepsItsGrantAndSkipsRegistration() {
+        var registered = false
         var calls: [[String]] = []
         let didReset = StaleAccessibilityGrant.resetIfUntrusted(
-            bundleIdentifier: "com.caldis.Mos", isTrusted: { true }, run: { calls.append($0) })
+            bundleIdentifier: "com.caldis.Mos",
+            bundleURL: URL(fileURLWithPath: "/Applications/Mos.app"),
+            isTrusted: { true },
+            registerBundle: { _ in registered = true },
+            run: { calls.append($0); return true }
+        )
         XCTAssertFalse(didReset)
+        XCTAssertFalse(registered)
         XCTAssertTrue(calls.isEmpty)
     }
 
     func testMissingBundleIdentifierNeverResetsAllApps() {
+        var registered = false
         var calls: [[String]] = []
         XCTAssertFalse(StaleAccessibilityGrant.resetIfUntrusted(
-            bundleIdentifier: nil, isTrusted: { false }, run: { calls.append($0) }))
+            bundleIdentifier: nil,
+            bundleURL: URL(fileURLWithPath: "/Applications/Mos.app"),
+            isTrusted: { false },
+            registerBundle: { _ in registered = true },
+            run: { calls.append($0); return true }
+        ))
         XCTAssertFalse(StaleAccessibilityGrant.resetIfUntrusted(
-            bundleIdentifier: "", isTrusted: { false }, run: { calls.append($0) }))
+            bundleIdentifier: "",
+            bundleURL: URL(fileURLWithPath: "/Applications/Mos.app"),
+            isTrusted: { false },
+            registerBundle: { _ in registered = true },
+            run: { calls.append($0); return true }
+        ))
+        XCTAssertFalse(registered)
         XCTAssertTrue(calls.isEmpty)
+    }
+
+    func testReturnsFalseWhenAllTCCUtilInvocationsFailAndTrueOnPartialSuccess() {
+        var calls: [[String]] = []
+        let allFailed = StaleAccessibilityGrant.resetIfUntrusted(
+            bundleIdentifier: "com.caldis.Mos",
+            bundleURL: nil,
+            isTrusted: { false },
+            registerBundle: { _ in },
+            run: { args in
+                calls.append(args)
+                return false
+            }
+        )
+        XCTAssertFalse(allFailed, "Total tccutil failure (e.g. -10814) must not report success")
+        XCTAssertEqual(calls.count, StaleAccessibilityGrant.services.count)
+
+        // Legacy macOS releases may lack ListenEvent/PostEvent while Accessibility still resets cleanly.
+        let partialSuccess = StaleAccessibilityGrant.resetIfUntrusted(
+            bundleIdentifier: "com.caldis.Mos",
+            bundleURL: nil,
+            isTrusted: { false },
+            registerBundle: { _ in },
+            run: { args in args.contains("Accessibility") }
+        )
+        XCTAssertTrue(partialSuccess)
     }
 
     func testAsyncResetRunsOffMainThreadAndCompletesOnMain() {
         let workQueue = DispatchQueue(label: "com.caldis.Mos.test.tcc-reset")
         let exp = expectation(description: "async-reset-completes")
         var ranOffMain = true
-        var calls: [[String]] = []
+        var events: [String] = []
         var completedOnMain = false
         var result = false
 
         StaleAccessibilityGrant.resetIfUntrustedAsync(
             bundleIdentifier: "com.caldis.Mos",
+            bundleURL: URL(fileURLWithPath: "/Applications/Mos.app"),
             isTrusted: { false },
             queue: workQueue,
             completionQueue: .main,
+            registerBundle: { url in
+                if Thread.isMainThread { ranOffMain = false }
+                events.append("register:\(url.path)")
+            },
             run: { args in
                 if Thread.isMainThread { ranOffMain = false }
-                calls.append(args)
+                events.append("tccutil:\(args.joined(separator: " "))")
+                return true
             },
             completion: { didReset in
                 completedOnMain = Thread.isMainThread
@@ -56,13 +117,14 @@ final class StaleAccessibilityGrantTests: XCTestCase {
         )
 
         wait(for: [exp], timeout: 2.0)
-        XCTAssertTrue(ranOffMain, "tccutil invocations must run off the main thread")
+        XCTAssertTrue(ranOffMain, "LaunchServices registration and tccutil must run off the main thread")
         XCTAssertTrue(completedOnMain, "completion must dispatch back to main queue")
         XCTAssertTrue(result)
-        XCTAssertEqual(calls, [
-            ["reset", "Accessibility", "com.caldis.Mos"],
-            ["reset", "PostEvent", "com.caldis.Mos"],
-            ["reset", "ListenEvent", "com.caldis.Mos"],
+        XCTAssertEqual(events, [
+            "register:/Applications/Mos.app",
+            "tccutil:reset Accessibility com.caldis.Mos",
+            "tccutil:reset PostEvent com.caldis.Mos",
+            "tccutil:reset ListenEvent com.caldis.Mos",
         ])
     }
 
@@ -71,8 +133,10 @@ final class StaleAccessibilityGrantTests: XCTestCase {
         var calls: [[String]] = []
         StaleAccessibilityGrant.resetIfUntrustedAsync(
             bundleIdentifier: "com.caldis.Mos",
+            bundleURL: URL(fileURLWithPath: "/Applications/Mos.app"),
             isTrusted: { true },
-            run: { calls.append($0) },
+            registerBundle: { _ in XCTFail("Should not register when already trusted") },
+            run: { calls.append($0); return true },
             completion: { didReset in
                 XCTAssertFalse(didReset)
                 exp1.fulfill()
@@ -81,8 +145,10 @@ final class StaleAccessibilityGrantTests: XCTestCase {
         let exp2 = expectation(description: "empty-id-noop")
         StaleAccessibilityGrant.resetIfUntrustedAsync(
             bundleIdentifier: "",
+            bundleURL: URL(fileURLWithPath: "/Applications/Mos.app"),
             isTrusted: { false },
-            run: { calls.append($0) },
+            registerBundle: { _ in XCTFail("Should not register when identifier is empty") },
+            run: { calls.append($0); return true },
             completion: { didReset in
                 XCTAssertFalse(didReset)
                 exp2.fulfill()
