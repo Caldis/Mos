@@ -6,7 +6,7 @@
     "preinstall": "node scripts/only-npm.mjs",
     "postinstall": "fumadocs-mdx",
     "dev": "node scripts/dev-with-kb-editor.mjs",
-    "build": "node scripts/verify-kb.mjs && next build && node scripts/gen-kb-md.mjs && node scripts/prepare-pages-artifact.mjs",
+    "build": "npm run check:kb && node scripts/prepare-kb.mjs && next build && node scripts/gen-kb-md.mjs && node scripts/prepare-pages-artifact.mjs && npm run check:ai",
     "start": "next start",
     "lint": "eslint .",
     "test:appcast": "node --test scripts/*appcast*.test.mjs",
@@ -15,7 +15,7 @@
     "check:i18n": "node scripts/verify-i18n-gate.mjs",
     "check:motion": "node scripts/verify-motion-hydration.mjs",
     "check:wheel": "node scripts/verify-wheel-gesture.mjs",
-    "check:kb": "node scripts/verify-kb.mjs"
+    "check:kb": "node scripts/verify-kb.mjs && node --test scripts/kb-publication.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/caveat": "^5.3.1",

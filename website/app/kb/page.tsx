@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { source } from "@/lib/kb/source";
 
 export const metadata: Metadata = {
   title: "Mos Knowledge Base",
   description:
-    "Documentation for Mos: getting started, features, tips, CLI, compatibility, FAQ, troubleshooting and release notes.",
+    `Documentation for Mos: getting started, features, tips, ${source.getPage(["cli"], "en") ? "CLI, " : ""}compatibility, FAQ, troubleshooting and release notes.`,
   robots: { index: false },
 };
 

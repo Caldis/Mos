@@ -2,7 +2,9 @@ import { defineConfig, defineDocs } from "fumadocs-mdx/config";
 import rehypeSourceLine from "./lib/kb/devedit/rehype-source-line";
 
 // Knowledge Base content collection (en default + .zh.mdx siblings)
-export const docs = defineDocs({ dir: "content/kb" });
+export const docs = defineDocs({
+  dir: process.env.NODE_ENV === "production" ? ".kb-public" : "content/kb",
+});
 
 export default defineConfig({
   mdxOptions: {

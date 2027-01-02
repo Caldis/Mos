@@ -245,48 +245,46 @@ if (exportedWellKnown.includes("mcp.json")) {
 
 // KB agent 表面 (gen-kb-md.mjs 产物): 每页 Markdown 镜像 + 清单 + llms 集成
 const kbListing = readOut("kb/llms.txt");
-for (const expected of [
-  "# Mos Knowledge Base",
-  "## English",
-  "## 中文",
-  "/kb/en/faq.md",
-  "/kb/zh/faq.md",
-  "/kb/en/cli.md",
-  "/kb/zh/cli.md",
-  "/kb/en/cli/reference.md",
-  "/kb/zh/cli/reference.md",
-  "/kb/en/tips/provisioning.md",
-  "/kb/zh/tips/provisioning.md",
-]) {
-  assertIncludes(kbListing, expected, "kb/llms.txt");
-}
-for (const mirror of [
-  "kb/en.md",
-  "kb/zh.md",
-  "kb/en/faq.md",
-  "kb/zh/faq.md",
-  "kb/en/cli.md",
-  "kb/zh/cli.md",
-  "kb/en/cli/reference.md",
-  "kb/en/tips/tuning.md",
-  "kb/en/tips/provisioning.md",
-]) {
-  const markdown = readOut(mirror);
-  if (!markdown.startsWith("# ")) {
-    fail(`${mirror} must start with a top-level heading`);
-  }
+const sitemapXml = readOut("sitemap.xml");
+const searchIndex = readOut("api/kb-search");
+const released = existsSync(join(root, ".kb-public/cli/index.mdx"));
+for (const heading of ["# Mos Knowledge Base", "## English", "## 中文"]) {
+  assertIncludes(kbListing, heading, "kb/llms.txt");
 }
 assertIncludes(llms, "## Knowledge base", "llms.txt KB section");
 assertIncludes(llms, "/kb/llms.txt", "llms.txt KB section");
 assertIncludes(llmsFull, "## Knowledge base (English, full text)", "llms-full.txt KB content");
-const sitemapXml = readOut("sitemap.xml");
-for (const expected of [
-  "/kb/en/",
-  "/kb/zh/",
-  "/kb/en/cli/",
-  "/kb/zh/cli/",
-]) {
-  assertIncludes(sitemapXml, expected, "sitemap KB coverage");
+const gated = ["cli", "cli/reference", "cli/workflows", "tips/provisioning", "troubleshooting/ai-diagnostics"];
+for (const lang of ["en", "zh"]) {
+  for (const slug of ["", "faq", "tips/tuning", "understanding-mos", ...gated]) {
+    const page = "kb/" + lang + (slug ? "/" + slug : "");
+    if (!released && gated.includes(slug)) {
+      if (existsSync(join(outDir, page)) || existsSync(join(outDir, page + ".md"))) {
+        fail("Unexpected unpublished page " + page);
+      }
+      continue;
+    }
+    assertIncludes(kbListing, "/" + page + ".md", "kb/llms.txt");
+    assertIncludes(sitemapXml, "/" + page + "/", "sitemap KB coverage");
+    assertIncludes(searchIndex, "/" + page, "KB search index");
+    if (!readOut(page + ".md").startsWith("# ")) fail("Missing heading in " + page + ".md");
+    readOut(page + "/index.html");
+  }
+  const page = "kb/" + lang + "/understanding-mos";
+  for (const file of [page + ".md", page + "/index.html"]) {
+    const text = readOut(file);
+    assertIncludes(text, "/120421", file);
+    if (released) assertIncludes(text, "scenes.dockGrid", file);
+  }
+}
+if (!released) {
+  const unpublished = /\/kb\/(en|zh)\/(cli|tips\/provisioning|troubleshooting\/ai-diagnostics)|scenes\.(cmdTab|iShotManual|dockGrid|iPhoneMirroring)|Cmd\+Tab|iShot|mos (app add|config export|set scroll\.deadZone)|\bCLI\b/;
+  for (const file of ["kb/llms.txt", "llms.txt", "llms-full.txt", "sitemap.xml", "api/kb-search",
+    ...readdirSync(join(outDir, "kb"), { recursive: true })
+      .filter((name) => /\.(html|md|txt)$/.test(name)).map((name) => "kb/" + name)]) {
+    const match = readOut(file).match(unpublished);
+    if (match) fail(file + " exposes unpublished content " + match[0]);
+  }
 }
 if (sitemapXml.includes("<loc>https://mos.caldis.me/kb/</loc>")) {
   fail("sitemap.xml must not list noindex redirect page /kb/");

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const websiteDir = resolve(scriptDir, "..");
-const contentDir = join(websiteDir, "content", "kb");
+const contentDir = join(websiteDir, ".kb-public");
 const outDir = join(websiteDir, "out");
 const schemaPath = join(websiteDir, "lib", "kb", "cli-schema.json");
 
@@ -224,6 +224,10 @@ if (existsSync(llmsPath) && !readFileSync(llmsPath, "utf8").includes("## Knowled
 // out/llms-full.txt: 追加英文 KB 全文 (同样幂等)
 const llmsFullPath = join(outDir, "llms-full.txt");
 if (existsSync(llmsFullPath) && !readFileSync(llmsFullPath, "utf8").includes("## Knowledge base (English, full text)")) {
+  if (!pages.some((page) => page.url === "/kb/en/cli")) {
+    const intro = readFileSync(llmsFullPath, "utf8");
+    writeFileSync(llmsFullPath, intro.replace(", setup notes and the CLI reference", " and setup notes"));
+  }
   const sections = pages
     .filter((page) => page.lang === "en")
     .map((page) => `---\n\nSource: ${siteOrigin}${page.url}/\n\n${page.markdown.trim()}`);

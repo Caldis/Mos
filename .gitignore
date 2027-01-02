@@ -39,6 +39,7 @@ bun.lockb
 *.profraw
 website/.source
 website/.kb-drafts
+website/.kb-public
 # Mos Debug 本地签名覆盖 (见 Config/MosDebug.xcconfig)
 /Config/MosDebug.local.xcconfig
 # esp-harness 跨 worktree 共享硬件锁目录
