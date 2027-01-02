@@ -52,12 +52,17 @@ Apple Silicon macOS blocks newly seen or changed USB VID:PID devices with a moda
 
 ## Build, Flash, and Verify
 
+> Agent flashing guardrail: Routine HIL verification (`check-hil-bench.sh`) talks to the already-flashed firmware and never flashes boards. Unless the user explicitly requests flashing, do NOT flash or erase any ESP32 device (`bench-flash.py` without `--build-only`, `esp-harness flash`, `idf.py flash`, `esptool`), even after modifying firmware source files. Ask for explicit user consent first; run `--build-only` and `esp-harness verify` while awaiting approval.
+
 ```bash
 # Repo-level unified gate (auto-skips cleanly with exit 0 when no ESP32 hardware is attached)
 ../../scripts/qa/check-hil-bench.sh --auto
 ../../scripts/qa/check-hil-bench.sh --probe
 
-# Build and flash isolated board overlays (screened 1.85C + headless S3-Zero)
+# Build-only check (safe without user flash consent)
+python3 scripts/bench-flash.py --target zero --build-only
+
+# Build and flash isolated board overlays (ONLY after explicit user consent)
 python3 scripts/bench-flash.py --target screen
 python3 scripts/bench-flash.py --target zero
 python3 scripts/bench-flash.py --target all

@@ -44,6 +44,7 @@
 - 仪表 UI（`hardware/hid-bench/main/status_display.c`）与板载 RGB LED（`status_led.c`）保持严格可选依赖，固件核心完全无屏可运行；有屏设备变更显示布局或进度仪表后必须回读真机 `?dump` PNG（`*_running.png` / `*_pass.png`）并目检确认无重叠无裁切；USB 挂起/未授权或 BLE 未连接时 LED 以 1 Hz 慢闪黄灯告警并覆盖陈旧 `pass`/`idle` 状态。
 - 固件包含 `ble_logi`（`0x046D:0xBEE3`）与 `ble_logi_kbd`（`0x046D:0xBEE4`，顶层集合顺序 `[Keyboard 0x01/0x06, Mouse 0x01/0x02, Vendor 0xFF43/0x0202]`）以覆盖 M720 / MX Master 3 等 Keyboard 主用途复合 BLE 鼠标，并按 `(芯片 MAC, profile, salt)` 派生独立固定的 BLE 静态随机地址以持久保留 NVS 配对键与 GATT 缓存隔离；`macos_hid_observer.swift` 与 `test_closed_loop_ble_hidpp_with_live_progress` 同步校验 `kIOHIDTransportKey == "Bluetooth Low Energy"`、`kIOHIDDeviceUsagePairsKey`、`hasMouseCollection` 及 BLE `devIdx=0xFF` HID++ 2.0 闭环；`scripts/qa/check-hil-bench.sh` 同时统计 USB 与 BLE 形态在位设备，并在无设备时诊断 macOS `Port-USB-C` 是否处于 `Unauthorized` 限制态。
 - 涉及 `Mos/Logi/`、`Mos/ButtonCore/`、`Mos/InputEvent/`、`Mos/Integration/`、`Mos/ScrollCore/` 或 `hardware/hid-bench/` 时运行 `scripts/qa/check-hil-bench.sh --auto`；无硬件环境自动零阻拦跳过，agent 须在验证报告中据实标明已跳过硬件 HIL，不可虚报覆盖。
+- 严禁未经用户明确同意对任何 ESP32 设备刷机或擦除 NVS：即便当前任务修改了 `hardware/hid-bench/` 固件源码，也必须先征得用户确认再执行 `bench-flash.py` / `esp-harness flash` / `idf.py flash` / `esptool`；未获同意前仅允许 `--build-only` 纯编译与主机侧测试（`esp-harness verify`）。日常 Mos 应用侧测试复用已烧录固件与串口运行期指令（`profile` / `hid` / `logi` / `bench`），无需改固件或刷机。
 
 ## UI 与本地化
 
