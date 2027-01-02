@@ -134,6 +134,9 @@ final class ScrollSceneCoordinator {
         // The progress indicator changes with every captured frame. While active,
         // the watchdog and window notifications own renewal and teardown.
         if session.state.region != nil && notification as String == kAXValueChangedNotification { return }
+        if notification as String == kAXFocusedUIElementChangedNotification, session.state.invalidateFocus() {
+            center.resolve()
+        }
         center.schedule(session)
     }
 
@@ -216,6 +219,14 @@ final class ScrollSceneCoordinator {
         }
     }
 
+    private static func route(for region: ScrollSceneRegion) -> ScrollRoute? {
+        guard let pid = region.targetPID, let target = NSRunningApplication(processIdentifier: pid) else { return nil }
+        if region.id == .dockGrid, let sink = DockGridOutput(bounds: region.bounds, pid: pid) {
+            return .adapter(ScrollAdapterRoute(application: target, sink: sink))
+        }
+        return .nativeSession(target)
+    }
+
     private func resolve() {
         let now = CACurrentMediaTime()
         let active = sessions.values.compactMap { session -> ScrollSceneRegion? in
@@ -244,8 +255,7 @@ final class ScrollSceneCoordinator {
         current = next
         ScrollSceneRouter.publish(next)
         guard changed else { return }
-        let target = next?.targetPID.flatMap { NSRunningApplication(processIdentifier: $0) }
-        ScrollAdapterCenter.shared.setSessionTarget(target)
+        ScrollAdapterCenter.shared.setSessionRoute(next.flatMap(Self.route))
         // Resolve and stop synchronously on the tap owner. No delayed stop can
         // outlive the input template that supplied this position.
         if let next, let context = ScrollDispatchContext.shared.currentContext(),

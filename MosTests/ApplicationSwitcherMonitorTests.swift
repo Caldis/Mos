@@ -33,6 +33,12 @@ private final class SwitcherTestClock: ScrollFrameClock {
     func stopMonitoring() {}
 }
 
+private final class GridTestSink: ScrollOutputSink {
+    var vertical: [Double] = []
+    func frame(y: Double, x: Double, at location: CGPoint) { vertical.append(y) }
+    func end(at location: CGPoint) {}
+}
+
 final class ApplicationSwitcherMonitorTests: XCTestCase {
 
     private var savedScroll: OPTIONS_SCROLL_DEFAULT!
@@ -466,13 +472,48 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
         XCTAssertFalse(ScrollAdapterCenter.shared.didHandleInSession(freshEvent))
     }
 
-    func testNativeRegionsApplyTargetDirectionOnceAndResumeSmoothingAfterExit() {
+    func testDockGridSmoothsReversedWheelOnlyThroughItsSink() {
+        Options.shared.withReadingLockForTests { Options.shared.scroll.reverse = true }
+        let h = makeScrollHarness()
+        let sink = GridTestSink()
+        let route = ScrollRoute.adapter(ScrollAdapterRoute(application: .current, sink: sink))
+        XCTAssertNil(h.core.handleScroll(makeMouseWheelEvent(y: 3), route: route, scene: .ownerAdapter))
+        XCTAssertEqual(h.clock.startCount, 1)
+        for i in 1...8 {
+            h.clock.onTick?(FrameTick(timestamp: 100.0 + Double(i) / 60, interval: 1.0 / 60))
+        }
+        XCTAssertGreaterThan(sink.vertical.filter { $0 < 0 }.count, 1)
+        XCTAssertTrue(sink.vertical.allSatisfy { $0 <= 0 })
+        XCTAssertEqual(h.deliveredCount(), 0)
+    }
+
+    func testDockGridRespectsSmoothingAndAllowlistPreferences() {
+        Options.shared.withReadingLockForTests {
+            Options.shared.scroll.reverse = true
+            Options.shared.scroll.smooth = false
+        }
+        let h = makeScrollHarness()
+        let route = ScrollRoute.adapter(ScrollAdapterRoute(application: .current, sink: GridTestSink()))
+        let wheel = makeMouseWheelEvent(y: 3)
+        XCTAssertNotNil(h.core.handleScroll(wheel, route: route, scene: .ownerAdapter))
+        XCTAssertEqual(wheel.getIntegerValueField(.scrollWheelEventDeltaAxis1), -3)
+        Options.shared.withReadingLockForTests {
+            Options.shared.scroll.smooth = true
+            Options.shared.application.allowlist = true
+        }
+        let excluded = makeMouseWheelEvent(y: 3)
+        XCTAssertNotNil(h.core.handleScroll(excluded, route: route, scene: .ownerAdapter))
+        XCTAssertEqual(excluded.getIntegerValueField(.scrollWheelEventDeltaAxis1), 3)
+        XCTAssertEqual(h.clock.startCount, 0)
+    }
+
+    func testNativeCaptureAndGridFallbackApplyTargetDirectionOnceAndResumeSmoothingAfterExit() {
         Options.shared.withReadingLockForTests {
             Options.shared.scroll.reverse = true
             Options.shared.scroll.reverseHorizontal = false
         }
         let h = makeScrollHarness()
-        for action in [ScrollSceneAction.underlyingNative, .ownerNative] {
+        for action in [ScrollSceneAction.underlyingNative, .ownerAdapter] {
             let wheel = makeMouseWheelEvent(y: 3, x: -2)
             let original = h.core.handleScroll(wheel, route: .nativeSession(.current), scene: action)
             XCTAssertNotNil(original)
@@ -501,7 +542,7 @@ final class ApplicationSwitcherMonitorTests: XCTestCase {
         let trackpad = makeMouseWheelEvent(y: 4)
         trackpad.setDoubleValueField(.scrollWheelEventScrollPhase, value: 2)
         resetTrackpadSampling()
-        XCTAssertNotNil(h.core.handleScroll(trackpad, route: .nativeSession(.current), scene: .ownerNative))
+        XCTAssertNotNil(h.core.handleScroll(trackpad, route: .nativeSession(.current), scene: .ownerAdapter))
         XCTAssertEqual(trackpad.getIntegerValueField(.scrollWheelEventDeltaAxis1), 4)
         XCTAssertEqual(h.clock.startCount, 0)
     }

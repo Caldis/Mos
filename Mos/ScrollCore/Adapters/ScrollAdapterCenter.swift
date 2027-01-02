@@ -6,7 +6,7 @@
 
 import Cocoa
 
-/// Adapters and confirmed native regions share one Session tap on the main
+/// Adapters and confirmed regions share one Session tap on the main
 /// run loop. The PID here denotes the foreground process, so both routes
 /// supply a target from their own window evidence.
 final class ScrollAdapterCenter {
@@ -31,7 +31,8 @@ final class ScrollAdapterCenter {
     private var lastPassthroughTimestamp: CGEventTimestamp = 0
     private(set) var isStarted = false
 
-    private var sessionTarget: NSRunningApplication?
+    private var sessionRoute: ScrollRoute?
+    private var usingRegionalOutput = false
 
     #if DEBUG
     func setPassthroughTimestampForTests(_ timestamp: CGEventTimestamp, armed: Bool) {
@@ -79,7 +80,7 @@ final class ScrollAdapterCenter {
     }
 
     func stop() {
-        setSessionTarget(nil)
+        setSessionRoute(nil)
         lastPassthroughTimestamp = 0
         guard isStarted else { return }
         isStarted = false
@@ -156,7 +157,7 @@ final class ScrollAdapterCenter {
         } else {
             refreshTimer?.invalidate()
             refreshTimer = nil
-            guard sessionTarget == nil else { return }
+            guard sessionRoute == nil else { return }
             closeGate()
             interceptor?.stop()
             interceptor = nil
@@ -166,10 +167,11 @@ final class ScrollAdapterCenter {
     // MARK: - 闸门
 
     // A regional session route shares the tap without starting adapter polling.
-    func setSessionTarget(_ target: NSRunningApplication?) {
-        let hadTarget = sessionTarget != nil
-        sessionTarget = target
-        if target != nil {
+    func setSessionRoute(_ route: ScrollRoute?) {
+        switchRegionalOutput(false)
+        let hadTarget = sessionRoute != nil
+        sessionRoute = route
+        if route != nil {
             if interceptor == nil { createInterceptor() }
             openGate()
         } else if hadTarget {
@@ -180,6 +182,16 @@ final class ScrollAdapterCenter {
                 interceptor?.stop()
                 interceptor = nil
             }
+        }
+    }
+
+    // The interpolator carries a residual across consecutive wheels. Keep it
+    // with its original surface when the pointer crosses the grid boundary.
+    private func switchRegionalOutput(_ enabled: Bool) {
+        guard enabled != usingRegionalOutput else { return }
+        usingRegionalOutput = enabled
+        if ScrollDispatchContext.shared.currentContext() != nil {
+            ScrollPoster.shared.stop(.TrackingEnd)
         }
     }
 
@@ -197,7 +209,7 @@ final class ScrollAdapterCenter {
             }
             // 闸门关闭时 keeper 不应自动恢复 tap
             tap.shouldRestart = { ScrollAdapterCenter.shared.isGateOpen }
-            if sessionTarget == nil {
+            if sessionRoute == nil {
                 tap.pause()
             } else {
                 isGateOpen = true
@@ -228,7 +240,7 @@ final class ScrollAdapterCenter {
     private func refreshAndProbeCursor() {
         activeAdapters.forEach { $0.refresh() }
         guard let location = CGEvent(source: nil)?.location else { return }
-        if sessionTarget != nil || route(at: location) != nil {
+        if sessionRoute != nil || route(at: location) != nil {
             openGate()
         } else {
             closeGate()
@@ -258,7 +270,7 @@ final class ScrollAdapterCenter {
     @inline(__always)
     func prepareStandardScroll(_ event: CGEvent, scene: ScrollSceneAction) {
         guard !isGateOpen else { return }
-        if sessionTarget != nil || (scene == .standard && isArmed && route(at: event.location) != nil) {
+        if sessionRoute != nil || (scene == .standard && isArmed && route(at: event.location) != nil) {
             openGate()
         }
     }
@@ -276,20 +288,23 @@ final class ScrollAdapterCenter {
             center.closeGate()
             return Unmanaged.passUnretained(event)
         }
-        guard type == .scrollWheel, !ScrollUtils.shared.isSyntheticSmoothEvent(event) else {
+        guard type == .scrollWheel else { return Unmanaged.passUnretained(event) }
+        if let synthetic = ScrollUtils.shared.syntheticWheel(event) {
+            if synthetic == .session && ScrollSceneRouter.action(for: event) != .ownerAdapter { return nil }
             return Unmanaged.passUnretained(event)
         }
         let scene = ScrollSceneRouter.action(for: event)
+        center.switchRegionalOutput(scene == .ownerAdapter)
         let route: ScrollRoute
         switch scene {
         case .globalNative:
             return Unmanaged.passUnretained(event)
-        case .ownerNative, .underlyingNative:
-            guard let target = center.sessionTarget else { return Unmanaged.passUnretained(event) }
-            route = .nativeSession(target)
+        case .ownerAdapter, .underlyingNative:
+            guard let regional = center.sessionRoute else { return Unmanaged.passUnretained(event) }
+            route = regional
         case .standard:
             guard let adapter = center.route(at: event.location) else {
-                if center.sessionTarget == nil { center.closeGate() }
+                if center.sessionRoute == nil { center.closeGate() }
                 return Unmanaged.passUnretained(event)
             }
             route = .adapter(adapter)

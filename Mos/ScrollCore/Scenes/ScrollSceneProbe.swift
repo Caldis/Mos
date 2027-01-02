@@ -51,8 +51,13 @@ final class ScrollSceneProbe {
               let group = child(area, kAXParentAttribute),
               read(group, kAXRoleAttribute) as? String == kAXGroupRole,
               let item = child(group, kAXParentAttribute),
-              read(item, kAXSubroleAttribute) as? String == "AXFolderDockItem" else { return nil }
+              Self.isFolderDockItem(role: read(item, kAXRoleAttribute) as? String,
+                                    subrole: read(item, kAXSubroleAttribute) as? String) else { return nil }
         return frame(area)
+    }
+
+    static func isFolderDockItem(role: String?, subrole: String?) -> Bool {
+        role == kAXDockItemRole && subrole == kAXFolderDockItemSubrole
     }
 
     // Session events still carry the foreground PID. Resolve a single underlying

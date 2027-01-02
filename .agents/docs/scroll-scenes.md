@@ -1,6 +1,6 @@
 # 临时滚动场景
 
-本页供处理滚轮兼容性 Issue 的开发者和 agent 使用. [场景目录](../../Mos/ScrollCore/Scenes/ScrollSceneCatalog.swift) 管理有明确范围和起止信号的原生滚动. 整个应用共用的设置走 [分应用策略](app-policy.md), 需要合成其他事件形式的目标走 [滚动适配器](scroll-adapters.md)
+本页供处理滚轮兼容性 Issue 的开发者和 agent 使用. [场景目录](../../Mos/ScrollCore/Scenes/ScrollSceneCatalog.swift) 管理有明确范围和起止信号的滚动行为. 整个应用共用的设置走 [分应用策略](app-policy.md), 特定形式的合成帧复用 [滚动适配器](scroll-adapters.md) 的输出接口
 
 ## 分诊与复现
 
@@ -18,13 +18,15 @@
 | --- | --- | --- |
 | Cmd+Tab | Dock 的 `AXProcessSwitcherList` | 全局优先. Annotated Session 使用原始滚轮和全局方向, 白名单开启时保留原方向. 选中项变化, 底页位移为零 |
 | iShot 手动长截图 | `Annotation` 窗口中的宽高字段, 垂直拼接进度和居中按钮. 首格后沿用同一会话的选区 | Session 按选区下方单一窗口的应用规则处理方向. 底页和长图同时增长. 多个窗口交叠时保留原始输入. 采集进程自身的滚轮沿用原管线 |
-| Dock 文件夹网格 | 焦点为 `AXGrid`, 上级依次为滚动区域, 组和文件夹项目 | 只在滚动区域内按 Dock 的方向设置处理原生步进. 检查网格项目的纵坐标, 退出后恢复原管线 |
+| Dock 文件夹网格 | macOS 26 及以上. 焦点为 `AXGrid`, 上级依次为滚动区域, 组和子角色为 `AXFolderDockItem` 的 `AXDockItem` | 网格内按 Dock 的平滑和方向设置处理. 检查单次滚轮的连续位移, 移出和关闭后的底页位移为零, 下一格恢复原管线 |
+
+macOS 26 之前的场景索引跳过 Dock 网格, 保留 Launchpad 分页判断. macOS 26 及以上收到 Dock 焦点变更时立即撤销旧区域, 后台重新确认焦点及范围. [DockGridOutput](../../Mos/ScrollCore/Scenes/DockGridOutput.swift) 在投递队列上累积各轴的小数点位移, 核对输入位置与当前光标后发送 Session 像素帧. Annotated Session 拦截带有该标记的帧, 包括网格关闭后到达的帧
 
 iShot 3.0.0 可在点击长截图时提示常规版 Mos 冲突. 该提示早于第一格滚轮, 记录为启动冲突. 可进入长截图的版本再检查滚动和拼接. 区域按钮中心推算的坐标有约 1 点取整误差
 
 ## 接入与验证
 
-- 在 `ScrollSceneCatalog` 增加标识, 系统门槛, 候选 bundle, 通知, 优先级和识别函数. 区分按场景所属应用处理的 `ownerNative` 与按下层窗口处理的 `underlyingNative`. 普通窗口, 同类模式, 缺失证据与退出都要有反例
+- 在 `ScrollSceneCatalog` 增加标识, 系统门槛, 候选 bundle, 通知, 优先级和识别函数. `ownerAdapter` 使用场景所属应用的输出端, `underlyingNative` 使用下层窗口的原生滚轮. 通过 `ScrollSceneCoordinator.route(for:)` 在区域变化时创建输出端. 普通窗口, 同类模式, 旧系统, 缺失证据与退出都要有反例
 - `ScrollSceneCoordinator` 按进程共享区域观察器, 工作队列并发上限为 2, 排队上限为 32. 每次 AX 探测预算为 100 ms. 同一进程请求间隔至少 50 ms. 失败后按 150 ms 和 500 ms 重试, 连续两次失败撤销区域. 仅活跃区域每秒复核, 2.5 秒到期
 - Cmd+Tab 使用独立的 Dock 观察线程. 区域结果在主线程合并, 最高优先级的同级冲突回落到标准路径. 每层 tap 至多一次原子读取. 事件路径只消费已发布的动作和范围. Session 和适配器共用一个 tap, Annotated Session 按时间戳去重
 - `scripts/qa/scroll-scenes/run.sh bench` 使用优化构建测量预先汇总后的决策读取, 对照旧的单锁读法. 列值为每批 256 次读取的均摊时间分位数. [滚动门禁](scroll-pipeline-gate.md) 另测插值, 帧时序和资源. 目标接收延迟需在本地测试页单独配对测量

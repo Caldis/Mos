@@ -5,7 +5,7 @@ enum ScrollSceneAction: Equatable {
     case standard
     case globalNative
     case underlyingNative
-    case ownerNative
+    case ownerAdapter
 }
 
 struct ScrollSceneRegion: Equatable {

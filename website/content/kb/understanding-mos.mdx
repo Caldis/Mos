@@ -80,7 +80,7 @@ The standard pipeline covers the vast majority of macOS apps cleanly, while a ha
 
 - **Simulated trackpad (Phase state machine)**: Applications that only trigger elastic bounce on trackpad gestures expect a complete phase lifecycle. When **[simulate trackpad](/kb/en/features/smooth-scrolling/#simulated-trackpad)** is enabled, Mos drives a state machine from `TrackingBegin → Ongoing → End` through `MomentumBegin → Ongoing → End`, emitting clean phase transitions as manual ticks give way to inertia.
 - [iPhone Mirroring](https://support.apple.com/en-us/120421) on macOS 15 and later reads the wheel before the Annotated Session layer. When the pointer is over the mirroring window, Mos uses the shared Session tap and a virtual trackpad identity to send phased gestures
-- With Cmd+Tab held open, the native wheel moves the selection in the app switcher. When a Dock folder opens in Grid view, the wheel follows the configured direction inside the grid and moves in native steps
+- With Cmd+Tab held open, the wheel moves the selection one app at a time. On macOS 26 and later, Dock folders in Grid view follow your smoothing and direction settings while the pointer is inside the grid
 - During manual scrolling capture in iShot, Mos pauses smoothing inside the detected selection. When a single window covers the selection, its app’s direction settings apply. Normal scrolling resumes after capture
 - **OS quirks handled quietly**: Paged Launchpad on macOS 10.15–15 automatically bypasses smoothing (while macOS 26+, which dropped Launchpad paging, scrolls normally), and browsers like Chrome receive clean end-of-scroll phase closure.
 

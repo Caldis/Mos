@@ -127,7 +127,10 @@ class ScrollCore: ScrollActionPort {
             return Unmanaged.passUnretained(event)
         }
         // 跳过 Mos 自己合成的平滑事件，避免重复进入平滑管线
-        if ScrollUtils.shared.isSyntheticSmoothEvent(event) {
+        if let synthetic = ScrollUtils.shared.syntheticWheel(event) {
+            // Session consumers have already seen these frames. Stop them here
+            // even if the overlay closed between taps and exposed another app.
+            if synthetic == .session { return nil }
 #if DEBUG
             ScrollPoster.shared.recordSkippedSyntheticEvent()
 #endif
@@ -178,7 +181,7 @@ class ScrollCore: ScrollActionPort {
         // give the global monitor and the receiving window opposite directions.
         let nativeFallback: Bool
         if case .standard = route {
-            nativeFallback = scene == .underlyingNative || scene == .ownerNative
+            nativeFallback = scene == .underlyingNative || scene == .ownerAdapter
         } else {
             nativeFallback = false
         }
@@ -201,11 +204,13 @@ class ScrollCore: ScrollActionPort {
         // 获取事件目标: session 层事件的目标 pid 为前台应用, 适配器路由直接使用适配器给出的应用
         let targetRunningApplication: NSRunningApplication?
         let adapterSink: ScrollOutputSink?
+        var nativeSession = false
         switch route {
         case .standard:
             targetRunningApplication = ScrollUtils.shared.getRunningApplication(from: event)
             adapterSink = nil
         case .nativeSession(let target):
+            nativeSession = true
             targetRunningApplication = target
             adapterSink = nil
         case .adapter(let adapterRoute):
@@ -252,7 +257,7 @@ class ScrollCore: ScrollActionPort {
         }
         // Launchpad 激活则强制屏蔽平滑
         let isLaunchpadActive = scene == .standard && ScrollUtils.shared.getLaunchpadActivity(withRunningApplication: targetRunningApplication)
-        if isLaunchpadActive || scene != .standard {
+        if isLaunchpadActive || nativeSession {
             enableSmooth = false
             enableSmoothVertical = false
             enableSmoothHorizontal = false

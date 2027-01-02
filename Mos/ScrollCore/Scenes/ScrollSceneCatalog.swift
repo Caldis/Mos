@@ -24,23 +24,39 @@ enum ScrollSceneCatalog {
             action: .underlyingNative, priority: 20,
             detect: { probe, previous in probe.capture()?.selection(previous: previous) }
         ),
+        // Earlier Dock versions also host paged Launchpad. Keep those versions
+        // on the existing Launchpad path until their grids have been verified.
         ScrollSceneRegistration(
-            id: .dockGrid, bundles: ["com.apple.dock"],
+            id: .dockGrid,
+            minimumSystemVersion: OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0),
+            bundles: ["com.apple.dock"],
             notifications: [kAXFocusedUIElementChangedNotification],
-            action: .ownerNative, priority: 10,
+            action: .ownerAdapter, priority: 10,
             detect: { probe, _ in probe.dockGrid() }
         )
     ]
 
-    static let byBundle = regions.reduce(into: [String: [ScrollSceneRegistration]]()) { index, item in
-        guard ProcessInfo.processInfo.isOperatingSystemAtLeast(item.minimumSystemVersion) else { return }
-        for bundle in item.bundles { index[bundle, default: []].append(item) }
+    static let byBundle = index(for: ProcessInfo.processInfo.operatingSystemVersion)
+
+    static func index(for version: OperatingSystemVersion) -> [String: [ScrollSceneRegistration]] {
+        regions.reduce(into: [:]) { index, item in
+            let minimum = item.minimumSystemVersion
+            guard (version.majorVersion, version.minorVersion, version.patchVersion) >=
+                    (minimum.majorVersion, minimum.minorVersion, minimum.patchVersion) else { return }
+            for bundle in item.bundles { index[bundle, default: []].append(item) }
+        }
     }
 }
 
 struct ScrollSceneState {
     var region: ScrollSceneRegion?
     private var failures = 0
+
+    mutating func invalidateFocus() -> Bool {
+        guard region?.id == .dockGrid else { return false }
+        region = nil
+        return true
+    }
 
     mutating func apply(_ result: ScrollSceneRegion?, failed: Bool) -> TimeInterval? {
         if !failed {

@@ -63,10 +63,49 @@ final class ScrollSceneTests: XCTestCase {
         XCTAssertNil(state.region)
     }
 
+    func testPagedLaunchpadSystemsNeverRegisterTheDockGridProbe() {
+        for (major, minor) in [(10, 13), (10, 14), (10, 15), (11, 0), (12, 0), (13, 0), (14, 0), (15, 7), (25, 9)] {
+            let version = OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 9)
+            let catalog = ScrollSceneCatalog.index(for: version)
+            XCTAssertNil(catalog["com.apple.dock"], "Unexpected Dock override on \(version)")
+            XCTAssertEqual(catalog["cn.better365.ishot"]?.first?.id, .iShotManual)
+        }
+    }
+
+    func testGridRequiresAFolderDockItemAndExpiresOnFocusLoss() {
+        XCTAssertTrue(ScrollSceneProbe.isFolderDockItem(role: "AXDockItem", subrole: "AXFolderDockItem"))
+        XCTAssertFalse(ScrollSceneProbe.isFolderDockItem(role: "AXDockItem", subrole: "AXApplicationDockItem"))
+        XCTAssertFalse(ScrollSceneProbe.isFolderDockItem(role: "AXWindow", subrole: "AXFolderDockItem"))
+        XCTAssertFalse(ScrollSceneProbe.isFolderDockItem(role: "AXDockItem", subrole: nil))
+        var state = ScrollSceneState()
+        let grid = ScrollSceneRegion(id: .dockGrid, action: .ownerAdapter, bounds: bounds, owner: 9,
+                                     priority: 10, expires: .greatestFiniteMagnitude, targetPID: 9)
+        XCTAssertNil(state.apply(grid, failed: false))
+        XCTAssertTrue(state.invalidateFocus())
+        XCTAssertEqual(state.apply(nil, failed: true), 0.15)
+        XCTAssertNil(state.region)
+        XCTAssertNil(state.apply(region(1), failed: false))
+        XCTAssertFalse(state.invalidateFocus())
+        XCTAssertEqual(state.region, region(1))
+    }
+
+    func testGridPixelFramesCarryFractionalPointsAndStopBeforeTheUnderlyingWindow() throws {
+        let sink = try XCTUnwrap(DockGridOutput(bounds: bounds, pid: getpid()))
+        XCTAssertNil(sink.makeWheel(y: -0.6, x: 0.4))
+        let event = try XCTUnwrap(sink.makeWheel(y: -0.55, x: 0.7))
+        XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1), -1)
+        XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2), 1)
+        XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventIsContinuous), 1)
+        XCTAssertEqual(ScrollUtils.shared.syntheticWheel(event), .session)
+        sink.end(at: .zero)
+        XCTAssertNil(sink.makeWheel(y: -0.95, x: 0.95))
+        XCTAssertNil(ScrollCore.shared.scrollEventCallBack(CGEventTapProxy(bitPattern: 1)!, .scrollWheel, event, nil))
+    }
+
     func testCatalogIndexAndDockOwnerRoute() throws {
-        let catalog = ScrollSceneCatalog.byBundle
+        let catalog = ScrollSceneCatalog.index(for: .init(majorVersion: 26, minorVersion: 0, patchVersion: 0))
         let dock = try XCTUnwrap(catalog["com.apple.dock"]?.first)
-        XCTAssertEqual(dock.action, .ownerNative)
+        XCTAssertEqual(dock.action, .ownerAdapter)
         XCTAssertEqual(catalog["cn.better365.iShot.modules.iShotCapture"]?.first?.action, .underlyingNative)
         XCTAssertNil(catalog["com.apple.finder"])
         let event = try XCTUnwrap(CGEvent(source: nil))
@@ -75,7 +114,7 @@ final class ScrollSceneTests: XCTestCase {
         ScrollSceneRouter.publish(grid)
         defer { ScrollSceneRouter.publish(nil) }
         event.location = CGPoint(x: bounds.midX, y: bounds.midY)
-        XCTAssertEqual(ScrollSceneRouter.action(for: event), .ownerNative)
+        XCTAssertEqual(ScrollSceneRouter.action(for: event), .ownerAdapter)
         event.location = CGPoint(x: bounds.maxX, y: bounds.midY)
         XCTAssertEqual(ScrollSceneRouter.action(for: event), .standard)
     }

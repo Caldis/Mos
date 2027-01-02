@@ -22,6 +22,8 @@ Mos 在 [标准回调](../../Mos/ScrollCore/ScrollCore.swift) 中按事件目标
 
 在可进入长截图的 iShot 3.0.0 与 Mos Debug 组合中, 5 格滚轮在标准层反转后, 页面位移为 150 点, 拼接高度变化为 0. 同一输入在 Session 层反转后, 页面位移为 150 点, 拼接高度增加 300 像素. 因此 iShot 与 Dock 网格复用 Session 拦截器, 区域确认时在后台查找目标. 目标存疑时沿用原生方向. 常规版 Mos 4.5.0 还会触发 iShot 进入长截图前的冲突提示, 这项兼容性需单独验证
 
+在 macOS 27.4 的 Dock 文件夹网格内, 连续投递 7 帧各 3 点的位移, `postToPid` 和 Annotated Session 两组的网格位移均为 0, Session 组为 21 点. 在 Annotated Session 截止 Session 组的事件后, 网格仍移动 21 点. 因此网格复用原有插值器, 在 Session 发送像素帧, 在 Annotated Session 截止这些帧. 平滑开启且方向反转时, 单次 3 格输入记录到 19 个纵坐标, 反向输入回到起点. 旧系统的 Dock 同时承载分页 Launchpad, 因此网格规则仅在 macOS 26 及以上注册
+
 区域生效和旧惯性停止在同一次主线程回调中执行. 动量判断采用最近输入模板的位置. Cmd+Tab 保留原有线程与切换序号校验
 
 ### 试点数据

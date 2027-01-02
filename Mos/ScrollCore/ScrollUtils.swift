@@ -14,7 +14,11 @@ class ScrollUtils {
     // 单例
     static let shared = ScrollUtils()
     init() { NSLog("Module initialized: ScrollUtils") }
-    private static let syntheticSmoothEventMarker: Int64 = 0x4D4F53534D4F4F54
+    enum SyntheticWheel: Int64 {
+        case process = 0x4D4F53534D4F4F54
+        case session = 0x4D4F53534553534E
+    }
+    private static let syntheticSmoothEventMarker = SyntheticWheel.process.rawValue
     /// 仅在外来事件自身已写过 eventSourceUserData 导致无法覆写时, 替换模板的事件源。
     /// 关闭本地事件抑制, 避免投递平滑帧时触发系统默认的 0.25s 本地键鼠抑制。
     private static let syntheticSmoothEventSource: CGEventSource? = {
@@ -43,8 +47,13 @@ class ScrollUtils {
         event.setIntegerValueField(.eventSourceUserData, value: Self.syntheticSmoothEventMarker)
     }
 
+    @inline(__always)
+    func syntheticWheel(_ event: CGEvent) -> SyntheticWheel? {
+        SyntheticWheel(rawValue: event.getIntegerValueField(.eventSourceUserData))
+    }
+
     func isSyntheticSmoothEvent(_ event: CGEvent) -> Bool {
-        return event.getIntegerValueField(.eventSourceUserData) == Self.syntheticSmoothEventMarker
+        syntheticWheel(event) == .process
     }
 
     /// 为平滑模板写入合成标记, 使之后从模板复制出的帧都携带 Mos 标记。
@@ -124,8 +133,7 @@ class ScrollUtils {
                 legacyHasLaunchpadWindow: { false }
             )
         }
-        // 10.15 - 26 以下直接以目标进程是否为 Dock 判断 (LaunchPad 依附于 Dock 进程), 不再回落至 CGWindowListCopyWindowInfo IPC
-        // FIXME: 当 Dock 的目录设置为 "叠放" 时, 应用对 Dock 的目录预览无法平滑, 且发送平滑后的滚动事件无法被识别, 需要找别的方式
+        // Paged Launchpad runs inside Dock. The process check avoids a window list query on every wheel.
         if #available(OSX 10.15, *) {
             return resolveLaunchpadActivity(
                 osTier: .macOS1015To25,
