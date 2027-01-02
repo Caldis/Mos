@@ -164,6 +164,26 @@ static void render_centered_text_row(
     }
 }
 
+static bool should_show_progress_bar(const status_display_model_t *model)
+{
+    if (!model) {
+        return false;
+    }
+    switch (model->phase) {
+    case BENCH_PHASE_RUNNING:
+    case BENCH_PHASE_FAIL:
+        return true;
+    case BENCH_PHASE_PASS:
+        return model->link_up;
+    case BENCH_PHASE_WARN:
+        return model->progress_pct > 0u;
+    case BENCH_PHASE_IDLE:
+    case BENCH_PHASE_BOOT:
+    default:
+        return false;
+    }
+}
+
 static void render_progress_bar_row(
     const status_display_model_t *model,
     int width,
@@ -254,7 +274,11 @@ bool status_display_render_row_le(
                 render_centered_text_row(model->status, accent, (int)width, scale, local_y, out_rgb565_le);
                 break;
             case 2:
-                render_progress_bar_row(model, (int)width, scale, local_y, bar_h, out_rgb565_le);
+                /* Reserve Band 2's vertical height in all phases so surrounding text never shifts;
+                 * draw the progress bar only when an active/completed test progress state is shown. */
+                if (should_show_progress_bar(model)) {
+                    render_progress_bar_row(model, (int)width, scale, local_y, bar_h, out_rgb565_le);
+                }
                 break;
             case 3:
                 render_centered_text_row(

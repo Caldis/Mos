@@ -353,7 +353,12 @@ int main(int argc, char **argv) {
     m.link_up = true;
     strncpy(m.header, "USB BOLT OK", sizeof(m.header) - 1);
     strncpy(m.stats,  "HID 42 HPP 18", sizeof(m.stats) - 1);
-    if (strcmp(mode, "pass") == 0) {
+    if (strcmp(mode, "idle") == 0) {
+        m.phase = BENCH_PHASE_IDLE;
+        m.progress_pct = 0;
+        strncpy(m.status, "IDLE READY", sizeof(m.status) - 1);
+        strncpy(m.detail, "READY", sizeof(m.detail) - 1);
+    } else if (strcmp(mode, "pass") == 0) {
         m.phase = BENCH_PHASE_PASS;
         m.progress_pct = 100;
         strncpy(m.status, "PASS 5/5", sizeof(m.status) - 1);
@@ -406,18 +411,48 @@ int main(int argc, char **argv) {
         assert x0 > 0 and x1 < w - 1 and y0 > 0 and y1 < h - 1, f"Clipped at {w}x{h}: {diag}"
         display_fb.write_png_rgb888(preview_dir / f"host_preview_{w}x{h}.png", w, h, rgb)
 
-    # Also render PASS and FAIL variants at 360x360 and verify non-empty band parity + pixel difference
+    # Also render IDLE, RUNNING, PASS, and FAIL variants at 360x360:
+    # - IDLE hides the empty progress bar (4 bands) while keeping exact 0-pixel vertical alignment
+    #   for Bands 0, 1, 3, and 4 so surrounding text never jumps when a test starts or ends.
+    def _row_band_spans(rgb_bytes: bytes, width: int, height: int) -> list[tuple[int, int]]:
+        spans: list[tuple[int, int]] = []
+        in_band = False
+        start = 0
+        stride = width * 3
+        for y in range(height):
+            row_slice = rgb_bytes[y * stride : (y + 1) * stride]
+            non_black = any(row_slice)
+            if non_black and not in_band:
+                start = y
+                in_band = True
+            elif not non_black and in_band:
+                spans.append((start, y - 1))
+                in_band = False
+        if in_band:
+            spans.append((start, height - 1))
+        return spans
+
     rgb_by_mode: dict[str, bytes] = {}
-    for mode in ("running", "pass", "fail"):
+    spans_by_mode: dict[str, list[tuple[int, int]]] = {}
+    for mode in ("idle", "running", "pass", "fail"):
         raw_path = tmp_path / f"screen_360_{mode}.rgb565"
         res = subprocess.run([str(exe), "360", "360", str(raw_path), mode], capture_output=True, text=True)
         assert res.returncode == 0, res.stderr
         rgb = display_fb.rgb565le_to_rgb888(raw_path.read_bytes(), 360, 360)
         diag = display_fb.analyze_rgb888(rgb, 360, 360)
-        assert diag["horizontal_band_count"] == 5, f"Band failure in {mode}: {diag}"
+        expected_bands = 4 if mode == "idle" else 5
+        assert diag["horizontal_band_count"] == expected_bands, f"Band failure in {mode}: {diag}"
         display_fb.write_png_rgb888(preview_dir / f"host_preview_360_{mode}.png", 360, 360, rgb)
         rgb_by_mode[mode] = rgb
-    assert rgb_by_mode["running"] != rgb_by_mode["pass"] != rgb_by_mode["fail"]
+        spans_by_mode[mode] = _row_band_spans(rgb, 360, 360)
+    assert rgb_by_mode["idle"] != rgb_by_mode["running"] != rgb_by_mode["pass"] != rgb_by_mode["fail"]
+    # Exact 0-pixel vertical jump proof: IDLE bands [0,1,2,3] align to RUNNING/PASS bands [0,1,3,4].
+    idle_spans = spans_by_mode["idle"]
+    run_spans = spans_by_mode["running"]
+    pass_spans = spans_by_mode["pass"]
+    assert len(idle_spans) == 4 and len(run_spans) == 5 and len(pass_spans) == 5
+    assert idle_spans == [run_spans[0], run_spans[1], run_spans[3], run_spans[4]], (idle_spans, run_spans)
+    assert idle_spans == [pass_spans[0], pass_spans[1], pass_spans[3], pass_spans[4]], (idle_spans, pass_spans)
 
 
 def test_ble_logi_kbd_report_descriptor_top_level_collections():
