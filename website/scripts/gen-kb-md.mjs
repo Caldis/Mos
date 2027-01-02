@@ -137,6 +137,7 @@ function transform(body, lang) {
     // 剔除 MDX 注释 (例如暂隐藏的未发布 CLI 区块)
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
     .replace(/^import .*$/gm, "")
+    .replace(/<SceneIcon\b[^>]*\/>/g, "")
     .replace(/<CLISchemaReference[^>]*\/>/g, () => schemaMarkdown())
     .replace(/<(ScrollPipelineDiagram|DeviceRoutingDiagram|LerpCurveDiagram)[^>]*\/>/g, (_, name) =>
       diagramMarkdown(name, lang),

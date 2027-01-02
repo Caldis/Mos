@@ -633,6 +633,21 @@ code.shiki:not(.not-fumadocs-code *) span {
   color: var(--fg1);
 }
 
+.prose table:has([data-scene-icon]) td {
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .prose table:has([data-scene-icon]) td {
+    padding-inline: 0.375rem;
+    font-size: 0.8125rem;
+  }
+
+  .prose:has([data-scene-icon]) li code {
+    display: inline-block;
+  }
+}
+
 /* KB 侧栏收起态浮动面板: 内层按钮 active/hover 态为圆形 */
 [data-sidebar-panel] > button,
 [data-sidebar-panel] > a {

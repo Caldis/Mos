@@ -278,6 +278,11 @@ for (const lang of ["en", "zh"]) {
   }
   if (released) {
     const guide = "kb/" + lang + "/features/scroll-scenes";
+    if (readOut(guide + ".md").includes("<SceneIcon")) fail("Unexpected MDX in " + guide + ".md");
+    const html = readOut(guide + "/index.html");
+    for (const app of ["switcher", "dock", "mirroring", "ishot"]) {
+      assertIncludes(html, `data-scene-icon="${app}"`, guide);
+    }
     for (const file of [guide + ".md", guide + "/index.html"]) {
       const text = readOut(file);
       for (const key of ["cmdTab", "iShotManual", "dockGrid", "iPhoneMirroring"]) {

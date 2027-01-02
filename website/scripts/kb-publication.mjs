@@ -35,6 +35,8 @@ export function stageKnowledgeBase(destination, released) {
     } else if (!released) {
       const meta = JSON.parse(text);
       if (meta.pages) meta.pages = meta.pages.filter((page) => !gatedPages.has(join(dirname(path), page)));
+      // A navigation-only folder falls back to its original page when all children are hidden.
+      if (meta.pagesIndex && meta.pages?.length === 0) continue;
       text = JSON.stringify(meta);
     }
     const target = join(destination, path);

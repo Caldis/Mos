@@ -1,26 +1,35 @@
 ---
-title: Scroll Scenes
-description: Mouse wheel behavior in the Cmd+Tab app switcher, iShot scrolling captures, Dock folders in Grid view, and iPhone Mirroring
+title: App-Specific Scroll Scenes
+description: Mos adapts wheel input to the interface on screen and the position of the pointer
 ---
 
-You can scroll smoothly through a page in Safari. When you take a manual scrolling screenshot in iShot, Mos pauses smoothing only inside the selection. Finish the capture and the page returns to its usual scrolling behavior
+import SceneIcon from "@/components/kb/SceneIcon";
 
-[Per-app profiles](/kb/en/features/per-app-profiles/) set the usual scrolling behavior for an application. A scroll scene applies to a particular interface or area. Mos recognizes four scenes automatically
+[Per-app profiles](/kb/en/features/per-app-profiles/) apply to an entire app. A scene applies to a particular interface. For example, a page can scroll smoothly while you read it and move one notch at a time inside a scrolling screenshot selection.
 
-| Scene | Wheel behavior | Setting |
-| --- | --- | --- |
-| [Cmd+Tab app switcher](#cmdtab-app-switcher) | Select one app at a time | `scenes.cmdTab` |
-| [Manual scrolling capture in iShot](#manual-scrolling-capture-in-ishot) | Pause smoothing inside the selection | `scenes.iShotManual` |
-| [Dock folders in Grid view](#dock-folders-in-grid-view) | Apply the Dock’s smoothing and direction settings | `scenes.dockGrid` |
-| [iPhone Mirroring](#iphone-mirroring) | Scroll continuously with virtual trackpad gestures | `scenes.iPhoneMirroring` |
+## System Apps
 
-## Cmd+Tab app switcher
+### <SceneIcon app="switcher" />Cmd+Tab app switcher
 
 Press Cmd+Tab and keep holding Command. Turn the wheel to move the selection one app at a time. Even if the pointer rests over a web page, the page stays in place. Release Command to scroll the content under the pointer again
 
 While the switcher is visible, it takes priority over the other scenes. Mos passes native wheel events to macOS and skips smoothing. The switcher follows your global [scroll direction](/kb/en/features/scroll-direction/) settings. In allowlist mode, it keeps the original wheel direction
 
-## Manual scrolling capture in iShot
+### <SceneIcon app="dock" />Dock folders in Grid view
+
+Open a folder such as Downloads in Grid view from the Dock. Inside the grid, the wheel follows the Dock’s smoothing and direction settings. With smoothing enabled, Mos sends pixel movements to the grid one frame at a time. The remaining animation stops when the pointer leaves the grid or the folder closes
+
+Before macOS 26, the Dock also managed Launchpad pages. Mos checks the focused grid and its parent folder before applying this behavior. Only a confirmed Dock folder qualifies. Launchpad and its folders keep their usual paging behavior
+
+### <SceneIcon app="mirroring" />iPhone Mirroring
+
+On macOS 15 and later, place the pointer over the visible part of the [iPhone Mirroring](https://support.apple.com/en-us/120421) window to scroll continuously on the phone. If another window covers part of the mirror, scrolling over that area goes to the window on top
+
+iPhone Mirroring checks the source of each gesture. With smoothing enabled, Mos uses a virtual trackpad to send the start, movement, and end of each gesture once the trackpad is ready. After the gesture ends, iOS uses the final speed to carry the motion forward
+
+## Third-Party Apps
+
+### <SceneIcon app="ishot" />iShot manual scrolling capture
 
 Mos recognizes a manual scrolling capture from the vertical stitching indicator. It uses the selection size and the position of the scroll button to locate the capture area. Mos remembers that area after the first turn of the wheel hides the button
 
@@ -28,28 +37,21 @@ Mos recognizes a manual scrolling capture from the vertical stitching indicator.
 - If the selection fits entirely inside a Safari window, Mos uses Safari’s scroll direction. If the selection spans windows and the target is ambiguous, Mos keeps the original wheel direction
 - Moving the pointer outside the selection or ending the capture restores ordinary scrolling. Automatic scroll events from iShot follow the usual rules
 
-## Dock folders in Grid view
-
-Open a folder such as Downloads in Grid view from the Dock. Inside the grid, the wheel follows the Dock’s smoothing and direction settings. With smoothing enabled, Mos sends pixel movements to the grid one frame at a time. The remaining animation stops when the pointer leaves the grid or the folder closes
-
-Before macOS 26, the Dock also managed Launchpad pages. Mos checks the focused grid and its parent folder before applying this behavior. Only a confirmed Dock folder qualifies. Launchpad and its folders keep their usual paging behavior
-
-## iPhone Mirroring
-
-On macOS 15 and later, place the pointer over the visible part of the [iPhone Mirroring](https://support.apple.com/en-us/120421) window to scroll continuously on the phone. If another window covers part of the mirror, scrolling over that area goes to the window on top
-
-iPhone Mirroring checks the source of each gesture. With smoothing enabled, Mos uses a virtual trackpad to send the start, movement, and end of each gesture once the trackpad is ready. After the gesture ends, iOS uses the final speed to carry the motion forward
-
-## Control individual scenes
+## Control Individual Scenes
 
 All four settings default to on. Mos remembers each choice. Turning off one scene restores the usual scrolling rules for that interface and leaves the other scenes unchanged
 
-For example, use the [Mos CLI](/kb/en/cli/) to check or change the Dock grid setting
-
-| Action | Command |
+| Scene | Setting |
 | --- | --- |
-| Check the current value | `mos get scenes.dockGrid` |
-| Turn off Dock grid handling | `mos set scenes.dockGrid=false` |
-| Turn it back on | `mos set scenes.dockGrid=true` |
+| [<SceneIcon app="switcher" />Cmd+Tab](#cmdtab-app-switcher) | `scenes.cmdTab` |
+| [<SceneIcon app="dock" />Dock grid](#dock-folders-in-grid-view) | `scenes.dockGrid` |
+| [<SceneIcon app="mirroring" />iPhone Mirroring](#iphone-mirroring) | `scenes.iPhoneMirroring` |
+| [<SceneIcon app="ishot" />iShot](#ishot-manual-scrolling-capture) | `scenes.iShotManual` |
 
-Changes take effect immediately while Mos is running or on the next launch if Mos is closed. Use the setting in the first table for another scene. See the [CLI reference](/kb/en/cli/reference/) for the full command list
+For Dock folders, use the corresponding [Mos CLI](/kb/en/cli/) command
+
+- Check the current value with `mos get scenes.dockGrid`
+- Turn off grid handling with `mos set scenes.dockGrid=false`
+- Turn it back on with `mos set scenes.dockGrid=true`
+
+Changes take effect immediately while Mos is running or at the next launch if Mos is closed. See the [CLI reference](/kb/en/cli/reference/) for all commands

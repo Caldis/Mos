@@ -1,26 +1,35 @@
 ---
-title: 滚动场景
-description: Cmd+Tab 应用切换器, iShot 手动长截图, Dock 文件夹网格和 iPhone 镜像中的滚轮行为
+title: 特殊应用场景
+description: Mos 会根据当前界面和光标位置, 自动调整滚轮的作用范围和滚动方式
 ---
 
-在 Safari 里阅读网页时, 你可以平滑滚动页面. 用 iShot 手动截取同一页的长图时, Mos 只在选区内暂停平滑. 截图结束后, 网页恢复原来的滚动方式
+import SceneIcon from "@/components/kb/SceneIcon";
 
-[应用例外配置](/kb/zh/features/per-app-profiles/)适用于整个应用. 滚动场景的范围更小, 只在特定界面或区域内生效. Mos 会自动识别以下四种场景
+[应用例外配置](/kb/zh/features/per-app-profiles/)适用于整个应用. 特殊应用场景只在对应界面出现时生效. 例如, 在浏览器中阅读网页时可以平滑滚动. 手动截长图时, 只有选区内的页面按格滚动
 
-| 场景 | 滚轮效果 | 独立开关 |
-| --- | --- | --- |
-| [Cmd+Tab 应用切换器](#cmdtab-应用切换器) | 逐项选择应用 | `scenes.cmdTab` |
-| [iShot 手动长截图](#ishot-手动长截图) | 选区内暂停平滑 | `scenes.iShotManual` |
-| [Dock 文件夹网格](#dock-文件夹网格) | 按 Dock 的设置平滑滚动和反转方向 | `scenes.dockGrid` |
-| [iPhone 镜像](#iphone-镜像) | 通过虚拟触控板连续滚动 | `scenes.iPhoneMirroring` |
+## 系统应用
 
-## Cmd+Tab 应用切换器
+### <SceneIcon app="switcher" />Cmd+Tab 应用切换器
 
 按下 Cmd+Tab 后继续按住 Command, 转动滚轮即可逐项选择应用. 即使光标停在网页上, 滚轮也只移动切换器中的选框, 网页保持原位. 松开 Command 后, 滚轮恢复控制光标下的内容
 
 Mos 检测到切换器出现时, 优先向系统传递原生滚轮事件, 跳过平滑动画. 切换器沿用全局[滚动方向](/kb/zh/features/scroll-direction/)设置. 开启白名单模式时, 切换器保留滚轮的原始方向
 
-## iShot 手动长截图
+### <SceneIcon app="dock" />Dock 文件夹网格
+
+在 Dock 中以网格方式展开「下载」等文件夹. 光标位于网格内时, Mos 按 Dock 的滚动设置处理平滑和方向. 开启平滑时, Mos 逐帧向网格发送像素位移. 光标移出或网格关闭时, 剩余的滚动动画随即停止
+
+在 macOS 26 之前, Dock 还负责显示分页启动台 (Launchpad). Mos 只在确认当前获得焦点的网格属于 Dock 文件夹后才启用网格滚动. 启动台及其中的文件夹保留原有的翻页方式
+
+### <SceneIcon app="mirroring" />iPhone 镜像
+
+在 macOS 15 及以上版本, 光标位于 [iPhone 镜像](https://support.apple.com/zh-cn/120421) 窗口的可见部分时, 滚轮可以连续滚动手机上的内容. 其他窗口遮住部分画面时, 遮挡区域的滚轮作用于上层窗口
+
+iPhone 镜像会检查滚动手势的来源. 开启平滑滚动后, Mos 通过就绪的虚拟触控板发送完整的手势序列, 包括开始, 移动和结束三个阶段. 手势结束后, iOS 根据结束时的速度继续滑动
+
+## 第三方应用
+
+### <SceneIcon app="ishot" />iShot 手动长截图
 
 Mos 根据纵向拼接进度识别手动长截图, 再根据选区尺寸和滚动按钮的位置确定范围. 第一格滚动后按钮消失, Mos 继续沿用本次截图的选区
 
@@ -28,28 +37,21 @@ Mos 根据纵向拼接进度识别手动长截图, 再根据选区尺寸和滚�
 - 选区完整落在 Safari 窗口内时, Mos 沿用 Safari 的滚动方向. 选区横跨多个窗口且目标有歧义时, Mos 保留滚轮的原始方向
 - 光标移出选区或截图结束后, 常规滚动设置恢复生效. iShot 自行发出的自动滚动事件沿用常规处理
 
-## Dock 文件夹网格
-
-在 Dock 中以网格方式展开「下载」等文件夹. 光标位于网格内时, Mos 按 Dock 的滚动设置处理平滑和方向. 开启平滑时, Mos 逐帧向网格发送像素位移. 光标移出或网格关闭时, 剩余的滚动动画随即停止
-
-在 macOS 26 之前, Dock 还负责显示分页启动台 (Launchpad). Mos 只在确认当前获得焦点的网格属于 Dock 文件夹后才启用网格滚动. 启动台及其中的文件夹保留原有的翻页方式
-
-## iPhone 镜像
-
-在 macOS 15 及以上版本, 光标位于 [iPhone 镜像](https://support.apple.com/zh-cn/120421) 窗口的可见部分时, 滚轮可以连续滚动手机上的内容. 其他窗口遮住部分画面时, 遮挡区域的滚轮作用于上层窗口
-
-iPhone 镜像会检查滚动手势的来源. 开启平滑滚动后, Mos 通过就绪的虚拟触控板发送完整的手势序列, 包括开始, 移动和结束三个阶段. 手势结束后, iOS 根据结束时的速度继续滑动
-
 ## 独立控制各个场景
 
 四个开关默认开启, Mos 会记住每项选择. 关闭其中一项后, 对应界面沿用常规滚动规则, 其他场景保持各自的设置
 
-以 Dock 文件夹网格为例, 使用 [Mos CLI](/kb/zh/cli/) 可以单独查看或调整这项设置
-
-| 操作 | 命令 |
+| 场景 | 设置键 |
 | --- | --- |
-| 查看当前值 | `mos get scenes.dockGrid` |
-| 关闭网格适配 | `mos set scenes.dockGrid=false` |
-| 重新开启网格适配 | `mos set scenes.dockGrid=true` |
+| [<SceneIcon app="switcher" />Cmd+Tab](#cmdtab-应用切换器) | `scenes.cmdTab` |
+| [<SceneIcon app="dock" />Dock 网格](#dock-文件夹网格) | `scenes.dockGrid` |
+| [<SceneIcon app="mirroring" />iPhone 镜像](#iphone-镜像) | `scenes.iPhoneMirroring` |
+| [<SceneIcon app="ishot" />iShot](#ishot-手动长截图) | `scenes.iShotManual` |
 
-Mos 运行时修改立即生效, 退出后修改在下次启动时生效. 调整其他场景时, 使用页首表格中的对应设置键, 完整命令见 [CLI 参考](/kb/zh/cli/reference/)
+以 Dock 文件夹网格为例, 在 [Mos CLI](/kb/zh/cli/) 中选择对应的命令
+
+- 查看当前值 `mos get scenes.dockGrid`
+- 关闭网格适配 `mos set scenes.dockGrid=false`
+- 重新开启 `mos set scenes.dockGrid=true`
+
+Mos 运行时修改立即生效, 退出后修改在下次启动时生效. 完整命令见 [CLI 参考](/kb/zh/cli/reference/)

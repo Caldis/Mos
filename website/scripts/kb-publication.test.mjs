@@ -41,11 +41,18 @@ test("both locales publish the CLI, related guides and scene switches together",
       assert.doesNotMatch(content, /cli-scenes/);
       const lang = locale === ".zh" ? "zh" : "en";
       const sceneURL = "/kb/" + lang + "/features/scroll-scenes/";
-      assert.equal(JSON.parse(read("features/meta" + locale + ".json")).pages.includes("scroll-scenes"), released);
+      const features = JSON.parse(read("features/meta" + locale + ".json")).pages;
+      const profilesMeta = "features/per-app-profiles/meta" + locale + ".json";
+      assert.ok(features.includes("per-app-profiles"));
+      assert.ok(!features.includes("scroll-scenes"));
+      assert.equal(existsSync(join(dir, profilesMeta)), released);
       for (const slug of ["index", "understanding-mos", "features/per-app-profiles"]) {
         assert.equal(read(slug + locale + ".mdx").includes(sceneURL), released, slug + locale);
       }
       if (released) {
+        const profiles = JSON.parse(read(profilesMeta));
+        assert.equal(profiles.pagesIndex, "../per-app-profiles");
+        assert.ok(profiles.pages.includes("../scroll-scenes"));
         const scenes = read("features/scroll-scenes" + locale + ".mdx");
         for (const key of ["cmdTab", "iShotManual", "dockGrid", "iPhoneMirroring"]) {
           assert.ok(scenes.includes("scenes." + key), key);

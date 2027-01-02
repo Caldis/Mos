@@ -4,7 +4,7 @@
 // 3. lib/kb/cli-schema.json 可解析且含 settings/commands
 //    (快照新鲜度由 MosTests/CLIKnowledgeSyncTests 守卫)
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const websiteDir = join(fileURLToPath(import.meta.url), "..", "..");
@@ -68,10 +68,12 @@ function walk(dir, relative = "") {
       problems.push(`${join(relative, "meta.json")}: invalid JSON (${error.message})`);
     }
     if (meta && Array.isArray(meta.pages)) {
-      for (const page of meta.pages) {
+      for (const page of [meta.pagesIndex, ...meta.pages]) {
         if (typeof page !== "string" || page.startsWith("...") || page.startsWith("[")) continue;
+        // A sidebar child can reference a sibling page and keep its original URL.
+        const target = join(dir, page + ".mdx");
         const resolvable =
-          files.includes(`${page}.mdx`) || dirs.includes(page) || page === "index";
+          (target.startsWith(kbDir + sep) && existsSync(target)) || dirs.includes(page) || page === "index";
         if (!resolvable) {
           problems.push(`${join(relative, "meta.json")}: pages entry "${page}" resolves to nothing`);
         }
