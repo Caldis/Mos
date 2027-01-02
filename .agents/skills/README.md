@@ -71,6 +71,7 @@
 
 触发场景：
 
+- 用户提供 Issue 链接或编号, 开发中检索到相关报告, 或报告者回复后需要重新分诊. 对照远端分类与进度, 主动汇总需要维护者确认的变更
 - 追踪待修、已修待发版（`status: fixed-unreleased`）、Beta 验证中（`status: in-beta`）或待补充信息（`status: needs-info`）的 GitHub Issue。
 - 修复 Issue 时的提交规范（`Ref #N`）、发版前 Changelog 与已修 Issue 对账。
 - 按批次只读扫描与分诊历史积压 Issue。
@@ -79,4 +80,4 @@
 
 - 唯一事实来源为 GitHub 远端与 Git 历史，不在本地维护状态文件。
 - 未发版提交统一使用 `Ref #N`，禁止使用 `Fixes #N` / `Closes #N` 提前关闭 Issue。
-- 批量对 GitHub Issue 执行打标、评论或关闭前必须经用户确认。
+- 修改 GitHub Issue 的 Type, Status, 标签, 评论和开关状态前须经用户确认

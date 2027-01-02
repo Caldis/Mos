@@ -148,6 +148,10 @@ for skill_dir in .agents/skills/*/; do
   skill_name="$(basename "$skill_dir")"
   skill_file=".agents/skills/${skill_name}/SKILL.md"
   require_file "$skill_file"
+  # YAML treats whitespace followed by # as a comment even inside Markdown backticks.
+  if sed -n '1,/^---$/p' "$skill_file" | grep -Eq "^description:[[:space:]]+[^[:space:]\"'|>].*[[:space:]]#"; then
+    fail "$skill_file: quote the description or use a YAML block scalar to preserve # references"
+  fi
   require_contains .agents/INDEX.md "$(printf '%s' "$skill_file" | sed 's/[.[\*^$]/\\&/g')"
   require_contains .agents/skills/README.md "^## ${skill_name}$"
   skill_count=$((skill_count + 1))

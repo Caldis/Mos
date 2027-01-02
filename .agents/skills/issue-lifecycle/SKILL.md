@@ -1,13 +1,36 @@
 ---
 name: issue-lifecycle
-description: Mos 仓库 GitHub Issue 全生命周期管理（Close on Release + 云端零本地状态）：单条新报 Issue 受理诊断、日常修复通过 `Ref #N` 关联并交由 GitHub Actions 自动流转 `status: fixed-unreleased` / `status: in-beta` / 发版关闭、发版前 Changelog 对账与历史积压分批分诊。凡涉及追踪或分析 GitHub Issue、起草社区回复、修复 Issue 的提交规范、发版前核对已修 Issue 清单、或批量扫描/分诊历史积压 Issue 时触发。
+description: >-
+  Mos GitHub Issue 分诊与跟进. 收到 Issue 链接或编号, 排障中检索关联报告, 处理报告者回复,
+  起草社区回复, 着手修复, 核对 Ref #N, 批量分诊或发版对账时使用. 核对 Type, Status 与标签, 提请维护者确认公开变更.
 ---
 
 # Issue Lifecycle
 
 Mos 采用 **Close on Release（发布才关闭）** 策略管理 GitHub Issue，且**不在任何本地机器保留私有状态文件**。唯一事实来源是 GitHub 远端（Issue、Labels、Git commit 历史），换设备只需 `git pull` 即可零配置继续维护。
 
-## 状态模型与标签约定
+## 接手与交付
+
+1. 接手时读取原单及直接相关报告的正文, 全部评论, 点赞数, 当前分类与进度. 回访旧单时核对最近的标签变动和报告者回复. 报告者回复后仍开放的 Issue 重新分诊, 即使工作流已清除 `status: needs-info`
+2. 区分正在处理的主单, 同症状报告与检索误命中. 同一单含多个问题时逐项核对复现和修复范围, 尚有症状待处理时保留开放状态
+3. 主动列出缺少的分类和需要推进的状态, 汇总链接, 依据和拟执行动作, 按维护者确认的范围执行并独立回读. 分类, 进度, 评论和关闭的授权分别生效
+4. 交付前核对本次提交的 `Ref #N`, 远端 `master` 与报告状态. 区分本地实现, 已推送待发版, Beta 验证与正式发布. 汇报已回读的变更和待跟进项
+
+## 分类与进度
+
+| 维度 | 读取位置 | 处理方式 |
+| --- | --- | --- |
+| 问题分类 | GitHub Issue Type | 确认的缺陷用 Bug, 功能请求用 Feature, 独立任务用 Task. 保留现有分类标签 |
+| 处理进度 | GitHub Issue Status | 排队用 Backlog, 已计划用 Todo, 已着手复现或实现的主单用 In progress, 进入评审用 In review. 仅检索到的相似报告保留原进度 |
+| 等待信息和发版 | `status:*` 标签 | 沿用下方工作流. 开放单的 In progress 与 In review 均可跨越本地验证与待发布阶段 |
+
+接手时查阅[处理中](https://github.com/Caldis/Mos/issues?q=is%3Aissue%20is%3Aopen%20category%3Astarted)和[处理中缺陷](https://github.com/Caldis/Mos/issues?q=is%3Aissue%20is%3Aopen%20type%3ABug%20status%3A%22In%20progress%22). 着手处理时主动提请确认主单的 Type 和 Status. 本地提交与 `Ref #N` 仅提供修复关联. 交付时回读原单, 记录仍待验证的范围
+
+接口缺少字段时用 GitHub GraphQL 查询 `issueType`, `status`, `labels` 和 `state`. 按仓库的 `issueTypes` 和 `planningStatuses` 解析目标 ID. 获准后用 `updateIssue` 仅提交获准的 `issueTypeId` 或 `statusId`. 变更进度前比对原单的 `state` 与目标状态的 `category.state`, 写入后直接查询原单. 搜索索引可能稍后更新
+
+[原生状态](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issue-statuses) 处于公开预览, 首次设置后只能切换状态. Done 等终态会关闭 Issue, 开放状态会重开已关闭的 Issue. 关闭与重开沿用现有授权和发版规则. 字段不可用时保留标签并说明限制
+
+## 生命周期标签
 
 仓库使用 3 个 `status:` 前缀标签追踪生命周期，与现有分类标签（`BUG`、`ENHANCEMENT`、`FEATURE`、`SUGGESTION`、`DUPLICATE`）正交共存：
 
@@ -54,18 +77,18 @@ Mos 采用 **Close on Release（发布才关闭）** 策略管理 GitHub Issue�
 
 ---
 
-## 模式 0：单条新报 Issue 受理与诊断
+## 模式 0  单条报告与关联问题
 
-适用于收到单条新 Issue 时做只读排查、打标与回复起草：
+适用于新报问题, 旧单回访与开发中发现的关联报告
 
 1. 读取完整 Issue 正文、点赞数（reactions）与全部评论（含其他用户补充的复现环境、新版实测、workaround，以及维护者是否已先回复，避免语境脱节或重复致谢）。
 2. 结合当前 `master` 源码与 `git log` 核查，严格区分「已证实证据」与「代码推断」；若修复涉及旧用户持久化数据读取、权限、Logi/HID 硬件等高风险领域，在分析报告中显式标注需按 `AGENTS.md` 确认范围。
 3. 给出归档结论与标签建议：
-   - 新确认的 Bug / 需求：保持 Open，只打分类标签（`BUG` / `FEATURE` / `ENHANCEMENT`），不打 `status:*`。
+   - 新确认的缺陷或需求保持 Open, 按上表核对 Type 和 Status, 核对分类标签 (`BUG` / `FEATURE` / `ENHANCEMENT`)
    - 缺少关键复现信息：建议打 `status: needs-info`。
    - 已在 `master` 修掉但未发版：建议补打 `status: fixed-unreleased`。
    - 已在某个已发布版本修掉（有明确 commit + tag 证据）：建议附版本号直接关闭为 `completed`。
-4. 按上方「社区沟通与互动守则」起草 1–3 句回复，待用户确认后再执行任何 GitHub 写操作。
+4. 需要社区回复时按上方「社区沟通与互动守则」起草 1–3 句. 仅需更新分类或进度时列清字段及变更范围, 待用户确认后执行
 
 ## 模式 1：日常修复与发版对账
 
@@ -106,4 +129,4 @@ gh issue list --repo Caldis/Mos --state open --label "status: needs-info" --limi
 
 - 不在本地写入任何 Issue 台账或缓存文件；每次均实时读取 GitHub 状态。
 - 只有具备明确 commit 与已发布版本证据的 Issue 才可直接关闭为 `completed`；未验证推断一律走 `status: needs-info` 复验。
-- 所有由 Agent 执行的打标、评论、关闭均为对外可见操作，必须先经用户确认后再执行。
+- Agent 修改 Type, Status, 标签, 评论和开关状态均属于对外操作, 按用户明确确认的范围执行

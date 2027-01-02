@@ -83,7 +83,7 @@ scripts/qa/check-hil-bench.sh --auto
 - 用户可见的行为变更、CLI registry 变更与发版，必须按 `knowledge-sync` skill（`.agents/skills/knowledge-sync/SKILL.md`）同步官网知识库（en+zh）；`MosTests/CLIKnowledgeSyncTests` 与 `website` 的 `npm run check:kb` 是守门。
 - 准备发布、更新 appcast、签名/notarization 或创建 GitHub release draft 时，必须使用 `release-preparation` skill，不要自行拼接发布流程。正式发布流程（Team `N7Z52F27XK`、Developer ID 云端签名、`com.apple.developer.hid.virtual.device`、Sparkle appcast 签名及 `Caldis/Mos` GitHub Release）仅限项目维护者（`@Caldis`）；外部贡献者或普通 clone 用户仅需默认 `Debug` 构建，无需也不可执行发布流程，受限能力缺失时按 `Config/MosDebug.xcconfig` 自动降级。
 - 处理社区 PR（评估/审查/合并/关闭/批量扫描）与发版后回访 issue 时，必须使用 `community-pr-loop` skill（`.agents/skills/community-pr-loop/SKILL.md`），不要自行拼接处理流程。
-- 追踪待修/待发版/Beta 验证中的 GitHub Issue、发版前核对已修 Issue 清单、或批量分诊历史积压 Issue 时，必须使用 `issue-lifecycle` skill（`.agents/skills/issue-lifecycle/SKILL.md`），不在本地留存任何状态文件。
+- 收到 GitHub Issue 链接或编号, 排障中查到相关报告, 跟进报告者回复, 追踪修复, 分诊积压或发版对账时, 必须使用 `issue-lifecycle` skill (`.agents/skills/issue-lifecycle/SKILL.md`). 开始处理和交付前分别核对分类与进度, 主动汇总待确认的 GitHub 操作. Issue 状态仅保存在 GitHub 远端
 
 - 最终汇报只列出已执行的相关验证、与本次改动直接相关但无法执行的验证，以及真实剩余风险。
 - 当用户要求「可视化」改动内容、架构变更、事件流水线调整或性能优化（特别是用于宏观验收而非逐行审代码）时：禁止退化成“结构化文字卡片 / 列表套壳”；必须以一秒可读懂的图形和动态表达为主体——优先使用交互式图表、SVG/Canvas 动画线框图（如事件包沿流水线流动、旧链卡死节点与新链自愈分流对比、热路径开销/时序可视化对比），文字仅作简短标签与注脚，并在图面直接高亮改动边界、薄弱环节与核心取舍，便于维护者从宏观层面快速发现潜在问题。
