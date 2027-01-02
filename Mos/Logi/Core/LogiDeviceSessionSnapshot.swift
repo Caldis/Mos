@@ -4,6 +4,8 @@ import Foundation
 /// Read-only snapshot of LogiDeviceSession state for external consumers
 /// (debug panel, self-test wizard). Captures values at construction time.
 struct LogiDeviceSessionSnapshot {
+    let sessionID: UUID
+    let activeDeviceIndex: UInt8
     let connectionMode: LogiDeviceSession.ConnectionMode
     let deviceInfo: InputDevice
     let isHIDPPCandidate: Bool
@@ -18,6 +20,8 @@ struct LogiDeviceSessionSnapshot {
     let knownFeatureIDs: Set<UInt16>
 
     init(session: LogiDeviceSession) {
+        self.sessionID = session.sessionID
+        self.activeDeviceIndex = session.debugDeviceIndex
         self.connectionMode = session.connectionMode
         self.deviceInfo = session.deviceInfo
         self.isHIDPPCandidate = session.isHIDPPCandidate

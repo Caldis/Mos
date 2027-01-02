@@ -534,19 +534,15 @@ def test_closed_loop_ble_hidpp_with_live_progress(
             raise
 
 
-def test_dual_device_screen_and_headless_coexistence(request, observer_bin: Path):
-    """When both a screened board and a headless+LED board are attached, prove simultaneous macOS coexistence."""
+def test_multi_device_coexistence(request, observer_bin: Path):
+    """When >= 2 ESP32 bench boards are attached (any mix of screened/headless, USB/BLE), prove simultaneous macOS coexistence."""
     explicit = request.config.getoption("--harness-port", default=None)
     targets = _discover_targets(explicit_port=explicit)
     if len(targets) < 2:
         pytest.skip(f"Requires >= 2 simultaneous ESP32 bench devices (detected {len(targets)})")
 
-    screened = [t for t in targets if t.has_display]
-    headless_led = [t for t in targets if (not t.has_display) and t.has_led]
-    assert screened, f"Expected at least one screened board among {[t.name for t in targets]}"
-    assert headless_led, f"Expected at least one headless+LED board among {[t.name for t in targets]}"
-
-    # Prove macOS enumerates BOTH boards simultaneously (dual-USB or USB + bonded BLE) with distinct MACs
+    # Prove macOS enumerates ALL attached boards simultaneously (dual-USB, dual-BLE, or USB + bonded BLE)
+    # with distinct factory MACs and expected physical transports. Screens remain strictly optional.
     pid_by_profile = {
         "usb_mouse": ("0x303A", "0x4004"),
         "usb_bolt": ("0x046D", "0xBEE2"),

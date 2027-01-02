@@ -84,7 +84,7 @@ class LogiDeviceIntegrationBase: XCTestCase {
 
     // MARK: - Real hardware session helpers
 
-    private static var targetProductIDFilter: UInt16? {
+    static var targetProductIDFilter: UInt16? {
         let env = ProcessInfo.processInfo.environment
         guard let raw = (env["MOS_LOGI_TEST_PID"] ?? env["TEST_RUNNER_MOS_LOGI_TEST_PID"])?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty else {
@@ -364,10 +364,13 @@ final class LogiCenterDeviceIntegrationTests: LogiDeviceIntegrationBase {
         let mosCode = LogiCIDDirectory.toMosCode(cid)
         let cidName = LogiCIDDirectory.name(forCID: cid)
 
-        let diagnosis = LogiCenter.shared.buttonCaptureDiagnosis(forMosCode: mosCode)
+        let diagnosis = LogiCenter.shared.buttonCaptureDiagnosis(
+            forMosCode: mosCode,
+            runtimeDeviceID: .hidPP(sessionID: initial.sessionID, slot: initial.activeDeviceIndex)
+        )
         XCTAssertTrue(
             diagnosis.usesNativeEvents,
-            "BLE standard button \(cidName) must diagnose usesNativeEvents=true"
+            "BLE standard button \(cidName) must diagnose usesNativeEvents=true even when a USB receiver is co-attached"
         )
 
         LogiCenter.shared.setUsage(source: .buttonBinding, codes: [mosCode])
@@ -599,5 +602,157 @@ final class LogiCenterDeviceIntegrationTests: LogiDeviceIntegrationBase {
         XCTAssertFalse(readReportingBit0(snapshot: cleared, cid: controlA.cid), "\(nameA) must stay clear (bit0=0)")
         XCTAssertFalse(readReportingBit0(snapshot: cleared, cid: controlB.cid), "\(nameB) must be undiverted (bit0=0)")
         print("[LogiDeviceTest] Multi-control differential divert PASSED: [\(nameA), \(nameB)] (1,1) -> (0,1) -> (0,0)")
+    }
+
+    /// 8. Multi-device real hardware coexistence verification (requires >= 2 simultaneous Logi HID++ mice,
+    ///    such as USB Bolt + BLE direct). Proves cross-transport policy isolation (USB standard button diverts
+    ///    while BLE standard button stays bit0=0), targeted per-session diagnosis, simultaneous multi-device
+    ///    recording mode round-trip, and full hardware restore across every device on stop().
+    func test08_multiDeviceConcurrentPolicyRecordingAndStopRestore() throws {
+        _ = try waitForReadyHIDPPSession(forceRestart: true)
+        // Allow secondary HID++ devices (e.g. BLE alongside fast USB Bolt) to finish initial reporting queries.
+        let settleDeadline = Date(timeIntervalSinceNow: 10.0)
+        while readyHIDPPSnapshots().count < 2 && Date() < settleDeadline {
+            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        }
+
+        let initialReady = readyHIDPPSnapshots()
+        try XCTSkipUnless(
+            initialReady.count >= 2,
+            "Requires >= 2 simultaneous ready Logi HID++ devices (detected \(initialReady.count))"
+        )
+
+        let sessionIDs = Set(initialReady.map(\.sessionID))
+        XCTAssertEqual(sessionIDs.count, initialReady.count, "Every connected Logi session must have a distinct sessionID")
+
+        // Prefer verifying cross-transport USB Receiver + BLE Direct when both are attached.
+        let usbReceiver = initialReady.first(where: { $0.connectionMode == .receiver })
+        let bleDirect = initialReady.first(where: { $0.connectionMode == .bleDirect })
+
+        if let usb = usbReceiver, let ble = bleDirect,
+           LogiButtonDeliveryPolicy.default.standardMouseButtonsUseNativeEvents {
+            let sharedStandardCID: UInt16? = [0x0053, 0x0056, 0x0052].first { cid in
+                let usbOK = usb.discoveredControls.contains(where: { $0.cid == cid && $0.isDivertable && ($0.reportingFlags & 0x01) == 0 })
+                let bleOK = ble.discoveredControls.contains(where: { $0.cid == cid && $0.isDivertable && ($0.reportingFlags & 0x01) == 0 })
+                return usbOK && bleOK
+            }
+            if let stdCID = sharedStandardCID {
+                let stdMosCode = LogiCIDDirectory.toMosCode(stdCID)
+                let usbDiag = LogiCenter.shared.buttonCaptureDiagnosis(
+                    forMosCode: stdMosCode,
+                    runtimeDeviceID: .hidPP(sessionID: usb.sessionID, slot: usb.activeDeviceIndex)
+                )
+                let bleDiag = LogiCenter.shared.buttonCaptureDiagnosis(
+                    forMosCode: stdMosCode,
+                    runtimeDeviceID: .hidPP(sessionID: ble.sessionID, slot: ble.activeDeviceIndex)
+                )
+                XCTAssertFalse(usbDiag.usesNativeEvents, "USB receiver standard button must diagnose usesNativeEvents=false")
+                XCTAssertTrue(bleDiag.usesNativeEvents, "BLE direct standard button must diagnose usesNativeEvents=true while USB receiver is co-attached")
+
+                // Bind the shared standard button -> USB hardware bit0 MUST flip to 1 while BLE stays bit0 == 0!
+                LogiCenter.shared.setUsage(source: .buttonBinding, codes: [stdMosCode])
+                drainMainQueue()
+                pumpMainRunLoop(for: 0.45)
+                _ = try refreshReportingAndWait()
+                let afterBind = readyHIDPPSnapshots()
+                if let usbAfter = afterBind.first(where: { $0.sessionID == usb.sessionID }),
+                   let bleAfter = afterBind.first(where: { $0.sessionID == ble.sessionID }) {
+                    XCTAssertTrue(
+                        readReportingBit0(snapshot: usbAfter, cid: stdCID),
+                        "USB receiver must divert bound standard button CID 0x\(String(format: "%04X", stdCID))"
+                    )
+                    XCTAssertFalse(
+                        readReportingBit0(snapshot: bleAfter, cid: stdCID),
+                        "BLE direct mouse must keep standard button CID 0x\(String(format: "%04X", stdCID)) native (bit0=0)"
+                    )
+                }
+                LogiCenter.shared.setUsage(source: .buttonBinding, codes: [])
+                drainMainQueue()
+                pumpMainRunLoop(for: 0.45)
+            }
+        }
+
+        // Simultaneous recording mode round-trip across ALL ready devices.
+        let trackedControlsBySession: [(sessionID: UUID, cid: UInt16)] = initialReady.compactMap { snap in
+            guard let ctrl = selectSafeDivertableControl(in: snap) else { return nil }
+            return (snap.sessionID, ctrl.cid)
+        }
+        try XCTSkipUnless(trackedControlsBySession.count >= 2, "Need >= 2 devices with clean non-primary HID++ controls")
+
+        defer {
+            if LogiCenter.shared.isRecording {
+                LogiCenter.shared.endKeyRecording()
+                drainMainQueue()
+                pumpMainRunLoop(for: 0.4)
+            }
+        }
+
+        LogiCenter.shared.beginKeyRecording(includingPrimaryButtons: false)
+        drainMainQueue()
+        pumpMainRunLoop(for: 0.5)
+        _ = try refreshReportingAndWait()
+        let duringRec = readyHIDPPSnapshots()
+        for item in trackedControlsBySession {
+            guard let snap = duringRec.first(where: { $0.sessionID == item.sessionID }) else {
+                XCTFail("Missing ready session \(item.sessionID) during multi-device recording")
+                continue
+            }
+            XCTAssertTrue(
+                readReportingBit0(snapshot: snap, cid: item.cid),
+                "Device \(snap.deviceInfo.name) must divert CID 0x\(String(format: "%04X", item.cid)) during recording"
+            )
+        }
+
+        LogiCenter.shared.endKeyRecording()
+        drainMainQueue()
+        pumpMainRunLoop(for: 0.5)
+        _ = try refreshReportingAndWait()
+        let afterRec = readyHIDPPSnapshots()
+        for item in trackedControlsBySession {
+            guard let snap = afterRec.first(where: { $0.sessionID == item.sessionID }) else { continue }
+            XCTAssertFalse(
+                readReportingBit0(snapshot: snap, cid: item.cid),
+                "Device \(snap.deviceInfo.name) must restore CID 0x\(String(format: "%04X", item.cid)) to bit0=0 after endKeyRecording()"
+            )
+        }
+
+        // Multi-device stop() hardware restore: divert on ALL devices, call stop(), restart, verify ALL hardware bit0==0.
+        let mosCodes = Set(trackedControlsBySession.map { LogiCIDDirectory.toMosCode($0.cid) })
+        LogiCenter.shared.setUsage(source: .buttonBinding, codes: mosCodes)
+        drainMainQueue()
+        pumpMainRunLoop(for: 0.5)
+        _ = try refreshReportingAndWait()
+        let beforeStop = readyHIDPPSnapshots()
+        for item in trackedControlsBySession {
+            if let snap = beforeStop.first(where: { $0.sessionID == item.sessionID }) {
+                XCTAssertTrue(
+                    readReportingBit0(snapshot: snap, cid: item.cid),
+                    "Precondition: \(snap.deviceInfo.name) must be diverted before stop()"
+                )
+            }
+        }
+
+        LogiCenter.shared.stop()
+        clearAllRegistryUsages()
+        drainMainQueue()
+        pumpMainRunLoop(for: 0.5)
+
+        _ = try waitForReadyHIDPPSession(forceRestart: false)
+        let restartDeadline = Date(timeIntervalSinceNow: 10.0)
+        while readyHIDPPSnapshots().count < initialReady.count && Date() < restartDeadline {
+            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        }
+        let afterRestart = readyHIDPPSnapshots()
+        XCTAssertGreaterThanOrEqual(afterRestart.count, 2, "All multi-device sessions must come back after stop() + start()")
+        for snap in afterRestart {
+            if let matchedOrig = initialReady.first(where: { $0.deviceInfo.productId == snap.deviceInfo.productId && $0.connectionMode == snap.connectionMode }),
+               let item = trackedControlsBySession.first(where: { $0.sessionID == matchedOrig.sessionID }) {
+                XCTAssertFalse(
+                    readReportingBit0(snapshot: snap, cid: item.cid),
+                    "Device \(snap.deviceInfo.name) must have hardware bit0=0 after multi-device stop()"
+                )
+            }
+        }
+        print("[LogiDeviceTest] Multi-device coexistence, cross-transport isolation, recording & stop() restore PASSED across \(afterRestart.count) physical devices")
     }
 }

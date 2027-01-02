@@ -73,8 +73,9 @@ esp-harness verify
 # List all live connected bench devices
 esp-harness mos-bench devices --json
 
-# Real macOS IOHIDManager + dual ESP32-S3 closed-loop E2E test (desktop-safe)
+# Real macOS IOHIDManager + single/multi ESP32-S3 closed-loop E2E tests (desktop-safe)
 pytest -v tests/test_closed_loop_macos.py
+pytest -v tests/test_multi_device_macos.py   # auto-enabled by check-hil-bench.sh when >= 2 boards are attached
 
 # Capture & inspect live status display PNG on screened board (Framework Rule 8)
 esp-harness fb-capture --out .harness/device_screen.png --size 180

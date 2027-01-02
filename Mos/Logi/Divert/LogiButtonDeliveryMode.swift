@@ -18,6 +18,7 @@ struct LogiOwnershipKey: Hashable {
     let transport: LogiTransportIdentity
     let slot: UInt8
     let cid: UInt16
+    let sessionID: UUID?
 
     init(
         vendorId: UInt16,
@@ -25,7 +26,8 @@ struct LogiOwnershipKey: Hashable {
         name: String,
         transport: LogiTransportIdentity,
         slot: UInt8 = 0,
-        cid: UInt16
+        cid: UInt16,
+        sessionID: UUID? = nil
     ) {
         self.vendorId = vendorId
         self.productId = productId
@@ -33,6 +35,7 @@ struct LogiOwnershipKey: Hashable {
         self.transport = transport
         self.slot = slot
         self.cid = cid
+        self.sessionID = sessionID
     }
 }
 
@@ -181,6 +184,17 @@ final class LogiButtonDeliveryModeStore {
     func removeModes(forDeviceNamed name: String, productId: UInt16) {
         modes = modes.filter { $0.key.name != name || $0.key.productId != productId }
         clearWindows = clearWindows.filter { $0.key.name != name || $0.key.productId != productId }
+    }
+
+    func removeModes(forSessionID sessionID: UUID, fallbackName name: String, fallbackProductId productId: UInt16) {
+        let shouldRemove: (LogiOwnershipKey) -> Bool = { key in
+            if let keySessionID = key.sessionID {
+                return keySessionID == sessionID
+            }
+            return key.name == name && key.productId == productId
+        }
+        modes = modes.filter { !shouldRemove($0.key) }
+        clearWindows = clearWindows.filter { !shouldRemove($0.key) }
     }
 }
 

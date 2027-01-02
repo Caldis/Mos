@@ -266,24 +266,30 @@ if mode == "handshake" {
     _ = obs.sendLogi(setDpi1000)
     obs.pump(stepWait)
 
-    // 5. Divert Back (0x0053) + SmartShift (0x00C4) ON -> then OFF if mode == handshake
-    let divOnBack: [UInt8] = [0x11, devIdx, 0x0A, 0x31, 0x00, 0x53, 0x03] + Array(repeating: 0, count: 13)
-    let divOnSS: [UInt8]   = [0x11, devIdx, 0x0A, 0x31, 0x00, 0xC4, 0x03] + Array(repeating: 0, count: 13)
+    // 5. Divert Back (0x0053) + SmartShift (0x00C4) ON -> verify ACKs -> restore OFF so board stays clean
+    let divOnBack: [UInt8]  = [0x11, devIdx, 0x0A, 0x31, 0x00, 0x53, 0x03] + Array(repeating: 0, count: 13)
+    let divOnSS: [UInt8]    = [0x11, devIdx, 0x0A, 0x31, 0x00, 0xC4, 0x03] + Array(repeating: 0, count: 13)
+    let divOffBack: [UInt8] = [0x11, devIdx, 0x0A, 0x31, 0x00, 0x53, 0x02] + Array(repeating: 0, count: 13)
+    let divOffSS: [UInt8]   = [0x11, devIdx, 0x0A, 0x31, 0x00, 0xC4, 0x02] + Array(repeating: 0, count: 13)
     _ = obs.sendLogi(divOnBack)
     obs.pump(stepWait)
     _ = obs.sendLogi(divOnSS)
     obs.pump(stepWait)
+    let capturedReplies = obs.logiReports
+    _ = obs.sendLogi(divOffBack)
+    _ = obs.sendLogi(divOffSS)
+    obs.pump(stepWait)
 
-    let hexReplies = obs.logiReports.map { $0.map { String(format: "%02X", $0) }.joined(separator: " ") }
+    let hexReplies = capturedReplies.map { $0.map { String(format: "%02X", $0) }.joined(separator: " ") }
     let transports = Array(Set(obs.devices.map(\.transport))).sorted()
     emitJSON([
-        "ok": rcPing == kIOReturnSuccess && obs.logiReports.count >= 6,
+        "ok": rcPing == kIOReturnSuccess && capturedReplies.count >= 6,
         "rcPing": Int(rcPing),
         "transports": transports,
-        "replyCount": obs.logiReports.count,
+        "replyCount": capturedReplies.count,
         "replies": hexReplies,
     ])
-    exit(obs.logiReports.count >= 6 ? 0 : 3)
+    exit(capturedReplies.count >= 6 ? 0 : 3)
 }
 
 if mode == "watch" {
@@ -314,11 +320,21 @@ if mode == "watch" {
     FileHandle.standardError.write(Data("OBSERVER_READY\n".utf8))
     obs.pump(duration)
 
+    let capturedMouse = obs.mouseReports
+    let capturedLogi = obs.logiReports
+    if pre == "divert-on" {
+        let off1: [UInt8] = [0x11, devIdx, 0x0A, 0x31, 0x00, 0x53, 0x02] + Array(repeating: 0, count: 13)
+        let off2: [UInt8] = [0x11, devIdx, 0x0A, 0x31, 0x00, 0xC4, 0x02] + Array(repeating: 0, count: 13)
+        _ = obs.sendLogi(off1)
+        _ = obs.sendLogi(off2)
+        obs.pump(0.15)
+    }
+
     emitJSON([
         "ok": true,
         "transports": Array(Set(obs.devices.map(\.transport))).sorted(),
-        "mouseReports": obs.mouseReports.map { $0.map { Int($0) } },
-        "logiReports": obs.logiReports.map { $0.map { String(format: "%02X", $0) }.joined(separator: " ") },
+        "mouseReports": capturedMouse.map { $0.map { Int($0) } },
+        "logiReports": capturedLogi.map { $0.map { String(format: "%02X", $0) }.joined(separator: " ") },
     ])
     exit(0)
 }

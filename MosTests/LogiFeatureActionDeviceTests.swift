@@ -7,9 +7,9 @@ import XCTest
 /// adjacent step took effect, then cycles back and asserts exact restoration.
 final class LogiFeatureActionDeviceTests: LogiDeviceIntegrationBase {
 
-    private func probeHardwareDPI(timeout: TimeInterval = 8.0) -> LogiDeviceSession.DebugDPIProbeResult? {
+    private func probeHardwareDPI(productIDFilter: UInt16? = nil, timeout: TimeInterval = 8.0) -> LogiDeviceSession.DebugDPIProbeResult? {
         var result: LogiDeviceSession.DebugDPIProbeResult?
-        LogiCenter.shared.probePrimaryDPIStateForTests(timeout: timeout) { probed in
+        LogiCenter.shared.probePrimaryDPIStateForTests(productIDFilter: productIDFilter, timeout: timeout) { probed in
             result = probed
         }
         let deadline = Date(timeIntervalSinceNow: timeout + 1.0)
@@ -20,9 +20,9 @@ final class LogiFeatureActionDeviceTests: LogiDeviceIntegrationBase {
     }
 
     @discardableResult
-    private func forceRestoreHardwareDPI(_ dpi: UInt16, timeout: TimeInterval = 6.0) -> Bool {
+    private func forceRestoreHardwareDPI(_ dpi: UInt16, productIDFilter: UInt16? = nil, timeout: TimeInterval = 6.0) -> Bool {
         var done: Bool?
-        LogiCenter.shared.setPrimaryDPIForTests(dpi, timeout: timeout) { ok in
+        LogiCenter.shared.setPrimaryDPIForTests(dpi, productIDFilter: productIDFilter, timeout: timeout) { ok in
             done = ok
         }
         let deadline = Date(timeIntervalSinceNow: timeout + 1.0)
@@ -34,8 +34,10 @@ final class LogiFeatureActionDeviceTests: LogiDeviceIntegrationBase {
 
     func testDPICycleHardwareReadBackAndExactRestore() throws {
         _ = try waitForReadyHIDPPSession(forceRestart: true)
+        let pidFilter = Self.targetProductIDFilter
+        let targetSessionID = LogiCenter.shared.primarySessionIDForTests(productIDFilter: pidFilter)
 
-        guard let initial = probeHardwareDPI(timeout: 8.0) else {
+        guard let initial = probeHardwareDPI(productIDFilter: pidFilter, timeout: 8.0) else {
             XCTFail("DPI probe timed out before receiving a response")
             return
         }
@@ -72,16 +74,20 @@ final class LogiFeatureActionDeviceTests: LogiDeviceIntegrationBase {
         var lastConfirmedDPI = initial.currentDPI
         defer {
             if lastConfirmedDPI != initial.currentDPI {
-                let ok = forceRestoreHardwareDPI(initial.currentDPI)
+                let ok = forceRestoreHardwareDPI(initial.currentDPI, productIDFilter: pidFilter)
                 print("[LogiDeviceTest] Safety DPI restore to \(initial.currentDPI): \(ok ? "OK" : "FAILED")")
             }
         }
 
         // 1. Execute production executeDPICycle in firstDirection (pump main RunLoop; NEVER Thread.sleep!)
-        LogiCenter.shared.executeDPICycle(direction: firstDirection)
+        if let pidFilter {
+            LogiCenter.shared.executeDPICycleForTests(direction: firstDirection, productIDFilter: pidFilter)
+        } else {
+            LogiCenter.shared.executeDPICycle(direction: firstDirection)
+        }
         pumpMainRunLoop(for: 0.5)
 
-        guard let afterStep = probeHardwareDPI(timeout: 8.0) else {
+        guard let afterStep = probeHardwareDPI(productIDFilter: pidFilter, timeout: 8.0) else {
             XCTFail("DPI read-back after executeDPICycle(\(firstDirection)) timed out")
             return
         }
@@ -91,19 +97,24 @@ final class LogiFeatureActionDeviceTests: LogiDeviceIntegrationBase {
             expectedSteppedDPI,
             "Hardware DPI register must advance from \(initial.currentDPI) to \(expectedSteppedDPI) after executeDPICycle(\(firstDirection))"
         )
-        if let snap = firstReadyHIDPPSnapshot() {
+        if let targetSessionID,
+           let snap = readyHIDPPSnapshots().first(where: { $0.sessionID == targetSessionID }) {
             XCTAssertEqual(
                 snap.currentDPI,
                 expectedSteppedDPI,
-                "LogiDeviceSessionSnapshot.currentDPI must stay synced with hardware DPI"
+                "LogiDeviceSessionSnapshot.currentDPI must stay synced with hardware DPI on the targeted session"
             )
         }
 
         // 2. Execute production executeDPICycle in restoreDirection and confirm exact restore.
-        LogiCenter.shared.executeDPICycle(direction: restoreDirection)
+        if let pidFilter {
+            LogiCenter.shared.executeDPICycleForTests(direction: restoreDirection, productIDFilter: pidFilter)
+        } else {
+            LogiCenter.shared.executeDPICycle(direction: restoreDirection)
+        }
         pumpMainRunLoop(for: 0.5)
 
-        guard let afterRestore = probeHardwareDPI(timeout: 8.0) else {
+        guard let afterRestore = probeHardwareDPI(productIDFilter: pidFilter, timeout: 8.0) else {
             XCTFail("DPI read-back after executeDPICycle(\(restoreDirection)) timed out")
             return
         }
@@ -116,9 +127,9 @@ final class LogiFeatureActionDeviceTests: LogiDeviceIntegrationBase {
         print("[LogiDeviceTest] Hardware DPI round-trip PASSED: \(initial.currentDPI) -> \(afterStep.currentDPI) -> \(afterRestore.currentDPI)")
     }
 
-    private func probeHardwareSmartShift(timeout: TimeInterval = 8.0) -> LogiDeviceSession.DebugSmartShiftProbeResult? {
+    private func probeHardwareSmartShift(productIDFilter: UInt16? = nil, timeout: TimeInterval = 8.0) -> LogiDeviceSession.DebugSmartShiftProbeResult? {
         var result: LogiDeviceSession.DebugSmartShiftProbeResult?
-        LogiCenter.shared.probePrimarySmartShiftModeForTests(timeout: timeout) { probed in
+        LogiCenter.shared.probePrimarySmartShiftModeForTests(productIDFilter: productIDFilter, timeout: timeout) { probed in
             result = probed
         }
         let deadline = Date(timeIntervalSinceNow: timeout + 1.0)
@@ -129,9 +140,9 @@ final class LogiFeatureActionDeviceTests: LogiDeviceIntegrationBase {
     }
 
     @discardableResult
-    private func forceRestoreHardwareSmartShift(_ mode: UInt8, timeout: TimeInterval = 6.0) -> Bool {
+    private func forceRestoreHardwareSmartShift(_ mode: UInt8, productIDFilter: UInt16? = nil, timeout: TimeInterval = 6.0) -> Bool {
         var done: Bool?
-        LogiCenter.shared.setPrimarySmartShiftModeForTests(mode, timeout: timeout) { ok in
+        LogiCenter.shared.setPrimarySmartShiftModeForTests(mode, productIDFilter: productIDFilter, timeout: timeout) { ok in
             done = ok
         }
         let deadline = Date(timeIntervalSinceNow: timeout + 1.0)
@@ -143,8 +154,9 @@ final class LogiFeatureActionDeviceTests: LogiDeviceIntegrationBase {
 
     func testSmartShiftToggleHardwareReadBackAndExactRestore() throws {
         _ = try waitForReadyHIDPPSession(forceRestart: true)
+        let pidFilter = Self.targetProductIDFilter
 
-        guard let initial = probeHardwareSmartShift(timeout: 8.0) else {
+        guard let initial = probeHardwareSmartShift(productIDFilter: pidFilter, timeout: 8.0) else {
             XCTFail("SmartShift probe timed out before receiving a response")
             return
         }
@@ -158,16 +170,20 @@ final class LogiFeatureActionDeviceTests: LogiDeviceIntegrationBase {
         var lastConfirmedMode = initial.mode
         defer {
             if lastConfirmedMode != initial.mode {
-                let ok = forceRestoreHardwareSmartShift(initial.mode)
+                let ok = forceRestoreHardwareSmartShift(initial.mode, productIDFilter: pidFilter)
                 print("[LogiDeviceTest] Safety SmartShift restore to mode=\(initial.mode): \(ok ? "OK" : "FAILED")")
             }
         }
 
         // 1. Toggle SmartShift via production facade and read back hardware register
-        LogiCenter.shared.executeSmartShiftToggle()
+        if let pidFilter {
+            LogiCenter.shared.executeSmartShiftToggleForTests(productIDFilter: pidFilter)
+        } else {
+            LogiCenter.shared.executeSmartShiftToggle()
+        }
         pumpMainRunLoop(for: 0.5)
 
-        guard let afterToggle = probeHardwareSmartShift(timeout: 8.0) else {
+        guard let afterToggle = probeHardwareSmartShift(productIDFilter: pidFilter, timeout: 8.0) else {
             XCTFail("SmartShift read-back after first executeSmartShiftToggle() timed out")
             return
         }
@@ -179,10 +195,14 @@ final class LogiFeatureActionDeviceTests: LogiDeviceIntegrationBase {
         )
 
         // 2. Toggle back and verify exact restore
-        LogiCenter.shared.executeSmartShiftToggle()
+        if let pidFilter {
+            LogiCenter.shared.executeSmartShiftToggleForTests(productIDFilter: pidFilter)
+        } else {
+            LogiCenter.shared.executeSmartShiftToggle()
+        }
         pumpMainRunLoop(for: 0.5)
 
-        guard let afterRestore = probeHardwareSmartShift(timeout: 8.0) else {
+        guard let afterRestore = probeHardwareSmartShift(productIDFilter: pidFilter, timeout: 8.0) else {
             XCTFail("SmartShift read-back after second executeSmartShiftToggle() timed out")
             return
         }

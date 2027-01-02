@@ -71,8 +71,16 @@ final class LogiCenter {
     }
 
     // MARK: - Conflict
-    func buttonCaptureDiagnosis(forMosCode code: UInt16) -> LogiButtonCaptureDiagnosis {
-        return manager.buttonCaptureDiagnosis(forMosCode: code)
+    func buttonCaptureDiagnosis(
+        forMosCode code: UInt16,
+        runtimeDeviceID: RuntimeDeviceID? = nil,
+        deviceFilter: DeviceFilter? = nil
+    ) -> LogiButtonCaptureDiagnosis {
+        return manager.buttonCaptureDiagnosis(
+            forMosCode: code,
+            runtimeDeviceID: runtimeDeviceID,
+            deviceFilter: deviceFilter
+        )
     }
     func conflictStatus(forMosCode code: UInt16) -> ConflictStatus {
         return manager.conflictStatus(forMosCode: code)
@@ -115,34 +123,50 @@ final class LogiCenter {
         manager.refreshReportingStatesNowForTests()
     }
 
+    internal func primarySessionIDForTests(productIDFilter: UInt16? = nil) -> UUID? {
+        return manager.primarySessionIDForTests(productIDFilter: productIDFilter)
+    }
+
+    internal func executeSmartShiftToggleForTests(productIDFilter: UInt16? = nil) {
+        manager.executeSmartShiftToggleForTests(productIDFilter: productIDFilter)
+    }
+
+    internal func executeDPICycleForTests(direction: Direction, productIDFilter: UInt16? = nil) {
+        manager.executeDPICycleForTests(direction: direction, productIDFilter: productIDFilter)
+    }
+
     internal func probePrimaryDPIStateForTests(
+        productIDFilter: UInt16? = nil,
         timeout: TimeInterval = 5.0,
         completion: @escaping (LogiDeviceSession.DebugDPIProbeResult) -> Void
     ) {
-        manager.probePrimaryDPIStateForTests(timeout: timeout, completion: completion)
+        manager.probePrimaryDPIStateForTests(productIDFilter: productIDFilter, timeout: timeout, completion: completion)
     }
 
     internal func setPrimaryDPIForTests(
         _ dpi: UInt16,
+        productIDFilter: UInt16? = nil,
         timeout: TimeInterval = 5.0,
         completion: @escaping (Bool) -> Void
     ) {
-        manager.setPrimaryDPIForTests(dpi, timeout: timeout, completion: completion)
+        manager.setPrimaryDPIForTests(dpi, productIDFilter: productIDFilter, timeout: timeout, completion: completion)
     }
 
     internal func probePrimarySmartShiftModeForTests(
+        productIDFilter: UInt16? = nil,
         timeout: TimeInterval = 5.0,
         completion: @escaping (LogiDeviceSession.DebugSmartShiftProbeResult) -> Void
     ) {
-        manager.probePrimarySmartShiftModeForTests(timeout: timeout, completion: completion)
+        manager.probePrimarySmartShiftModeForTests(productIDFilter: productIDFilter, timeout: timeout, completion: completion)
     }
 
     internal func setPrimarySmartShiftModeForTests(
         _ mode: UInt8,
+        productIDFilter: UInt16? = nil,
         timeout: TimeInterval = 5.0,
         completion: @escaping (Bool) -> Void
     ) {
-        manager.setPrimarySmartShiftModeForTests(mode, timeout: timeout, completion: completion)
+        manager.setPrimarySmartShiftModeForTests(mode, productIDFilter: productIDFilter, timeout: timeout, completion: completion)
     }
     #endif
 

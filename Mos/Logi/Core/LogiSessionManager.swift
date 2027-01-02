@@ -30,6 +30,7 @@ internal class LogiSessionManager {
     private var sessions: [IOHIDDevice: LogiDeviceSession] = [:]
     private(set) var isActive = false
     private let deliveryModes = LogiButtonDeliveryModeStore()
+    private var lastInteractedSessionID: UUID?
 
     #if DEBUG
     internal struct TestingHIDManagerOps {
@@ -39,7 +40,31 @@ internal class LogiSessionManager {
     }
     internal var testingHIDManagerOps: TestingHIDManagerOps?
     internal var hasHIDManagerForTests: Bool { hidManager != nil }
+    private var testingSessionsForTests: [LogiDeviceSession] = []
+
+    internal func attachSessionForTests(_ session: LogiDeviceSession) {
+        testingSessionsForTests.append(session)
+    }
+
+    internal func disconnectSessionForTests(_ session: LogiDeviceSession) {
+        guard let idx = testingSessionsForTests.firstIndex(where: { $0 === session }) else { return }
+        testingSessionsForTests.remove(at: idx)
+        handleSessionRemoved(session)
+    }
     #endif
+
+    private var allSessions: [LogiDeviceSession] {
+        #if DEBUG
+        if !testingSessionsForTests.isEmpty {
+            return Array(sessions.values) + testingSessionsForTests
+        }
+        #endif
+        return Array(sessions.values)
+    }
+
+    func noteSessionInteraction(_ sessionID: UUID) {
+        lastInteractedSessionID = sessionID
+    }
 
     // MARK: - Lifecycle
 
@@ -118,10 +143,15 @@ internal class LogiSessionManager {
 
     private func teardownManagerAndSessions() {
         // 清理所有设备会话
-        for (_, session) in sessions {
+        for session in allSessions {
             session.teardown()
         }
         sessions.removeAll()
+        #if DEBUG
+        testingSessionsForTests.removeAll()
+        #endif
+        lastReportingRefreshBySession.removeAll()
+        lastInteractedSessionID = nil
 
         if let manager = hidManager {
             IOHIDManagerRegisterDeviceMatchingCallback(manager, nil, nil)
@@ -239,8 +269,20 @@ internal class LogiSessionManager {
 
     private func deviceDisconnected(_ device: IOHIDDevice) {
         guard let session = sessions.removeValue(forKey: device) else { return }
+        handleSessionRemoved(session)
+    }
+
+    private func handleSessionRemoved(_ session: LogiDeviceSession) {
         LogiDebugPanel.log("[LogitechHID] Device disconnected: \(session.deviceInfo.name)")
-        deliveryModes.removeModes(forDeviceNamed: session.deviceInfo.name, productId: session.deviceInfo.productId)
+        deliveryModes.removeModes(
+            forSessionID: session.sessionID,
+            fallbackName: session.deviceInfo.name,
+            fallbackProductId: session.deviceInfo.productId
+        )
+        lastReportingRefreshBySession.removeValue(forKey: session.sessionID)
+        if lastInteractedSessionID == session.sessionID {
+            lastInteractedSessionID = nil
+        }
         session.teardown()
         NotificationCenter.default.post(name: Self.sessionChangedNotification, object: nil)
         // 断开的 session 可能曾处于 busy 状态, 重新聚合一次防止 spinner 卡住.
@@ -251,12 +293,12 @@ internal class LogiSessionManager {
 
     /// 获取当前已连接的 Logitech 设备列表
     var connectedDevices: [InputDevice] {
-        return sessions.values.map { $0.deviceInfo }
+        return allSessions.map { $0.deviceInfo }
     }
 
     /// Debug: 暴露活跃的设备会话
     var activeSessions: [LogiDeviceSession] {
-        return Array(sessions.values)
+        return allSessions
     }
 
     static let sessionChangedNotification = NSNotification.Name("LogiSessionChanged")
@@ -289,7 +331,7 @@ internal class LogiSessionManager {
     /// 忙碌状态翻转时广播 `activityStateDidChangeNotification`.
     /// 调用链完全在 main thread (IOHIDManager 调度到 main RunLoop), 无需额外同步.
     func recomputeAndNotifyActivityState() {
-        let newBusy = sessions.values.contains(where: { $0.isActivityInProgress })
+        let newBusy = allSessions.contains(where: { $0.isActivityInProgress })
         guard newBusy != lastKnownBusy else { return }
         lastKnownBusy = newBusy
         NotificationCenter.default.post(name: Self.activityStateDidChangeNotification, object: nil)
@@ -299,49 +341,50 @@ internal class LogiSessionManager {
     /// popover 在可见时以低频 (~250ms) 拉取此快照而非订阅细粒度通知, 避免
     /// reporting query 每次 advance 都产生 post 导致通知风暴.
     var currentActivitySummary: [SessionActivityStatus] {
-        return sessions.values.compactMap { $0.activityStatus }
+        return allSessions.compactMap { $0.activityStatus }
     }
 
     // MARK: - Reporting Refresh Throttle
 
     /// 最小刷新间隔:避免 UI 事件频繁触发导致 HID++ 协议压力.
-    /// 用户的预期场景 (打开面板 / 切分页 / App 激活) 在 10s 内几乎不会产生新的冲突变化,
-    /// 取 10s 是响应性 vs HID link 稳定性的折中.
+    /// 按 session 独立节流, 避免先刷新的设备阻塞后接入设备的首次刷新.
     private static let reportingRefreshMinInterval: TimeInterval = 10
 
-    private var lastReportingRefresh: Date?
+    private var lastReportingRefreshBySession: [UUID: Date] = [:]
 
-    /// Coalesced 入口:刷新所有 HID++ session 的 reporting 状态 (重跑 GetControlReporting).
-    /// 调用方决定时机 (例如 UI 想看冲突图标), manager 只负责执行 + 节流.
-    ///
-    /// 节流: `reportingRefreshMinInterval` (~3s) 内重复调用直接返回, 防 UI 抖动.
-    /// 没 Logi 候选会话时自然 no-op (sessions filter 后为空集合).
+    /// Coalesced 入口: 刷新所有达到节流间隔的 HID++ session 的 reporting 状态 (重跑 GetControlReporting).
     /// 同步返回, 不阻塞 UI — 实际 HID++ 请求在各自 session 的 input-report 回调里
     /// 异步处理, 完成后通过 `reportingQueryDidCompleteNotification` 刷新 indicator.
-    func refreshReportingStates() {
-        if let last = lastReportingRefresh,
-           Date().timeIntervalSince(last) < Self.reportingRefreshMinInterval {
-            #if DEBUG
-            LogiTrace.log("[Manager] refreshReportingStates throttled")
-            #endif
-            return
+    func refreshReportingStates(now: Date = Date()) {
+        let candidates = allSessions.filter { $0.isHIDPPCandidate }
+        var refreshedCount = 0
+        for session in candidates {
+            if let last = lastReportingRefreshBySession[session.sessionID],
+               now.timeIntervalSince(last) < Self.reportingRefreshMinInterval {
+                continue
+            }
+            if session.refreshReportingState() {
+                lastReportingRefreshBySession[session.sessionID] = now
+                refreshedCount += 1
+            }
         }
-        lastReportingRefresh = Date()
         #if DEBUG
-        LogiTrace.log("[Manager] refreshReportingStates sessions=\(sessions.count)")
-        #endif
-        for session in sessions.values where session.isHIDPPCandidate {
-            session.refreshReportingState()
+        if refreshedCount == 0 && !candidates.isEmpty {
+            LogiTrace.log("[Manager] refreshReportingStates throttled")
+        } else {
+            LogiTrace.log("[Manager] refreshReportingStates sessions=\(candidates.count) refreshed=\(refreshedCount)")
         }
+        #endif
     }
 
     #if DEBUG
     /// Unthrottled reporting refresh for real-device integration tests.
     func refreshReportingStatesNowForTests() {
-        lastReportingRefresh = nil
-        LogiTrace.log("[Manager] refreshReportingStatesNowForTests sessions=\(sessions.count)")
-        for session in sessions.values where session.isHIDPPCandidate {
-            session.refreshReportingState()
+        lastReportingRefreshBySession.removeAll()
+        let candidates = allSessions.filter { $0.isHIDPPCandidate }
+        LogiTrace.log("[Manager] refreshReportingStatesNowForTests sessions=\(candidates.count)")
+        for session in candidates {
+            _ = session.refreshReportingState()
         }
     }
     #endif
@@ -352,41 +395,96 @@ internal class LogiSessionManager {
         return buttonCaptureDiagnosis(forMosCode: mosCode).ownership
     }
 
-    func buttonCaptureDiagnosis(forMosCode mosCode: UInt16) -> LogiButtonCaptureDiagnosis {
+    func buttonCaptureDiagnosis(
+        forMosCode mosCode: UInt16,
+        runtimeDeviceID: RuntimeDeviceID? = nil,
+        deviceFilter: DeviceFilter? = nil
+    ) -> LogiButtonCaptureDiagnosis {
         guard let cid = LogiCIDDirectory.toCID(mosCode) else {
             return .unknown(nativeMouseButton: nil)
         }
         let nativeMouseButton = LogiCIDDirectory.nativeMouseButton(forCID: cid)
-        var diagnoses: [LogiButtonCaptureDiagnosis] = []
 
-        for session in sessions.values.sorted(by: Self.prefersDiagnosisSession) where session.isHIDPPCandidate {
-            if let control = session.control(forCID: cid) {
-                let mosOwns = session.debugDivertedCIDs.contains(cid)
-                let ownership = LogiConflictDetector.status(
-                    reportingFlags: control.reportingFlags,
-                    targetCID: control.targetCID,
-                    cid: cid,
-                    reportingQueried: control.reportingQueried,
-                    mosOwnsDivert: mosOwns
-                )
-                let key = session.ownershipKey(forCID: cid)
-                let delivery = deliveryModes.mode(for: key)
-                let usesNativeEvents = !LogiButtonDeliveryPolicy.default.shouldUseHIDPPDelivery(
-                    transport: key.transport,
-                    cid: cid,
-                    phase: .normal
-                )
-                let diagnosis = LogiButtonCaptureDiagnosis(
-                    ownership: ownership,
-                    delivery: delivery,
-                    ownershipKey: key,
-                    nativeMouseButton: nativeMouseButton,
-                    usesNativeEvents: usesNativeEvents
-                )
-                diagnoses.append(diagnosis)
+        struct RankedDiagnosis {
+            let diagnosis: LogiButtonCaptureDiagnosis
+            let severityRank: Int
+            let transportRank: Int
+            let productId: UInt16
+            let name: String
+            let sessionID: String
+            let slot: UInt8
+        }
+
+        func makeRanked(
+            session: LogiDeviceSession,
+            entry: LogiDeviceSession.ControlDiagnosisEntry
+        ) -> RankedDiagnosis {
+            let ownership = LogiConflictDetector.status(
+                reportingFlags: entry.control.reportingFlags,
+                targetCID: entry.control.targetCID,
+                cid: cid,
+                reportingQueried: entry.control.reportingQueried,
+                mosOwnsDivert: entry.mosOwnsDivert
+            )
+            let key = session.ownershipKey(forCID: cid, slot: entry.slot)
+            let delivery = deliveryModes.mode(for: key)
+            let usesNativeEvents = !LogiButtonDeliveryPolicy.default.shouldUseHIDPPDelivery(
+                transport: key.transport,
+                cid: cid,
+                phase: .normal
+            )
+            let diagnosis = LogiButtonCaptureDiagnosis(
+                ownership: ownership,
+                delivery: delivery,
+                ownershipKey: key,
+                nativeMouseButton: nativeMouseButton,
+                usesNativeEvents: usesNativeEvents
+            )
+            let severityRank: Int
+            if ownership.isConflict {
+                severityRank = 0
+            } else if delivery == .contended {
+                severityRank = 1
+            } else {
+                severityRank = 2
+            }
+            return RankedDiagnosis(
+                diagnosis: diagnosis,
+                severityRank: severityRank,
+                transportRank: Self.diagnosisSessionRank(session),
+                productId: session.deviceInfo.productId,
+                name: session.deviceInfo.name,
+                sessionID: session.sessionID.uuidString,
+                slot: entry.slot
+            )
+        }
+
+        // Targeted lookup when caller knows the exact physical session/slot (e.g. live key recording).
+        if case let .hidPP(targetSessionID, targetSlot) = runtimeDeviceID,
+           let session = allSessions.first(where: { $0.sessionID == targetSessionID && $0.isHIDPPCandidate }),
+           let entry = session.controlEntries(forCID: cid, slot: targetSlot).first {
+            return makeRanked(session: session, entry: entry).diagnosis
+        }
+
+        var ranked: [RankedDiagnosis] = []
+        for session in allSessions where session.isHIDPPCandidate {
+            for entry in session.controlEntries(forCID: cid) {
+                if let filter = deviceFilter, !session.matches(deviceFilter: filter, slot: entry.slot) {
+                    continue
+                }
+                ranked.append(makeRanked(session: session, entry: entry))
             }
         }
-        return diagnoses.first ?? .unknown(nativeMouseButton: nativeMouseButton)
+
+        let winner = ranked.min { lhs, rhs in
+            if lhs.severityRank != rhs.severityRank { return lhs.severityRank < rhs.severityRank }
+            if lhs.transportRank != rhs.transportRank { return lhs.transportRank < rhs.transportRank }
+            if lhs.productId != rhs.productId { return lhs.productId < rhs.productId }
+            if lhs.name != rhs.name { return lhs.name < rhs.name }
+            if lhs.sessionID != rhs.sessionID { return lhs.sessionID < rhs.sessionID }
+            return lhs.slot < rhs.slot
+        }
+        return winner?.diagnosis ?? .unknown(nativeMouseButton: nativeMouseButton)
     }
 
     private static func prefersDiagnosisSession(_ lhs: LogiDeviceSession, _ rhs: LogiDeviceSession) -> Bool {
@@ -435,7 +533,7 @@ internal class LogiSessionManager {
     }
 
     private var activeOwnershipKeys: [LogiOwnershipKey] {
-        return sessions.values.flatMap { $0.ownershipKeysForKnownControls() }
+        return allSessions.flatMap { $0.ownershipKeysForKnownControls() }
     }
 
     func deliveryMode(for key: LogiOwnershipKey) -> LogiButtonDeliveryMode {
@@ -488,10 +586,11 @@ internal class LogiSessionManager {
     func temporarilyDivertAll(includingPrimaryButtons: Bool) {
         recordingIncludesPrimaryButtons = includingPrimaryButtons
         LogiCenter.shared.externalBridge.cancelAllActiveButtonSessions(reason: .cancelRecordingTakeover)
+        let candidates = allSessions.filter { $0.isHIDPPCandidate }
         #if DEBUG
-        LogiTrace.log("[Manager] beginRecording sessions=\(sessions.count) candidates=\(sessions.values.filter { $0.isHIDPPCandidate }.count)")
+        LogiTrace.log("[Manager] beginRecording sessions=\(allSessions.count) candidates=\(candidates.count)")
         #endif
-        for (_, session) in sessions where session.isHIDPPCandidate {
+        for session in candidates {
             session.temporarilyDivertAll(includingPrimaryButtons: includingPrimaryButtons)
         }
     }
@@ -499,28 +598,70 @@ internal class LogiSessionManager {
     /// 录制结束: 恢复到只 divert 有绑定的按键
     func restoreDivertToBindings() {
         recordingIncludesPrimaryButtons = nil
+        let candidates = allSessions.filter { $0.isHIDPPCandidate }
         #if DEBUG
-        LogiTrace.log("[Manager] endRecording sessions=\(sessions.count) candidates=\(sessions.values.filter { $0.isHIDPPCandidate }.count)")
+        LogiTrace.log("[Manager] endRecording sessions=\(allSessions.count) candidates=\(candidates.count)")
         #endif
-        for (_, session) in sessions where session.isHIDPPCandidate {
+        for session in candidates {
             session.restoreDivertToBindings()
         }
     }
 
     // MARK: - Logi Action Execution
 
-    /// 获取最佳活跃 session (优先已完成 init 的, 其次 BLE)
+    /// Deterministic primary session selection:
+    /// 1. Ready and actively connected target (avoids idle disconnected receivers beating a live BLE mouse).
+    /// 2. Most recently interacted mouse (`lastInteractedSessionID`).
+    /// 3. Transport rank (connected receiver > BLE direct > disconnected receiver).
+    /// 4. Stable `(productId, name, sessionID)` tie-break (never depends on Dictionary hash order).
+    private static func prefersPrimarySession(
+        _ lhs: LogiDeviceSession,
+        _ rhs: LogiDeviceSession,
+        lastInteractedSessionID: UUID?
+    ) -> Bool {
+        let lhsReadyConnected = lhs.debugReprogInitComplete && (lhs.debugIsBLE || lhs.debugCurrentReceiverTargetIsConnected)
+        let rhsReadyConnected = rhs.debugReprogInitComplete && (rhs.debugIsBLE || rhs.debugCurrentReceiverTargetIsConnected)
+        if lhsReadyConnected != rhsReadyConnected { return lhsReadyConnected }
+
+        if let preferredID = lastInteractedSessionID {
+            let lhsInteracted = lhs.sessionID == preferredID
+            let rhsInteracted = rhs.sessionID == preferredID
+            if lhsInteracted != rhsInteracted { return lhsInteracted }
+        }
+
+        if lhs.debugReprogInitComplete != rhs.debugReprogInitComplete {
+            return lhs.debugReprogInitComplete
+        }
+
+        let lhsRank = diagnosisSessionRank(lhs)
+        let rhsRank = diagnosisSessionRank(rhs)
+        if lhsRank != rhsRank { return lhsRank < rhsRank }
+
+        if lhs.deviceInfo.productId != rhs.deviceInfo.productId {
+            return lhs.deviceInfo.productId < rhs.deviceInfo.productId
+        }
+        if lhs.deviceInfo.name != rhs.deviceInfo.name {
+            return lhs.deviceInfo.name < rhs.deviceInfo.name
+        }
+        return lhs.sessionID.uuidString < rhs.sessionID.uuidString
+    }
+
+    internal func primarySession(matchingProductID productIDFilter: UInt16? = nil) -> LogiDeviceSession? {
+        let candidates = allSessions.filter { session in
+            guard session.isHIDPPCandidate else { return false }
+            if let pid = productIDFilter {
+                return session.deviceInfo.productId == pid
+            }
+            return true
+        }
+        return candidates.min { lhs, rhs in
+            Self.prefersPrimarySession(lhs, rhs, lastInteractedSessionID: lastInteractedSessionID)
+        }
+    }
+
+    /// 获取最佳活跃 session (优先活跃且就绪, 其次最近交互, 最后确定性排序)
     private var primarySession: LogiDeviceSession? {
-        // 优先: 已完成 init 的 session
-        if let ready = sessions.values.first(where: { $0.isHIDPPCandidate && $0.debugReprogInitComplete }) {
-            return ready
-        }
-        // 其次: BLE 候选
-        if let ble = sessions.values.first(where: { $0.isHIDPPCandidate && $0.debugIsBLE }) {
-            return ble
-        }
-        // 最后: 任意候选
-        return sessions.values.first(where: { $0.isHIDPPCandidate })
+        return primarySession(matchingProductID: nil)
     }
 
     /// SmartShift 切换: 读取当前模式, 取反
@@ -536,11 +677,26 @@ internal class LogiSessionManager {
     }
 
     #if DEBUG
+    func primarySessionIDForTests(productIDFilter: UInt16? = nil) -> UUID? {
+        return primarySession(matchingProductID: productIDFilter)?.sessionID
+    }
+
+    func executeSmartShiftToggleForTests(productIDFilter: UInt16? = nil) {
+        guard let session = primarySession(matchingProductID: productIDFilter) else { return }
+        session.executeSmartShiftToggle()
+    }
+
+    func executeDPICycleForTests(direction: Direction, productIDFilter: UInt16? = nil) {
+        guard let session = primarySession(matchingProductID: productIDFilter) else { return }
+        session.executeDPICycle(direction: direction)
+    }
+
     func probePrimaryDPIStateForTests(
+        productIDFilter: UInt16? = nil,
         timeout: TimeInterval = 5.0,
         completion: @escaping (LogiDeviceSession.DebugDPIProbeResult) -> Void
     ) {
-        guard let session = primarySession else {
+        guard let session = primarySession(matchingProductID: productIDFilter) else {
             completion(LogiDeviceSession.DebugDPIProbeResult(supported: false, currentDPI: 0, steps: [], stepSize: 0))
             return
         }
@@ -549,10 +705,11 @@ internal class LogiSessionManager {
 
     func setPrimaryDPIForTests(
         _ dpi: UInt16,
+        productIDFilter: UInt16? = nil,
         timeout: TimeInterval = 5.0,
         completion: @escaping (Bool) -> Void
     ) {
-        guard let session = primarySession else {
+        guard let session = primarySession(matchingProductID: productIDFilter) else {
             completion(false)
             return
         }
@@ -560,10 +717,11 @@ internal class LogiSessionManager {
     }
 
     func probePrimarySmartShiftModeForTests(
+        productIDFilter: UInt16? = nil,
         timeout: TimeInterval = 5.0,
         completion: @escaping (LogiDeviceSession.DebugSmartShiftProbeResult) -> Void
     ) {
-        guard let session = primarySession else {
+        guard let session = primarySession(matchingProductID: productIDFilter) else {
             completion(LogiDeviceSession.DebugSmartShiftProbeResult(supported: false, enhanced: false, mode: 0))
             return
         }
@@ -572,10 +730,11 @@ internal class LogiSessionManager {
 
     func setPrimarySmartShiftModeForTests(
         _ mode: UInt8,
+        productIDFilter: UInt16? = nil,
         timeout: TimeInterval = 5.0,
         completion: @escaping (Bool) -> Void
     ) {
-        guard let session = primarySession else {
+        guard let session = primarySession(matchingProductID: productIDFilter) else {
             completion(false)
             return
         }

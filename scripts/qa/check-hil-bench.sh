@@ -233,6 +233,11 @@ if [[ "$USB_COUNT" -eq 0 ]]; then
 fi
 
 echo "[check-hil-bench] Detected $USB_COUNT attached Mos ESP32-S3 HIL device(s) (filter=$DEVICE_FILTER); running desktop-safe closed-loop suite..."
-(cd "$BENCH_DIR" && MOS_HIL_DEVICE="$DEVICE_FILTER" "$HARNESS_PY" -m pytest -v tests/test_closed_loop_macos.py)
+HIL_TEST_FILES=("tests/test_closed_loop_macos.py")
+if [[ "$USB_COUNT" -ge 2 && "$DEVICE_FILTER" == "all" ]]; then
+  echo "[check-hil-bench] >= 2 bench devices attached: enabling multi-device concurrency & fault-isolation suite (tests/test_multi_device_macos.py)."
+  HIL_TEST_FILES+=("tests/test_multi_device_macos.py")
+fi
+(cd "$BENCH_DIR" && MOS_HIL_DEVICE="$DEVICE_FILTER" "$HARNESS_PY" -m pytest -v "${HIL_TEST_FILES[@]}")
 echo "[check-hil-bench] PASS: ESP32-S3 HIL verification completed across attached bench device(s)."
 echo "[check-hil-bench] Agent reminder: when changing status_display UI, visually inspect hardware/hid-bench/.harness/*_running.png and *_pass.png."

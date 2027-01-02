@@ -332,7 +332,10 @@ class ButtonTableCellView: NSTableCellView, NSMenuDelegate {
 
     private func capturePresentationStatus(forMosCode code: UInt16) -> ButtonCapturePresentationStatus {
         return ButtonCapturePresentationStatus.from(
-            LogiCenter.shared.buttonCaptureDiagnosis(forMosCode: code)
+            LogiCenter.shared.buttonCaptureDiagnosis(
+                forMosCode: code,
+                deviceFilter: currentBinding?.triggerEvent.deviceFilter
+            )
         )
     }
 

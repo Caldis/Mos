@@ -1039,7 +1039,8 @@ class LogiDeviceSession {
             name: deviceInfo.name,
             transport: LogiTransportIdentity(connectionMode),
             slot: slot ?? deviceIndex,
-            cid: cid
+            cid: cid,
+            sessionID: sessionID
         )
     }
 
@@ -1059,6 +1060,59 @@ class LogiDeviceSession {
     /// 查询指定 CID 的 ControlInfo (供冲突判定等外部查询使用).
     func control(forCID cid: UInt16) -> ControlInfo? {
         return discoveredControls.first(where: { $0.cid == cid })
+    }
+
+    struct ControlDiagnosisEntry {
+        let slot: UInt8
+        let control: ControlInfo
+        let mosOwnsDivert: Bool
+    }
+
+    /// Returns matching control entries across all known slots (current inspection slot first, then ascending).
+    /// When `slot` is specified, inspects only that slot.
+    func controlEntries(forCID cid: UInt16, slot: UInt8? = nil) -> [ControlDiagnosisEntry] {
+        if let targetSlot = slot {
+            if let state = slotStates[targetSlot],
+               let ctrl = state.discoveredControls.first(where: { $0.cid == cid }) {
+                return [ControlDiagnosisEntry(slot: targetSlot, control: ctrl, mosOwnsDivert: state.divertedCIDs.contains(cid))]
+            }
+            if targetSlot == deviceIndex, let ctrl = discoveredControls.first(where: { $0.cid == cid }) {
+                return [ControlDiagnosisEntry(slot: targetSlot, control: ctrl, mosOwnsDivert: divertedCIDs.contains(cid))]
+            }
+            return []
+        }
+
+        if slotStates.isEmpty {
+            guard let ctrl = discoveredControls.first(where: { $0.cid == cid }) else { return [] }
+            return [ControlDiagnosisEntry(slot: deviceIndex, control: ctrl, mosOwnsDivert: divertedCIDs.contains(cid))]
+        }
+
+        var orderedSlots: [UInt8] = []
+        if slotStates[deviceIndex] != nil {
+            orderedSlots.append(deviceIndex)
+        }
+        for candidateSlot in slotStates.keys.sorted() where candidateSlot != deviceIndex {
+            orderedSlots.append(candidateSlot)
+        }
+
+        var entries: [ControlDiagnosisEntry] = []
+        for candidateSlot in orderedSlots {
+            guard let state = slotStates[candidateSlot],
+                  let ctrl = state.discoveredControls.first(where: { $0.cid == cid }) else { continue }
+            entries.append(ControlDiagnosisEntry(
+                slot: candidateSlot,
+                control: ctrl,
+                mosOwnsDivert: state.divertedCIDs.contains(cid)
+            ))
+        }
+        return entries
+    }
+
+    func matches(deviceFilter: DeviceFilter, slot: UInt8) -> Bool {
+        if deviceFilter.matches(effectiveInputDevice(forSlot: slot)) {
+            return true
+        }
+        return deviceFilter.matches(deviceInfo)
     }
     var debugReprogInitComplete: Bool { reprogInitComplete }
     var debugHandshakeComplete: Bool { handshakeComplete }
@@ -4527,14 +4581,16 @@ class LogiDeviceSession {
     /// 不重新发现 feature / control,开销小(只是 N 个 HID++ 请求).
     /// 前提:初始 discovery 必须已完成;否则无 featureIndex / discoveredControls,直接跳过.
     /// 进行中(timer 未 nil)也跳过,避免 reportingQueryIndex 被重置导致错位.
-    func refreshReportingState() {
+    @discardableResult
+    func refreshReportingState() -> Bool {
         guard connectionMode != .unsupported,
               currentReceiverTargetIsConnected,
               !discoveredControls.isEmpty,
-              featureIndex[Self.featureReprogV4] != nil else { return }
-        if reportingQueryTimer != nil { return }
+              featureIndex[Self.featureReprogV4] != nil else { return false }
+        if reportingQueryTimer != nil { return false }
         LogiDebugPanel.log("[\(deviceInfo.name)] Refreshing reporting state (throttled)")
         startReportingQuery()
+        return true
     }
 
     /// 开始逐个查询按键的 reporting 状态
@@ -5016,6 +5072,9 @@ class LogiDeviceSession {
     }
 
     private func dispatchButtonEvent(cid: UInt16, isDown: Bool) {
+        if isDown {
+            LogiSessionManager.shared.noteSessionInteraction(sessionID)
+        }
         let event = makeButtonEvent(cid: cid, isDown: isDown)
 
         // Always-fired raw event (deterministic for wizard + debug observers)
@@ -5106,14 +5165,28 @@ class LogiDeviceSession {
         activePressedCIDs: Set<UInt16> = [],
         divertedCIDs: Set<UInt16> = [],
         wirelessPID: UInt16 = 0,
-        connected: Bool = true
+        connected: Bool = true,
+        reportingFlagsByCID: [UInt16: UInt8] = [:],
+        targetCIDByCID: [UInt16: UInt16] = [:],
+        reportingQueried: Bool = false,
+        reprogInitComplete: Bool = true
     ) {
         var state = slotStates[slot] ?? PerSlotState()
         state.featureIndex[Self.featureReprogV4] = reprogFeatureIndex
-        state.discoveredControls = divertableCIDs.map {
-            ControlInfo(cid: $0, taskId: 0, flags: 0, isDivertable: true)
+        state.discoveredControls = divertableCIDs.map { cid in
+            var info = ControlInfo(cid: cid, taskId: 0, flags: 0, isDivertable: true)
+            if let rf = reportingFlagsByCID[cid] {
+                info.reportingFlags = rf
+                info.reportingQueried = true
+            } else {
+                info.reportingQueried = reportingQueried
+            }
+            if let target = targetCIDByCID[cid] {
+                info.targetCID = target
+            }
+            return info
         }
-        state.reprogInitComplete = true
+        state.reprogInitComplete = reprogInitComplete
         state.divertedCIDs = divertedCIDs
         state.lastApplied = divertedCIDs
         if !activePressedCIDs.isEmpty {

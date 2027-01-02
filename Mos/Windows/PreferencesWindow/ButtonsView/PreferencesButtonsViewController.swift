@@ -338,15 +338,22 @@ extension PreferencesButtonsViewController {
         buttonBindings.append(binding)
         tableView.reloadData()
         toggleNoDataHint()
-        notifyBLEHIDPPUnstableIfNeeded(for: recordedEvent)
+        notifyBLEHIDPPUnstableIfNeeded(for: recordedEvent, runtimeDeviceID: event.runtimeDeviceID)
         syncViewWithOptions()
     }
 
-    private func notifyBLEHIDPPUnstableIfNeeded(for event: RecordedEvent) {
+    private func notifyBLEHIDPPUnstableIfNeeded(
+        for event: RecordedEvent,
+        runtimeDeviceID: RuntimeDeviceID? = nil
+    ) {
         guard event.type == .mouse,
               LogiCenter.shared.isLogiCode(event.code) else { return }
         let status = ButtonCapturePresentationStatus.from(
-            LogiCenter.shared.buttonCaptureDiagnosis(forMosCode: event.code)
+            LogiCenter.shared.buttonCaptureDiagnosis(
+                forMosCode: event.code,
+                runtimeDeviceID: runtimeDeviceID,
+                deviceFilter: event.deviceFilter
+            )
         )
         guard status == .bleHIDPPUnstable else { return }
         LogiCenter.shared.showBLEHIDPPUnstableToast(forMosCode: event.code)
@@ -771,7 +778,11 @@ extension PreferencesButtonsViewController: KeyRecorderDelegate {
 
     private func normalizedRecordedEventForButtonBinding(from event: InputEvent) -> RecordedEvent {
         let recordedEvent = RecordedEvent(from: event)
-        let diagnosis = LogiCenter.shared.buttonCaptureDiagnosis(forMosCode: event.code)
+        let diagnosis = LogiCenter.shared.buttonCaptureDiagnosis(
+            forMosCode: event.code,
+            runtimeDeviceID: event.runtimeDeviceID,
+            deviceFilter: recordedEvent.deviceFilter
+        )
         return recordedEvent.normalizedForButtonBinding(diagnosis: diagnosis)
     }
 }
