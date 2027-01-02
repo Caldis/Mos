@@ -35,6 +35,8 @@ Mos 的修复随正式发版关闭 (Close on Release). 分类和进度以 GitHub
 
 [原生状态](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issue-statuses) 首次设置后只能切换状态. Done 等终态会关闭 Issue, 开放状态会重开已关闭的 Issue. 关闭, 重开与变更关闭原因均需明确授权. 字段不可用时保留原状并说明限制
 
+处理重复单时先核对 `duplicateOf` 和主单编号. 已关联同一主单且关闭原因为 `DUPLICATE` 时, 只补缺失的原生字段, 重传主单 ID 会触发校验错误. 获准改为重复关闭时, 用 `updateIssue` 的 `stateInput` 同时提供 `value: CLOSED`, `stateReason: DUPLICATE` 和 `duplicateIssueId`. 回读 Status 和主单关联
+
 ## 生命周期标签
 
 Issue 只使用以下三种生命周期标签. PR 的 `dependencies` 标签单独维护
@@ -128,7 +130,7 @@ gh issue list --repo Caldis/Mos --state open --label "status: needs-info" --limi
 3. **输出结构化确认表**：向用户展示可点击的 GitHub Issue 链接、一句话内容简述、热度指标（评论数 + 点赞数，高关注单显式标注）、归档结论、拟执行动作与 1–3 句回复草稿。**禁止未经用户确认直接批量评论、打标或关闭。**
 4. **分批执行并节流**：获用户批准后逐条执行写操作，每条之间保留短暂间隔避免触碰 GitHub 二级速率限制。
 
-仅回填元数据时单独核对开放单和已关闭单, 覆盖已有生命周期标签的条目. 写前复查并行变更, 写后按批核对 Type, Status, 开关状态, 关闭原因, 主单关联与保留标签. 另列存在歧义或仍待复验的报告
+仅回填元数据时分别核对开放单和已关闭单, 覆盖已有生命周期标签的条目. 写前复查并行变更, 写后按批核对 Type, Status, 开关状态, 关闭原因, 主单关联与保留标签. 请求中断时先回读, 只重试仍有差异的条目. 另列存在歧义或仍待复验的报告
 
 ## 绝对约束
 
