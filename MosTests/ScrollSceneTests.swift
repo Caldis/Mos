@@ -63,29 +63,73 @@ final class ScrollSceneTests: XCTestCase {
         XCTAssertNil(state.region)
     }
 
-    func testPagedLaunchpadSystemsNeverRegisterTheDockGridProbe() {
-        for (major, minor) in [(10, 13), (10, 14), (10, 15), (11, 0), (12, 0), (13, 0), (14, 0), (15, 7), (25, 9)] {
+    private let paged = DockGridPolicy(version: .init(majorVersion: 15, minorVersion: 5, patchVersion: 0))
+    private let modern = DockGridPolicy(version: .init(majorVersion: 26, minorVersion: 0, patchVersion: 0))
+
+    private func gridArea(_ policy: DockGridPolicy, focus: Int? = 0,
+                          roles: [String] = ["AXGrid", "AXScrollArea", "AXGroup", "AXDockItem", "AXList"],
+                          itemSubrole: String? = "AXFolderDockItem", roots: () -> [Int]? = { [4] }) -> Int? {
+        policy.scrollArea(
+            focus: focus, parent: { $0 + 1 < roles.count ? $0 + 1 : nil },
+            role: { roles[$0] }, subrole: { $0 == 3 ? itemSubrole : nil }, dockChildren: roots
+        )
+    }
+
+    func testPagedLaunchpadSystemsRequireDockFocusAndSurfaceNotifications() throws {
+        for (major, minor) in [(10, 13), (10, 14), (10, 15), (11, 0), (12, 0), (13, 0), (14, 0), (15, 7)] {
             let version = OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 9)
             let catalog = ScrollSceneCatalog.index(for: version)
-            XCTAssertNil(catalog["com.apple.dock"], "Unexpected Dock override on \(version)")
+            let dock = try XCTUnwrap(catalog["com.apple.dock"]?.first)
+            XCTAssertEqual(dock.action, .ownerAdapter)
+            XCTAssertEqual(Set(dock.notifications), [kAXFocusedUIElementChangedNotification,
+                                                       kAXCreatedNotification, kAXUIElementDestroyedNotification])
+            for name in dock.notifications {
+                XCTAssertTrue(dock.acceptsSubscription(.success, for: name))
+                XCTAssertFalse(dock.acceptsSubscription(.notificationUnsupported, for: name))
+                XCTAssertFalse(dock.acceptsSubscription(.cannotComplete, for: name))
+            }
+            let policy = DockGridPolicy(version: version)
+            XCTAssertEqual(gridArea(policy), 1)
+            XCTAssertNil(gridArea(policy, roots: { [4, 5] }))
             XCTAssertEqual(catalog["cn.better365.ishot"]?.first?.id, .iShotManual)
         }
     }
 
-    func testGridRequiresAFolderDockItemAndExpiresOnFocusLoss() {
-        XCTAssertTrue(ScrollSceneProbe.isFolderDockItem(role: "AXDockItem", subrole: "AXFolderDockItem"))
-        XCTAssertFalse(ScrollSceneProbe.isFolderDockItem(role: "AXDockItem", subrole: "AXApplicationDockItem"))
-        XCTAssertFalse(ScrollSceneProbe.isFolderDockItem(role: "AXWindow", subrole: "AXFolderDockItem"))
-        XCTAssertFalse(ScrollSceneProbe.isFolderDockItem(role: "AXDockItem", subrole: nil))
+    func testLaunchpadAndAmbiguousDockTreesUseTheStandardPath() {
+        for policy in [paged, modern] {
+            XCTAssertNil(gridArea(policy, focus: nil))
+            XCTAssertNil(gridArea(policy, roles: ["AXGrid", "AXScrollArea", "AXGroup", "AXApplication"]))
+            XCTAssertNil(gridArea(policy, roles: ["AXGrid", "AXScrollArea", "AXGroup", "AXGroup", "AXList"]))
+            XCTAssertNil(gridArea(policy, roles: ["AXGrid", "AXGroup", "AXGroup", "AXDockItem", "AXList"]))
+            XCTAssertNil(gridArea(policy, itemSubrole: nil))
+            XCTAssertNil(gridArea(policy, itemSubrole: "AXApplicationDockItem", roots: {
+                XCTFail("An application item must short-circuit before querying Dock children")
+                return nil
+            }))
+        }
+        XCTAssertNil(gridArea(paged, roles: ["AXGrid", "AXScrollArea", "AXGroup", "AXDockItem"]))
+        XCTAssertNil(gridArea(paged, roles: ["AXGrid", "AXScrollArea", "AXGroup", "AXDockItem", "AXGroup"]))
+        for roots: [Int]? in [nil, [], [5], [4, 5], [5, 4]] {
+            XCTAssertNil(gridArea(paged, roots: { roots }))
+        }
+        XCTAssertEqual(gridArea(modern, roots: {
+            XCTFail("Modern Dock only needs the folder item")
+            return nil
+        }), 1)
+    }
+
+    func testGridExpiresOnFocusLossOrTheFirstFailedRecheck() {
         var state = ScrollSceneState()
         let grid = ScrollSceneRegion(id: .dockGrid, action: .ownerAdapter, bounds: bounds, owner: 9,
                                      priority: 10, expires: .greatestFiniteMagnitude, targetPID: 9)
         XCTAssertNil(state.apply(grid, failed: false))
-        XCTAssertTrue(state.invalidateFocus())
+        XCTAssertTrue(state.invalidateDockGrid())
+        XCTAssertNil(state.region)
+        XCTAssertNil(state.apply(grid, failed: false))
         XCTAssertEqual(state.apply(nil, failed: true), 0.15)
         XCTAssertNil(state.region)
         XCTAssertNil(state.apply(region(1), failed: false))
-        XCTAssertFalse(state.invalidateFocus())
+        XCTAssertFalse(state.invalidateDockGrid())
         XCTAssertEqual(state.region, region(1))
     }
 
@@ -106,6 +150,7 @@ final class ScrollSceneTests: XCTestCase {
         let catalog = ScrollSceneCatalog.index(for: .init(majorVersion: 26, minorVersion: 0, patchVersion: 0))
         let dock = try XCTUnwrap(catalog["com.apple.dock"]?.first)
         XCTAssertEqual(dock.action, .ownerAdapter)
+        XCTAssertEqual(dock.notifications, [kAXFocusedUIElementChangedNotification])
         XCTAssertEqual(catalog["cn.better365.iShot.modules.iShotCapture"]?.first?.action, .underlyingNative)
         XCTAssertNil(catalog["com.apple.finder"])
         let event = try XCTUnwrap(CGEvent(source: nil))

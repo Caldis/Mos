@@ -10,36 +10,37 @@ struct ScrollSceneRegistration {
     var minimumSystemVersion = OperatingSystemVersion(majorVersion: 10, minorVersion: 13, patchVersion: 0)
     let bundles: [String]
     let notifications: [String]
+    var requiresAllNotifications = false
     let action: ScrollSceneAction
     let priority: Int
     let detect: (ScrollSceneProbe, CGRect?) -> CGRect?
+
+    func acceptsSubscription(_ result: AXError, for notification: String) -> Bool {
+        if result == .success { return true }
+        return result == .notificationUnsupported && !(requiresAllNotifications && notifications.contains(notification))
+    }
 }
 
 enum ScrollSceneCatalog {
     // Cmd+Tab keeps its independent Dock worker and publishes the global action.
-    static let regions = [
-        ScrollSceneRegistration(
-            id: .iShotManual, bundles: ["cn.better365.ishot", "cn.better365.iShot.modules.iShotCapture"],
-            notifications: [kAXWindowCreatedNotification, kAXUIElementDestroyedNotification, kAXValueChangedNotification],
-            action: .underlyingNative, priority: 20,
-            detect: { probe, previous in probe.capture()?.selection(previous: previous) }
-        ),
-        // Earlier Dock versions also host paged Launchpad. Keep those versions
-        // on the existing Launchpad path until their grids have been verified.
-        ScrollSceneRegistration(
-            id: .dockGrid,
-            minimumSystemVersion: OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0),
-            bundles: ["com.apple.dock"],
-            notifications: [kAXFocusedUIElementChangedNotification],
-            action: .ownerAdapter, priority: 10,
-            detect: { probe, _ in probe.dockGrid() }
-        )
-    ]
+    static let iShotManual = ScrollSceneRegistration(
+        id: .iShotManual, bundles: ["cn.better365.ishot", "cn.better365.iShot.modules.iShotCapture"],
+        notifications: [kAXWindowCreatedNotification, kAXUIElementDestroyedNotification, kAXValueChangedNotification],
+        action: .underlyingNative, priority: 20,
+        detect: { probe, previous in probe.capture()?.selection(previous: previous) }
+    )
 
     static let byBundle = index(for: ProcessInfo.processInfo.operatingSystemVersion)
 
     static func index(for version: OperatingSystemVersion) -> [String: [ScrollSceneRegistration]] {
-        regions.reduce(into: [:]) { index, item in
+        let grid = DockGridPolicy(version: version)
+        let dockGrid = ScrollSceneRegistration(
+            id: .dockGrid, bundles: ["com.apple.dock"],
+            notifications: grid.notifications, requiresAllNotifications: grid.pagedLaunchpad,
+            action: .ownerAdapter, priority: 10,
+            detect: { probe, _ in probe.dockGrid(grid) }
+        )
+        return [iShotManual, dockGrid].reduce(into: [:]) { index, item in
             let minimum = item.minimumSystemVersion
             guard (version.majorVersion, version.minorVersion, version.patchVersion) >=
                     (minimum.majorVersion, minimum.minorVersion, minimum.patchVersion) else { return }
@@ -52,7 +53,7 @@ struct ScrollSceneState {
     var region: ScrollSceneRegion?
     private var failures = 0
 
-    mutating func invalidateFocus() -> Bool {
+    mutating func invalidateDockGrid() -> Bool {
         guard region?.id == .dockGrid else { return false }
         region = nil
         return true
@@ -65,7 +66,7 @@ struct ScrollSceneState {
             return nil
         }
         failures += 1
-        if failures >= 2 { region = nil }
+        if failures >= 2 || region?.id == .dockGrid { region = nil }
         switch failures {
         case 1: return 0.15
         case 2: return 0.5

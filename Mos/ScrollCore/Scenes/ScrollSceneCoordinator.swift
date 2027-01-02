@@ -134,8 +134,13 @@ final class ScrollSceneCoordinator {
         // The progress indicator changes with every captured frame. While active,
         // the watchdog and window notifications own renewal and teardown.
         if session.state.region != nil && notification as String == kAXValueChangedNotification { return }
-        if notification as String == kAXFocusedUIElementChangedNotification, session.state.invalidateFocus() {
+        // A Dock overlay can be created before focus changes. Retire the
+        // previous grid synchronously, including its interpolation tail.
+        if session.state.invalidateDockGrid() {
             center.resolve()
+        } else if notification as String != kAXFocusedUIElementChangedNotification,
+                  !session.running, session.rules.allSatisfy({ $0.id == .dockGrid }) {
+            return
         }
         center.schedule(session)
     }
@@ -148,7 +153,7 @@ final class ScrollSceneCoordinator {
         let context = UnsafeMutableRawPointer(bitPattern: Int(pid))
         for notification in Set(rules.flatMap(\.notifications)) {
             let result = AXObserverAddNotification(observer, root, notification as CFString, context)
-            guard result == .success || result == .notificationUnsupported else { return nil }
+            guard rules.allSatisfy({ $0.acceptsSubscription(result, for: notification) }) else { return nil }
         }
         return observer
     }

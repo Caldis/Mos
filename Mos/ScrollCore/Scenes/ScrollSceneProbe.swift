@@ -1,6 +1,39 @@
 import Cocoa
 import QuartzCore
 
+struct DockGridPolicy {
+    let pagedLaunchpad: Bool
+
+    init(version: OperatingSystemVersion) {
+        pagedLaunchpad = version.majorVersion < 26
+    }
+
+    var notifications: [String] {
+        if pagedLaunchpad {
+            return [kAXFocusedUIElementChangedNotification, kAXCreatedNotification, kAXUIElementDestroyedNotification]
+        }
+        return [kAXFocusedUIElementChangedNotification]
+    }
+
+    func scrollArea<Element: Equatable>(
+        focus: Element?, parent: (Element) -> Element?, role: (Element) -> String?,
+        subrole: (Element) -> String?, dockChildren: () -> [Element]?
+    ) -> Element? {
+        guard let grid = focus, role(grid) == "AXGrid",
+              let area = parent(grid), role(area) == kAXScrollAreaRole,
+              let group = parent(area), role(group) == kAXGroupRole,
+              let item = parent(group), role(item) == kAXDockItemRole,
+              subrole(item) == kAXFolderDockItemSubrole else { return nil }
+        if pagedLaunchpad {
+            // Launchpad shares Dock's process. A second top-level surface can
+            // appear before the old folder loses focus during a transition.
+            guard let list = parent(item), role(list) == kAXListRole,
+                  let children = dockChildren(), children.count == 1, children.first == list else { return nil }
+        }
+        return area
+    }
+}
+
 /// A single off-main query budget includes all elements of the candidate process.
 final class ScrollSceneProbe {
     private let root: AXUIElement
@@ -43,21 +76,15 @@ final class ScrollSceneProbe {
         return CGRect(origin: origin, size: size)
     }
 
-    func dockGrid() -> CGRect? {
-        guard let grid = child(root, kAXFocusedUIElementAttribute),
-              read(grid, kAXRoleAttribute) as? String == "AXGrid",
-              let area = child(grid, kAXParentAttribute),
-              read(area, kAXRoleAttribute) as? String == kAXScrollAreaRole,
-              let group = child(area, kAXParentAttribute),
-              read(group, kAXRoleAttribute) as? String == kAXGroupRole,
-              let item = child(group, kAXParentAttribute),
-              Self.isFolderDockItem(role: read(item, kAXRoleAttribute) as? String,
-                                    subrole: read(item, kAXSubroleAttribute) as? String) else { return nil }
-        return frame(area)
-    }
-
-    static func isFolderDockItem(role: String?, subrole: String?) -> Bool {
-        role == kAXDockItemRole && subrole == kAXFolderDockItemSubrole
+    func dockGrid(_ policy: DockGridPolicy) -> CGRect? {
+        let area = policy.scrollArea(
+            focus: child(root, kAXFocusedUIElementAttribute),
+            parent: { child($0, kAXParentAttribute) },
+            role: { read($0, kAXRoleAttribute) as? String },
+            subrole: { read($0, kAXSubroleAttribute) as? String },
+            dockChildren: { read(root, kAXChildrenAttribute) as? [AXUIElement] }
+        )
+        return area.flatMap(frame)
     }
 
     // Session events still carry the foreground PID. Resolve a single underlying
