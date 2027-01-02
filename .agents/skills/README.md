@@ -71,10 +71,10 @@
 
 触发场景：
 
-- 用户提供 Issue 链接或编号, 开发中检索到相关报告, 或报告者回复后需要重新分诊. 对照远端分类与进度, 主动汇总需要维护者确认的变更
+- 用户提供 Issue 链接或编号, 开发中检索到相关报告, 或报告者回复后需要重新分诊. 核对 GitHub 原生 Type 和 Status, 主动汇总需要维护者确认的变更
 - 追踪待修、已修待发版（`status: fixed-unreleased`）、Beta 验证中（`status: in-beta`）或待补充信息（`status: needs-info`）的 GitHub Issue。
 - 修复 Issue 时的提交规范（`Ref #N`）、发版前 Changelog 与已修 Issue 对账。
-- 按批次只读扫描与分诊历史积压 Issue。
+- 按批次扫描与分诊历史积压 Issue, 核对 Issue 表单的默认 Type
 
 约束：
 

@@ -19,7 +19,7 @@
 | ESP32-S3 HIL 硬件模拟测试台架 | `hardware/hid-bench/README.md`, `.agents/docs/testing.md`（ESP32-S3 HIL 台架） | `scripts/qa/check-hil-bench.sh`, `hardware/hid-bench/scripts/bench-flash.py`, `hardware/hid-bench/tests/test_closed_loop_macos.py` |
 | 准备发布 / 更新 appcast / notarization | `.agents/skills/release-preparation/SKILL.md` | `release/appcast.xml`, `CHANGELOG.md`, `Mos.xcodeproj/project.pbxproj` |
 | 处理社区 PR / 发版后回访 issue | `.agents/skills/community-pr-loop/SKILL.md` | 相关 PR diff、`docs/plans/2026-05-03-logi-ble-hidpp-divert-postmortem.md` |
-| GitHub Issue 链接或编号 / 关联报告检索 / 回复跟进 / 进度与分类 / 发版对账 | `.agents/skills/issue-lifecycle/SKILL.md` | `.github/workflows/issue-lifecycle.yml`, `scripts/github/issue-lifecycle.mjs` |
+| GitHub Issue 链接或编号 / 关联报告检索 / 回复跟进 / Type 与 Status / 发版对账 | `.agents/skills/issue-lifecycle/SKILL.md` | `.github/ISSUE_TEMPLATE/`, `.github/workflows/issue-lifecycle.yml`, `scripts/github/issue-lifecycle.mjs` |
 | CLI / 设置自动化 (mos 命令、新设置同构) | `.agents/docs/quality-gates.md`（CLI 同构）, `Mos/CLI/*`, `Mos/Options/OptionsSchema.swift` | `.agents/skills/mos-cli/SKILL.md`, `MosTests/CLIRegistry*Tests.swift` |
 | 知识库内容 / 文档同步 (官网 /kb) | `.agents/skills/knowledge-sync/SKILL.md` | `website/content/kb/*`, `website/scripts/verify-kb.mjs`, `MosTests/CLIKnowledgeSyncTests.swift` |
 | 官网开发 (mos.caldis.me) | `website/README.md` | `website/scripts/*`, `.github/workflows/pages.yml` |

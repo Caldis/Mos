@@ -1,6 +1,6 @@
 name: "Feature request | 功能请求"
 description: "Propose a focused improvement for Mos | 为 Mos 提出聚焦的改进建议"
-labels: ["enhancement"]
+type: Feature
 body:
   - type: markdown
     attributes:

@@ -92,6 +92,13 @@ require_file docs/README.md
 require_file scripts/README.md
 require_file website/README.md
 
+# Issue forms set native types. GitHub supplies the initial status.
+require_contains .github/ISSUE_TEMPLATE/bug-report.yml '^type: Bug$'
+require_contains .github/ISSUE_TEMPLATE/feature-request.yml '^type: Feature$'
+for form in .github/ISSUE_TEMPLATE/{bug-report,feature-request}.yml; do
+  require_not_contains "$form" '^(labels|status):'
+done
+
 # Thin agent entrypoints
 if [[ "$(cat CLAUDE.md 2>/dev/null || true)" == "@AGENTS.md" ]]; then
   pass "CLAUDE.md points to AGENTS.md"
